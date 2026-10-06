@@ -121,9 +121,9 @@ const imageStyle = computed(() => {
           :key="idx"
           class="hero-chip-card"
         >
-          <span class="hero-chip-label">{{ m.label }}</span>
-          <span class="hero-chip-val">{{ m.value }}</span>
-          <span v-if="m.note" class="hero-chip-sub">{{ m.note }}</span>
+          <span class="hero-chip-label">{{ m?.label ?? '' }}</span>
+          <span class="hero-chip-val">{{ m?.value ?? '-' }}</span>
+          <span v-if="m?.note" class="hero-chip-sub">{{ m.note }}</span>
         </div>
       </div>
     </div>

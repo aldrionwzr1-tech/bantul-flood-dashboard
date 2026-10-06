@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue';
 import Chart from 'chart.js/auto';
 import L from 'leaflet';
 import PageHero from './PageHero.vue';
@@ -83,6 +83,16 @@ const showDataInfoAccordion = ref(false);
 
 const loading = ref(true);
 const loadError = ref('');
+const componentError = ref(null);
+
+onErrorCaptured((err, instance, info) => {
+  console.error('[DashboardApp Error Boundary]', err, info);
+  componentError.value = {
+    message: err?.message || 'Terjadi kendala saat memuat komponen tampilan.',
+    info: String(info || '')
+  };
+  return false;
+});
 const loadAttempt = ref(0);
 
 // API Data Store
@@ -337,7 +347,7 @@ const kpiData = computed(() => {
   let filteredRisk = records;
   if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
-    filteredRisk = records.filter(r => normKey(r.desa) === kalNorm);
+    filteredRisk = records.filter(r => normKey(r.desa || r.wilayah_kalurahan || r.kalurahan) === kalNorm);
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
     filteredRisk = records.filter(r => normKey(r.kecamatan) === kapNorm);
@@ -432,10 +442,13 @@ const stationTopStats = computed(() => {
   };
 });
 
+// Backward-compatibility alias and hero metric bindings
+const summaryStats = kpiData;
+
 const heroMetricsOverview = computed(() => [
-  { label: 'Kalurahan Valid', value: `${summaryStats.value.validKalGeo} / ${summaryStats.value.totalKal}`, note: '93,3% Geometri' },
-  { label: 'Risiko Tinggi', value: `${summaryStats.value.highRiskCount} Record`, note: `${summaryStats.value.highRiskPct}% dari Total` },
-  { label: 'Stasiun Pantau', value: `${summaryStats.value.totalStations} Titik`, note: '100% Aktif' }
+  { label: 'Kalurahan Valid', value: `${kpiData.value.validKalGeo} / ${kpiData.value.totalKal}`, note: '93,3% Geometri' },
+  { label: 'Risiko Tinggi', value: `${kpiData.value.highRiskCount} Record`, note: `${kpiData.value.highRiskPct}% dari Total` },
+  { label: 'Stasiun Pantau', value: `${kpiData.value.totalStations} Titik`, note: '100% Aktif' }
 ]);
 
 const heroMetricsRisk = computed(() => [
@@ -445,19 +458,19 @@ const heroMetricsRisk = computed(() => [
 ]);
 
 const heroMetricsRainfall = computed(() => [
-  { label: 'Stasiun Pantau', value: `${summaryStats.value.totalStations} Titik`, note: 'Pengamatan BMKG' },
+  { label: 'Stasiun Pantau', value: `${kpiData.value.totalStations} Titik`, note: 'Pengamatan BMKG' },
   { label: 'Tahun Terbasah', value: annualStats.value.peakYear, note: `${annualStats.value.peakVal} mm Rata-rata` },
   { label: 'Bulan Puncak', value: monthlyPeakStats.value.peakMonth, note: `${monthlyPeakStats.value.peakVal} mm Monsun` }
 ]);
 
 const heroMetricsSettlement = computed(() => [
-  { label: 'Paparan 2023', value: `${summaryStats.value.settlementHa} ha`, note: '75 Kalurahan' },
+  { label: 'Paparan 2023', value: `${kpiData.value.settlementHa} ha`, note: '75 Kalurahan' },
   { label: 'Tren 2020-2023', value: '-9,5%', note: 'Turun 94,1 ha' },
   { label: 'Integritas Geometri', value: '70 / 75', note: '93,3% Valid' }
 ]);
 
 const heroMetricsStations = computed(() => [
-  { label: 'Total Stasiun', value: `${summaryStats.value.totalStations} Titik`, note: '100% Koordinat Valid' },
+  { label: 'Total Stasiun', value: `${kpiData.value.totalStations} Titik`, note: '100% Koordinat Valid' },
   { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `${stationTopStats.value.topVal} mm/thn` },
   { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
 ]);
@@ -482,7 +495,7 @@ const riskBreakdown = computed(() => {
   let filtered = records;
   if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
-    filtered = records.filter(r => normKey(r.desa) === kalNorm);
+    filtered = records.filter(r => normKey(r.desa || r.wilayah_kalurahan || r.kalurahan) === kalNorm);
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
     filtered = records.filter(r => normKey(r.kecamatan) === kapNorm);
@@ -529,11 +542,11 @@ const top10KalurahanList = computed(() => {
 
   return summary
     .map(row => {
-      const kalName = row.wilayah_kalurahan;
-      const dimEntry = dim.find(d => normKey(d.desa) === normKey(kalName));
+      const kalName = row?.wilayah_kalurahan || row?.desa || row?.kalurahan || '';
+      const dimEntry = dim.find(d => normKey(d?.desa) === normKey(kalName));
       const kapName = dimEntry?.kecamatan || 'Bantul';
-      const recordCount = Number(row.risk_record_count) || 1;
-      const skor = Number(row.skor_trisk_representatif) || (row.skor_trisk_values?.includes('3') ? 3 : 2);
+      const recordCount = Number(row?.risk_record_count) || 1;
+      const skor = Number(row?.skor_trisk_representatif) || (row?.skor_trisk_values?.includes('3') ? 3 : 2);
 
       let riskClass = 'Sedang';
       let badgeClass = 'badge-risk-medium';
@@ -563,11 +576,11 @@ const filteredRiskTableList = computed(() => {
   const list = top10KalurahanList.value;
   const query = searchRiskText.value.trim().toLowerCase();
   let result = (sources.value.riskKalurahanSummary ?? []).map(row => {
-    const kalName = row.wilayah_kalurahan;
-    const dimEntry = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(kalName));
+    const kalName = row?.wilayah_kalurahan || row?.desa || row?.kalurahan || '';
+    const dimEntry = (sources.value.dimWilayah ?? []).find(d => normKey(d?.desa) === normKey(kalName));
     const kapName = dimEntry?.kecamatan || 'Bantul';
-    const recordCount = Number(row.risk_record_count) || 1;
-    const skor = Number(row.skor_trisk_representatif) || (row.skor_trisk_values?.includes('3') ? 3 : 2);
+    const recordCount = Number(row?.risk_record_count) || 1;
+    const skor = Number(row?.skor_trisk_representatif) || (row?.skor_trisk_values?.includes('3') ? 3 : 2);
 
     let riskClass = 'Sedang';
     let badgeClass = 'badge-risk-medium';
@@ -627,7 +640,7 @@ function getPolygonColor(feature, currentLayer) {
   const name = normKey(props.namobj || props.wilayah);
 
   if (currentLayer === 'risk') {
-    const summary = (sources.value.riskKalurahanSummary ?? []).find(r => normKey(r.wilayah_kalurahan) === name);
+    const summary = (sources.value.riskKalurahanSummary ?? []).find(r => normKey(r?.wilayah_kalurahan || r?.desa || r?.kalurahan) === name);
     if (summary) {
       if (summary.trisk_values?.includes('5') || summary.trisk_values?.includes('6') || summary.skor_trisk_values?.includes('3')) {
         return '#E53935'; // Tinggi
@@ -692,7 +705,7 @@ async function renderMap() {
         const p = feature.properties ?? {};
         const kalName = p.namobj || p.wilayah || 'Kalurahan';
         const kalNorm = normKey(kalName);
-        const riskSum = (sources.value.riskKalurahanSummary ?? []).find(r => normKey(r.wilayah_kalurahan) === kalNorm);
+        const riskSum = (sources.value.riskKalurahanSummary ?? []).find(r => normKey(r?.wilayah_kalurahan || r?.desa || r?.kalurahan) === kalNorm);
         const luas = p.luas_permukiman || 12;
 
         let riskBadge = '<span class="badge-risk badge-risk-medium">Sedang</span>';
@@ -1255,14 +1268,19 @@ async function loadDashboard() {
 }
 
 function navigate(id) {
+  componentError.value = null;
   activeView.value = id;
   sidebarOpen.value = false;
   nextTick(() => {
-    if (id === 'overview') {
-      renderMap();
-      refreshAllCharts();
-    } else if (id === 'rainfall' || id === 'settlement' || id === 'stations') {
-      refreshAllCharts();
+    try {
+      if (id === 'overview') {
+        renderMap();
+        refreshAllCharts();
+      } else if (id === 'rainfall' || id === 'settlement' || id === 'stations') {
+        refreshAllCharts();
+      }
+    } catch (err) {
+      console.error('[DashboardApp Navigation Error]', err);
     }
   });
 }
@@ -1435,6 +1453,30 @@ onBeforeUnmount(() => {
 
       <!-- Page Content Wrapper -->
       <div class="dashboard-content">
+        <!-- Error Boundary Fallback Alert -->
+        <div
+          v-if="componentError"
+          class="component-error-boundary card-container"
+          role="alert"
+          style="margin-bottom: 20px; padding: 20px 24px; border: 1px solid #EF4444; border-radius: var(--radius-lg, 12px); background: rgba(239, 68, 68, 0.08); display: flex; flex-direction: column; gap: 10px;"
+        >
+          <div style="display: flex; align-items: center; gap: 10px; color: #EF4444; font-weight: 700; font-size: 15px;">
+            <AlertTriangle :size="20" />
+            <span>Terjadi Kendala Tampilan pada Halaman Ini</span>
+          </div>
+          <p style="margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5;">
+            {{ componentError.message }}
+          </p>
+          <div>
+            <button
+              class="btn btn-outline"
+              style="font-size: 12px; padding: 6px 14px; cursor: pointer;"
+              @click="componentError = null"
+            >
+              Coba Muat Ulang Tampilan
+            </button>
+          </div>
+        </div>
         <!-- =====================================================================
              HALAMAN 1: BERANDA (OVERVIEW)
              ===================================================================== -->

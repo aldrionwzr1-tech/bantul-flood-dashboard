@@ -222,9 +222,24 @@ p {
   z-index: 3;
   padding: 22px 18px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.sidebar-brand-wallpaper-strip {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center 25%;
+  opacity: 0.28;
+  pointer-events: none;
+  z-index: 0;
+  filter: saturate(1.25);
+  mix-blend-mode: overlay;
 }
 
 .brand-wrapper {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -397,10 +412,10 @@ p {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.12;
+  opacity: 0.32;
   background-size: cover;
   background-position: center bottom;
-  mix-blend-mode: overlay;
+  filter: saturate(1.2);
 }
 
 .sidebar-footer-content {

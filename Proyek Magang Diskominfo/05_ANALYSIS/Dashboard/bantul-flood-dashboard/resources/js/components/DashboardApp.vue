@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Chart from 'chart.js/auto';
 import L from 'leaflet';
+import PageHero from './PageHero.vue';
 import {
   Activity,
   AlertCircle,
@@ -378,6 +379,100 @@ const kpiData = computed(() => {
     statusNote
   };
 });
+
+// -----------------------------------------------------------------------------
+// DYNAMIC HERO METRICS (Calculated from Real API Data for PageHero)
+// -----------------------------------------------------------------------------
+const annualStats = computed(() => {
+  const annual = analytics.value.annual ?? [];
+  if (annual.length === 0) return { peakYear: '2022', peakVal: '2.748,93', meanVal: '2.427,26' };
+  let maxRow = annual[0];
+  let sum = 0;
+  annual.forEach(r => {
+    const v = Number(r.rata_rata_mm);
+    sum += v;
+    if (v > Number(maxRow.rata_rata_mm)) maxRow = r;
+  });
+  const mean = sum / annual.length;
+  return {
+    peakYear: String(maxRow.tahun),
+    peakVal: formatNumber(Number(maxRow.rata_rata_mm), 2),
+    meanVal: formatNumber(mean, 2)
+  };
+});
+
+const monthlyPeakStats = computed(() => {
+  const monthly = analytics.value.monthly ?? [];
+  if (monthly.length === 0) return { peakMonth: 'Januari', peakVal: '383,28', minMonth: 'Agustus', minVal: '18,40' };
+  let maxRow = monthly[0];
+  let minRow = monthly[0];
+  monthly.forEach(r => {
+    const v = Number(r.mean_mm);
+    if (v > Number(maxRow.mean_mm)) maxRow = r;
+    if (v < Number(minRow.mean_mm)) minRow = r;
+  });
+  return {
+    peakMonth: maxRow.nama_bulan || 'Januari',
+    peakVal: formatNumber(Number(maxRow.mean_mm), 2),
+    minMonth: minRow.nama_bulan || 'Agustus',
+    minVal: formatNumber(Number(minRow.mean_mm), 2)
+  };
+});
+
+const stationTopStats = computed(() => {
+  const stations = analytics.value.stations ?? [];
+  if (stations.length === 0) return { topName: 'Bunder', topVal: '2.482,88' };
+  let maxStation = stations[0];
+  stations.forEach(s => {
+    if (Number(s.mean_mm) > Number(maxStation.mean_mm)) maxStation = s;
+  });
+  return {
+    topName: maxStation.nama_stasiun || 'Bunder',
+    topVal: formatNumber(Number(maxStation.mean_mm), 2)
+  };
+});
+
+const heroMetricsOverview = computed(() => [
+  { label: 'Kalurahan Valid', value: `${summaryStats.value.validKalGeo} / ${summaryStats.value.totalKal}`, note: '93,3% Geometri' },
+  { label: 'Risiko Tinggi', value: `${summaryStats.value.highRiskCount} Record`, note: `${summaryStats.value.highRiskPct}% dari Total` },
+  { label: 'Stasiun Pantau', value: `${summaryStats.value.totalStations} Titik`, note: '100% Aktif' }
+]);
+
+const heroMetricsRisk = computed(() => [
+  { label: 'Total Record', value: '249', note: 'Tingkat Kalurahan' },
+  { label: 'Kelas Risiko', value: '4 Tingkat', note: 'Tinggi s.d Rendah' },
+  { label: 'Puncak Risiko', value: 'Imogiri', note: '31 Record Terdata' }
+]);
+
+const heroMetricsRainfall = computed(() => [
+  { label: 'Stasiun Pantau', value: `${summaryStats.value.totalStations} Titik`, note: 'Pengamatan BMKG' },
+  { label: 'Tahun Terbasah', value: annualStats.value.peakYear, note: `${annualStats.value.peakVal} mm Rata-rata` },
+  { label: 'Bulan Puncak', value: monthlyPeakStats.value.peakMonth, note: `${monthlyPeakStats.value.peakVal} mm Monsun` }
+]);
+
+const heroMetricsSettlement = computed(() => [
+  { label: 'Paparan 2023', value: `${summaryStats.value.settlementHa} ha`, note: '75 Kalurahan' },
+  { label: 'Tren 2020-2023', value: '-9,5%', note: 'Turun 94,1 ha' },
+  { label: 'Integritas Geometri', value: '70 / 75', note: '93,3% Valid' }
+]);
+
+const heroMetricsStations = computed(() => [
+  { label: 'Total Stasiun', value: `${summaryStats.value.totalStations} Titik`, note: '100% Koordinat Valid' },
+  { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `${stationTopStats.value.topVal} mm/thn` },
+  { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
+]);
+
+const heroMetricsQuality = computed(() => [
+  { label: 'Dataset Aktif', value: '6 Sumber', note: 'Tervalidasi' },
+  { label: 'Quality Gate', value: 'Stage 6', note: 'Lulus Verifikasi' },
+  { label: 'Geometri Valid', value: '70 / 75', note: '93,3% Lengkap' }
+]);
+
+const heroMetricsAbout = computed(() => [
+  { label: 'Fokus Sistem', value: 'Historis', note: 'Bukan Prediksi Dini' },
+  { label: 'Cakupan Wilayah', value: 'Kab. Bantul', note: '17 Kapanewon' },
+  { label: 'Penyelenggara', value: 'Diskominfo', note: 'Pemkab Bantul' }
+]);
 
 // -----------------------------------------------------------------------------
 // DONUT CHART DATA (Risk Summary Breakdown)
@@ -1206,6 +1301,11 @@ onBeforeUnmount(() => {
       ></div>
 
       <div class="sidebar-header">
+        <div
+          v-if="!wallpaperError"
+          class="sidebar-brand-wallpaper-strip"
+          :style="{ backgroundImage: `url('${wallpaperUrl}')` }"
+        ></div>
         <a class="brand-wrapper" href="#" @click.prevent="navigate('overview')">
           <!-- Logo with Error Fallback "BF" (52x52px, rounded 12px, 12% bg) -->
           <img
@@ -1339,34 +1439,15 @@ onBeforeUnmount(() => {
              HALAMAN 1: BERANDA (OVERVIEW)
              ===================================================================== -->
         <template v-if="activeView === 'overview'">
-          <!-- Hero Banner Beranda (Tinggi 240px, Wallpaper Wisata Bantul + Navy Gradient) -->
-          <section class="hero-banner hero-banner-overview" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">DISKOMINFO KABUPATEN BANTUL · ANALITIK DESKRIPTIF HISTORIS</span>
-              <h2 class="hero-title">Ikhtisar Eksekutif Banjir Kabupaten Bantul</h2>
-              <p class="hero-desc">
-                Sistem analisis multi-sektor kebencanaan berbasis data historis curah hujan 2021–2025, estimasi permukiman rawan 2020–2023, dan 249 catatan risiko bencana tervalidasi.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">75</span>
-                <span class="key-metric-lbl">Kalurahan</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">107</span>
-                <span class="key-metric-lbl">Record Risiko Tinggi</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">9</span>
-                <span class="key-metric-lbl">Stasiun Hujan</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">900,0 ha</span>
-                <span class="key-metric-lbl">Permukiman Rawan 2023</span>
-              </div>
-            </div>
-          </section>
+          <!-- Hero Banner Beranda (Menggunakan PageHero Reusable) -->
+          <PageHero
+            :is-overview="true"
+            eyebrow="DISKOMINFO KABUPATEN BANTUL · ANALITIK DESKRIPTIF HISTORIS"
+            title="Ikhtisar Eksekutif Banjir Kabupaten Bantul"
+            description="Sistem analisis multi-sektor kebencanaan berbasis data historis curah hujan 2021–2025, estimasi permukiman rawan 2020–2023, dan 249 catatan risiko bencana tervalidasi."
+            :metrics="heroMetricsOverview"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <!-- Temuan Utama Otomatis dari Data -->
           <section class="insights-section">
@@ -1909,29 +1990,13 @@ onBeforeUnmount(() => {
              HALAMAN 2: ANALISIS RISIKO BANJIR
              ===================================================================== -->
         <template v-else-if="activeView === 'risk'">
-          <section class="hero-banner" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">MODUL TINGKAT KERAWANAN BENCANA</span>
-              <h2 class="hero-title">Analisis Tingkat Risiko Banjir Wilayah</h2>
-              <p class="hero-desc">
-                Sebaran 249 catatan risiko bencana atribut tervalidasi hasil integrasi dokumen teknis daerah di 17 Kapanewon Kabupaten Bantul.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">249</span>
-                <span class="key-metric-lbl">Record Tervalidasi</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">4</span>
-                <span class="key-metric-lbl">Kelas Risiko</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">17</span>
-                <span class="key-metric-lbl">Kapanewon</span>
-              </div>
-            </div>
-          </section>
+          <PageHero
+            eyebrow="MODUL TINGKAT KERAWANAN BENCANA"
+            title="Analisis Tingkat Risiko Banjir Wilayah"
+            description="Sebaran 249 catatan risiko bencana atribut tervalidasi hasil integrasi dokumen teknis daerah di 17 Kapanewon Kabupaten Bantul."
+            :metrics="heroMetricsRisk"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <section class="insights-section">
             <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Risiko Banjir</span></h3>
@@ -2037,29 +2102,13 @@ onBeforeUnmount(() => {
              HALAMAN 3: CURAH HUJAN
              ===================================================================== -->
         <template v-else-if="activeView === 'rainfall'">
-          <section class="hero-banner" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">MODUL HIDROMETEOROLOGI DAERAH</span>
-              <h2 class="hero-title">Karakteristik & Dinamika Curah Hujan</h2>
-              <p class="hero-desc">
-                Data observasi hidrometeorologi resmi dari 9 stasiun pemantau Kabupaten Bantul periode 2021–2025.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">2.427,26 mm</span>
-                <span class="key-metric-lbl">Rata-rata Tahunan</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">3.098,28 mm</span>
-                <span class="key-metric-lbl">Puncak Hujan 2022</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">9</span>
-                <span class="key-metric-lbl">Stasiun Hujan</span>
-              </div>
-            </div>
-          </section>
+          <PageHero
+            eyebrow="MODUL HIDROMETEOROLOGI DAERAH"
+            title="Karakteristik & Dinamika Curah Hujan"
+            description="Data observasi hidrometeorologi resmi dari 9 stasiun pemantau Kabupaten Bantul periode 2021–2025."
+            :metrics="heroMetricsRainfall"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <section class="insights-section">
             <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Curah Hujan</span></h3>
@@ -2169,29 +2218,13 @@ onBeforeUnmount(() => {
              HALAMAN 4: PERMUKIMAN RAWAN
              ===================================================================== -->
         <template v-else-if="activeView === 'settlement'">
-          <section class="hero-banner" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">MODUL KETERPAPARAN WILAYAH</span>
-              <h2 class="hero-title">Dinamika Permukiman Rawan Banjir</h2>
-              <p class="hero-desc">
-                Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode 2020–2023.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">900,00 ha</span>
-                <span class="key-metric-lbl">Luas Permukiman 2023</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">-94,11 ha</span>
-                <span class="key-metric-lbl">Penurunan Total (-9,47%)</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">70/75</span>
-                <span class="key-metric-lbl">Geometri Kalurahan Valid</span>
-              </div>
-            </div>
-          </section>
+          <PageHero
+            eyebrow="MODUL KETERPAPARAN WILAYAH"
+            title="Dinamika Permukiman Rawan Banjir"
+            description="Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode 2020–2023."
+            :metrics="heroMetricsSettlement"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <section class="insights-section">
             <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Permukiman Rawan</span></h3>
@@ -2303,29 +2336,13 @@ onBeforeUnmount(() => {
              HALAMAN 5: STASIUN HUJAN
              ===================================================================== -->
         <template v-else-if="activeView === 'stations'">
-          <section class="hero-banner" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">MODUL INFRASTRUKTUR PENGAMATAN</span>
-              <h2 class="hero-title">Jaringan Stasiun Pemantau Curah Hujan</h2>
-              <p class="hero-desc">
-                9 pos pengamatan hidrometeorologi BMKG dan DPUPKP yang tersebar di wilayah strategis Kabupaten Bantul.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">9</span>
-                <span class="key-metric-lbl">Titik Terkoordinasi</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">EPSG:4326</span>
-                <span class="key-metric-lbl">Standar Koordinat GPS</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">100%</span>
-                <span class="key-metric-lbl">Titik Valid Spasial</span>
-              </div>
-            </div>
-          </section>
+          <PageHero
+            eyebrow="MODUL INFRASTRUKTUR PENGAMATAN"
+            title="Jaringan Stasiun Pemantau Curah Hujan"
+            description="9 pos pengamatan hidrometeorologi BMKG dan DPUPKP yang tersebar di wilayah strategis Kabupaten Bantul."
+            :metrics="heroMetricsStations"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <section class="insights-section">
             <h3 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun & Anomali Data</span></h3>
@@ -2410,29 +2427,13 @@ onBeforeUnmount(() => {
              HALAMAN 6: DATA & SUMBER (QUALITY GATE)
              ===================================================================== -->
         <template v-else-if="activeView === 'quality'">
-          <section class="hero-banner" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">TRANSPARANSI DATA & TATA KELOLA</span>
-              <h2 class="hero-title">Inventaris Dataset & Batasan Analitik</h2>
-              <p class="hero-desc">
-                Dokumentasi transparansi data, tahapan pipeline Stage 1-6, dan integritas validasi Diskominfo Kabupaten Bantul.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">6</span>
-                <span class="key-metric-lbl">Tahapan Pipeline</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">17</span>
-                <span class="key-metric-lbl">Dataset Terintegrasi</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">Stage 6</span>
-                <span class="key-metric-lbl">Quality Gate Passed</span>
-              </div>
-            </div>
-          </section>
+          <PageHero
+            eyebrow="TRANSPARANSI DATA & TATA KELOLA"
+            title="Inventaris Dataset & Batasan Analitik"
+            description="Dokumentasi lengkap tata kelola data, tahapan pemrosesan pipeline Stage 1–6, status verifikasi geometri, dan batasan analisis resmi."
+            :metrics="heroMetricsQuality"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <!-- Stepper Pipeline Stage 1-6 -->
           <article class="card-container">
@@ -2560,25 +2561,13 @@ onBeforeUnmount(() => {
              HALAMAN 7: TENTANG (ABOUT)
              ===================================================================== -->
         <template v-else-if="activeView === 'about'">
-          <section class="hero-banner" :style="heroWallpaperStyle">
-            <div class="hero-content">
-              <span class="hero-eyebrow">TENTANG INISIATIF</span>
-              <h2 class="hero-title">Bantul Flood Intelligence</h2>
-              <p class="hero-desc">
-                Portal analitik data terpadu risiko banjir, curah hujan, dan keterpaparan permukiman Dinas Komunikasi dan Informatika Kabupaten Bantul.
-              </p>
-            </div>
-            <div class="hero-key-metrics">
-              <div class="key-metric-chip">
-                <span class="key-metric-val">Diskominfo Bantul</span>
-                <span class="key-metric-lbl">Instansi Pengelola</span>
-              </div>
-              <div class="key-metric-chip">
-                <span class="key-metric-val">Analitik Deskriptif</span>
-                <span class="key-metric-lbl">Bukan Peramalan</span>
-              </div>
-            </div>
-          </section>
+          <PageHero
+            eyebrow="TENTANG INISIATIF"
+            title="Bantul Flood Intelligence"
+            description="Portal analitik data terpadu risiko banjir, curah hujan, dan keterpaparan permukiman Dinas Komunikasi dan Informatika Kabupaten Bantul."
+            :metrics="heroMetricsAbout"
+            :wallpaper-url="wallpaperUrl"
+          />
 
           <div class="two-col-grid">
             <article class="card-container">
@@ -2664,6 +2653,9 @@ onBeforeUnmount(() => {
             </p>
             <p style="font-size: 11.5px; color: var(--text-muted); line-height: 1.5; margin-top: 6px;">
               <strong>Kredit Instansi:</strong> [Dinas Komunikasi dan Informatika Kabupaten Bantul] — Bekerja sama dengan Unit Analisis Data & Geospasial Daerah.
+            </p>
+            <p style="font-size: 11px; color: var(--text-muted); line-height: 1.5; margin-top: 6px; font-style: italic;">
+              Foto: [sumber/kredit] — Lanskap Wisata Alam Kabupaten Bantul.
             </p>
           </article>
         </template>

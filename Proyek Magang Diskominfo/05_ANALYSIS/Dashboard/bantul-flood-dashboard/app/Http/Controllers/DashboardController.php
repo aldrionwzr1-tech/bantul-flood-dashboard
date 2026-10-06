@@ -44,9 +44,10 @@ class DashboardController extends Controller
                     'kalurahan' => $this->readCsv($geospatial.DIRECTORY_SEPARATOR.'settlement_kalurahan_2023_tabular.csv'),
                     'kapanewon' => $this->readCsv($geospatial.DIRECTORY_SEPARATOR.'settlement_kapanewon_2023_tabular.csv'),
                     'dimWilayah' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'dim_wilayah.csv'),
+                    'areaDimension' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'dim_wilayah.csv'),
                     'settlementKalurahanLong' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'settlement_kalurahan_long.csv'),
                     'settlementKapanewonLong' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'settlement_kapanewon_long.csv'),
-                    'riskRecords' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'integrated_risk_settlement_bridge.csv'),
+                    'riskRecords' => $this->sanitizeRiskRecords($this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'integrated_risk_settlement_bridge.csv')),
                     'riskKapanewonClassDist' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'risk_kapanewon_class_distribution.csv'),
                     'riskKalurahanSummary' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'risk_summary_kalurahan.csv'),
                     'riskKapanewonSummary' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'risk_kapanewon_eda.csv'),
@@ -132,5 +133,14 @@ class DashboardController extends Controller
     private function readCsvIfAvailable(string $path): array
     {
         return is_file($path) && is_readable($path) ? $this->readCsv($path) : [];
+    }
+
+    private function sanitizeRiskRecords(array $records): array
+    {
+        return array_map(static function (array $row): array {
+            unset($row['wilayah_kalurahan'], $row['namobj_kalurahan']);
+
+            return $row;
+        }, $records);
     }
 }

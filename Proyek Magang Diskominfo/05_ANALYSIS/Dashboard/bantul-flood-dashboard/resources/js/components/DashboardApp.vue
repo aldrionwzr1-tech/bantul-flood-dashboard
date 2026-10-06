@@ -336,7 +336,7 @@ const kpiData = computed(() => {
   let filteredRisk = records;
   if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
-    filteredRisk = records.filter(r => normKey(r.desa) === kalNorm || normKey(r.wilayah_kalurahan) === kalNorm);
+    filteredRisk = records.filter(r => normKey(r.desa) === kalNorm);
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
     filteredRisk = records.filter(r => normKey(r.kecamatan) === kapNorm);
@@ -387,7 +387,7 @@ const riskBreakdown = computed(() => {
   let filtered = records;
   if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
-    filtered = records.filter(r => normKey(r.desa) === kalNorm || normKey(r.wilayah_kalurahan) === kalNorm);
+    filtered = records.filter(r => normKey(r.desa) === kalNorm);
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
     filtered = records.filter(r => normKey(r.kecamatan) === kapNorm);

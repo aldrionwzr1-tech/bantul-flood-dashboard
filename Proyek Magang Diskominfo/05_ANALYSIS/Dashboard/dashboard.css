@@ -179,16 +179,47 @@ p {
   z-index: 40;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, var(--navy-900) 0%, var(--navy-800) 100%);
+  background-color: var(--navy-900);
   color: #FFFFFF;
-  box-shadow: 2px 0 12px rgba(11, 31, 58, 0.15);
+  box-shadow: 2px 0 16px rgba(11, 31, 58, 0.25);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   overflow-y: auto;
   overflow-x: hidden;
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+
+/* Background Wallpaper Bantul (Sisi Kiri Dashboard) */
+.sidebar-wallpaper-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: left center;
+  background-repeat: no-repeat;
+  opacity: 0.28;
+  pointer-events: none;
+  z-index: 1;
+  filter: saturate(1.2) brightness(0.95);
+}
+
+/* Gradient Navy Overlay agar Teks & Menu Sidebar Selalu Kontras WCAG AA */
+.sidebar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(11, 31, 58, 0.88) 0%,
+    rgba(11, 31, 58, 0.82) 45%,
+    rgba(14, 38, 72, 0.94) 100%
+  );
+  z-index: 2;
+  pointer-events: none;
 }
 
 .sidebar-header {
+  position: relative;
+  z-index: 3;
   padding: 22px 18px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -289,6 +320,8 @@ p {
 
 /* Nav Menu */
 .sidebar-nav {
+  position: relative;
+  z-index: 3;
   padding: 16px 10px;
   display: flex;
   flex-direction: column;
@@ -354,6 +387,7 @@ p {
 /* Sidebar Footer with Subtle Wallpaper Overlay */
 .sidebar-footer {
   position: relative;
+  z-index: 3;
   padding: 16px 14px 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   overflow: hidden;

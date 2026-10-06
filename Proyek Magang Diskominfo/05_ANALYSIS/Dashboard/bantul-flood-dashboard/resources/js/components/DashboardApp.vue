@@ -1198,6 +1198,13 @@ onBeforeUnmount(() => {
          SIDEBAR (240px Sticky, Gradient Navy #0B1F3A -> #12305A)
          ========================================================================= -->
     <aside class="sidebar" :class="{ 'is-open': sidebarOpen }">
+      <!-- Background Wallpaper Bantul (Bagian Kiri Dashboard) -->
+      <div
+        v-if="!wallpaperError"
+        class="sidebar-wallpaper-bg"
+        :style="{ backgroundImage: `url('${wallpaperUrl}')` }"
+      ></div>
+
       <div class="sidebar-header">
         <a class="brand-wrapper" href="#" @click.prevent="navigate('overview')">
           <!-- Logo with Error Fallback "BF" (52x52px, rounded 12px, 12% bg) -->

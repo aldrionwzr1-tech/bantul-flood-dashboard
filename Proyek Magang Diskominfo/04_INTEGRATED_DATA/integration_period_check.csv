@@ -1,0 +1,5 @@
+﻿dataset,tahun_min,tahun_max,jumlah_tahun,tahun_tersedia
+Curah Hujan,2021.0,2025.0,5,"2021, 2022, 2023, 2024, 2025"
+Permukiman Kalurahan,2016.0,2024.0,9,"2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024"
+Permukiman Kapanewon,2016.0,2024.0,9,"2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024"
+Tingkat Risiko Banjir,,,0,Tidak tersedia pada field tervalidasi

@@ -1,0 +1,9 @@
+﻿dataset,duplicate_rows,status
+rainfall,0,VALID
+kalurahan,0,VALID
+settlement_kalurahan,0,VALID
+settlement_kapanewon,0,VALID
+risk_kapanewon,0,VALID
+risk_class,0,VALID
+station_quality,0,VALID
+settlement_kapanewon_eda,0,VALID

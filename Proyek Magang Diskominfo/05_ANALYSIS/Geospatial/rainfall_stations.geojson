@@ -1,0 +1,16 @@
+{
+"type": "FeatureCollection",
+"name": "rainfall_stations",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.1", "ogc_fid": 1, "objectid": 1, "namobj": "Stasiun Gandok", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.37551, -7.85898 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.2", "ogc_fid": 2, "objectid": 2, "namobj": "Stasiun Nyemengan", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.34602, -7.8439 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.3", "ogc_fid": 3, "objectid": 3, "namobj": "Stasiun Kota Gede", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.42306, -7.82126 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.4", "ogc_fid": 4, "objectid": 4, "namobj": "Stasiun Piyungan", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.47154, -7.83373 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.5", "ogc_fid": 5, "objectid": 5, "namobj": "Stasiun Dlingo", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.46414, -7.88782 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.6", "ogc_fid": 6, "objectid": 6, "namobj": "Stasiun Gedongan", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.26761, -7.95394 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.7", "ogc_fid": 7, "objectid": 7, "namobj": "Stasiun Sedayu", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.2492, -7.84721 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.8", "ogc_fid": 8, "objectid": 8, "namobj": "Stasiun Barongan", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.37329, -7.90908 ] } },
+{ "type": "Feature", "properties": { "FID": "poshujan_pt_5k.9", "ogc_fid": 9, "objectid": 9, "namobj": "Stasiun Pundong", "fcode": "ZI01080160", "remark": null, "metadata": null, "srs_id": 4326, "kdstrl": null, "tdpl": 0, "thnobj": null }, "geometry": { "type": "Point", "coordinates": [ 110.34345, -7.95818 ] } }
+]
+}

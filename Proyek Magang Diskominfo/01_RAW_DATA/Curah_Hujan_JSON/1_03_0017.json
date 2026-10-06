@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Dinas Pekerjaan Umum, Perumahan dan Kawasan Permukiman",
+        "kategori": "Pekerjaan Umum dan Penataan Ruang",
+        "pemutahiran": "3 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "1.03.0017",
+                "nama_data": "Jumlah curah hujan di stasiun pemantau Sedayu menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu menurut bulan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "1.708,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "2.663,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "1.073,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1.896,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Januari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "313,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "339,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "250,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "455,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Februari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "296,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "417,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "405,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "219,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Maret",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "145,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "311,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "180,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "121,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan April",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "115,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "234,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "67,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "85,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Mei",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "3,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "225,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "45,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Juni",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "217,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "217,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Juli",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "10,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "10,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Agustus",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "27,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "27,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan September",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "50,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "50,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Oktober",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "54,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "130,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "30,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan November",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "339,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "350,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "41,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "421,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0017.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Sedayu pada bulan Desember",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "132,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "353,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "85,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "565,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    }
+                ]
+            }
+        ]
+    }
+}

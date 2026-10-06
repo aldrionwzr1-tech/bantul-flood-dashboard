@@ -1,0 +1,10 @@
+Check,PASS,TAHAP6_STATUS,RISK_MAP_STATUS
+Analytical inputs Tahap 5 tersedia,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Dashboard HTML berhasil dibuat,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Geospatial QC berhasil dibaca,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Status resmi Tahap 6 tersedia,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Risiko CRS belum terbukti dan ditandai QC_ONLY,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Estimasi hujan tersedia untuk setiap wilayah dan tahun sumber,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Tidak ada geospatial error teknis yang tidak terdokumentasi,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Priority Map tidak dipaksakan,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY
+Source limitation terdokumentasi,True,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,QC_ONLY

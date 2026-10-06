@@ -1,0 +1,18 @@
+﻿key_kapanewon,kapanewon,risk_record_count,kalurahan_count,skor_trisk_mean,skor_trisk_median,skor_trisk_min,skor_trisk_max,skor_trisk_unique,trisk_unique,status_grain_eda,catatan,risk_score_eda,kapanewon_eda
+bambanglipuro,Bambanglipuro,10,3,2.5,3.0,1,3,3,5,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.5,bambanglipuro
+banguntapan,Banguntapan,24,8,2.5,3.0,1,3,2,3,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.5,banguntapan
+bantul,Bantul,10,5,2.1,2.5,1,3,3,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.1,bantul
+dlingo,Dlingo,21,6,1.2857142857142858,1.0,1,3,3,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.2857142857142858,dlingo
+imogiri,Imogiri,31,8,2.161290322580645,3.0,1,3,2,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.161290322580645,imogiri
+jetis,Jetis,12,4,2.75,3.0,1,3,3,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.75,jetis
+kasihan,Kasihan,10,4,2.3,2.5,1,3,3,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.3,kasihan
+kretek,Kretek,18,5,2.055555555555556,2.5,1,3,3,5,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.055555555555556,kretek
+pajangan,Pajangan,11,3,1.3636363636363635,1.0,1,3,2,3,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.3636363636363635,pajangan
+pandak,Pandak,12,4,1.0,1.0,1,1,1,2,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.0,pandak
+piyungan,Piyungan,20,3,1.8,1.0,1,3,2,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.8,piyungan
+pleret,Pleret,19,5,2.1052631578947367,3.0,1,3,3,5,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.1052631578947367,pleret
+pundong,Pundong,9,3,2.333333333333333,3.0,1,3,2,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,2.333333333333333,pundong
+sanden,Sanden,14,4,1.7142857142857142,1.0,1,3,3,3,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.7142857142857142,sanden
+sedayu,Sedayu,15,4,1.1333333333333333,1.0,1,2,2,3,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.1333333333333333,sedayu
+sewon,Sewon,8,4,1.5,1.0,1,3,2,2,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.5,sewon
+srandakan,Srandakan,5,2,1.6,1.0,1,3,3,4,READY_GRAIN_KAPANEWON,Agregasi deskriptif untuk EDA; bukan bobot resmi dan bukan pemilihan kelas risiko representatif.,1.6,srandakan

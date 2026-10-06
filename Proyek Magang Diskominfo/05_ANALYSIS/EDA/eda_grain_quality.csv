@@ -1,0 +1,4 @@
+﻿dataset,grain_key,rows,unique_keys,duplicate_key_rows,status,grain_expected,catatan
+settlement_kapanewon,wilayah_eda | tahun_eda,153,153,0,VALID,1 baris = 1 Kapanewon x tahun,
+settlement_kalurahan,wilayah_eda | tahun_eda,675,675,0,VALID,1 baris = 1 Kalurahan x tahun,
+risk_kapanewon,kapanewon_eda,17,17,0,VALID,1 baris = 1 Kapanewon pada analytical summary,

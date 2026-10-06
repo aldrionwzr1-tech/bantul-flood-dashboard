@@ -1,0 +1,2 @@
+﻿stage,status,final_pass,risk_map_status,risk_geometry_valid_count,risk_crs_proven,confirmed_truncated_geometry_count,unexplained_geometry_count,priority_map_enabled,prediction_enabled,status_note
+TAHAP_6,FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION,False,QC_ONLY,249,False,15,0,False,False,Risiko berstatus QC_ONLY karena CRS belum terbukti; geometri dipertahankan untuk QC. Geometri permukiman yang parsial tidak direkonstruksi.

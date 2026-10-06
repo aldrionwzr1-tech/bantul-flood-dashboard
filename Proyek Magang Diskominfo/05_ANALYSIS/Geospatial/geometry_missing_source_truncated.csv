@@ -1,0 +1,16 @@
+﻿Dataset,Index,Wilayah,Raw Length,Marker 'DATA TRUNCATED',Panjang = 32767,WKT Tertutup,Vertex Terbaca (parsial),Classification
+Kalurahan,1,Argomulyo,32767,True,True,False,838,SOURCE_TRUNCATED_CONFIRMED
+Kalurahan,15,Gadingsari,32767,True,True,False,842,SOURCE_TRUNCATED_CONFIRMED
+Kalurahan,34,Parangtritis,32767,True,True,False,844,SOURCE_TRUNCATED_CONFIRMED
+Kalurahan,38,Poncosari,32767,True,True,False,839,SOURCE_TRUNCATED_CONFIRMED
+Kalurahan,49,Srigading,32767,True,True,False,843,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,1,Banguntapan,32767,True,True,False,845,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,2,Bantul,32767,True,True,False,844,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,3,Dlingo,32767,True,True,False,844,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,6,Kasihan,32767,True,True,False,847,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,7,Kretek,32767,True,True,False,849,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,10,Piyungan,32767,True,True,False,845,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,13,Sanden,32767,True,True,False,848,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,14,Sedayu,32767,True,True,False,845,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,15,Sewon,32767,True,True,False,845,SOURCE_TRUNCATED_CONFIRMED
+Kapanewon,16,Srandakan,32767,True,True,False,845,SOURCE_TRUNCATED_CONFIRMED

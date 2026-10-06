@@ -1,0 +1,9 @@
+﻿kategori,temuan,dasar,jenis
+Curah Hujan,1064 dari 1430 record memiliki nilai numerik valid (74.41%).,eda_quality / integrated_rainfall_station.csv,deskriptif
+Pola Curah Hujan Tahunan,"Rata-rata tahunan tertinggi pada tabel EDA terjadi pada 2022 (3098.28 mm), sedangkan terendah pada 2023 (1256.90 mm).",eda_rainfall_annual,deskriptif
+Pola Curah Hujan Bulanan,"Bulan dengan rata-rata curah hujan tertinggi adalah bulan 1 (383.28 mm), sedangkan terendah adalah bulan 7 (11.15 mm).",eda_rainfall_monthly,deskriptif
+Variasi Stasiun,Rata-rata curah hujan berbeda antar stasiun; pada tabel EDA nilai tertinggi tercatat untuk Stasiun Gedongan (469.94 mm) dan terendah untuk Stasiun Sedayu (293.09 mm).,eda_rainfall_station,deskriptif
+Risiko Banjir,"Pada ringkasan deskriptif per Kapanewon, skor tertinggi yang tersedia adalah 2.75 pada jetis, sedangkan terendah 1.00 pada pandak.",risk_kapanewon_eda.csv,deskriptif
+Permukiman Rawan Banjir,"Pada periode utama 2020–2023, total nilai permukiman berubah dari 994.11 pada 2020 menjadi 900.00 pada 2023.",eda_settlement_kapanewon_trend,deskriptif
+Kualitas Spasial,Status spasial stasiun ditinjau secara terpisah untuk membedakan data yang memiliki geometri/lokasi dengan data yang belum terpetakan.,station_spatial_detail.csv,kualitas data
+Hubungan Risiko–Permukiman,Korelasi Spearman dapat dihitung pada 5 tahun yang memenuhi variasi minimum; hasil bersifat eksploratif dan bukan hubungan sebab-akibat.,eda_risk_settlement_spearman_yearly,eksploratif

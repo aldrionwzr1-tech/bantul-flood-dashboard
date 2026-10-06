@@ -1,0 +1,9 @@
+﻿decision_id,relasi/isu,keputusan,alasan
+INT-DEC-001,Curah hujan -> stasiun,LEFT JOIN,Semua record rainfall dipertahankan; unmatched tidak dihapus.
+INT-DEC-002,Risiko -> kalurahan,BRIDGE,Tidak mengubah grain risk_record_id.
+INT-DEC-003,Risiko -> kapanewon,BRIDGE,Pencocokan berdasarkan nama kecamatan yang dinormalisasi; tidak dianggap kode resmi.
+INT-DEC-004,Permukiman,WIDE TO LONG,Kolom tahun diubah menjadi baris untuk analisis temporal.
+INT-DEC-005,Missing,PRESERVE,Missing tidak diubah menjadi nol.
+INT-DEC-006,Multi-value risk,PRESERVE,Tidak memilih nilai representatif jika terdapat lebih dari satu nilai.
+INT-DEC-007,Rainfall -> kalurahan,TIDAK DIPAKSA,Tidak tersedia relasi administratif langsung yang tervalidasi.
+INT-DEC-008,Analytical grain,DIPISAHKAN,EDA menggunakan dataset sesuai grain; tidak dibuat tabel raksasa.

@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Dinas Pekerjaan Umum, Perumahan dan Kawasan Permukiman",
+        "kategori": "Pekerjaan Umum dan Penataan Ruang",
+        "pemutahiran": "3 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "1.03.0016",
+                "nama_data": "Jumlah curah hujan di stasiun pemantau Piyungan menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan menurut bulan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "4.055,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "2.052,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "936,10",
+                        "status": "Tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1.658,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "2.278,70",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Januari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "209,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "193,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "217,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "147,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "398,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Februari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "256,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "190,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "489,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "233,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "242,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Maret",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "150,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "333,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "108,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "164,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "455,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan April",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "249,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "121,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "38,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "90,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "103,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Mei",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "8,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "147,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "32,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "200,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Juni",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "115,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "60,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "16,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Juli",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "4,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "1,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "13,00",
+                        "status": "Tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "3,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "22,60",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Agustus",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "20,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "1,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan September",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "71,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "22,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "15,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "17,20",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Oktober",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "93,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "295,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "8,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "229,10",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan November",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "464,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "467,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "13,00",
+                        "status": "Tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "344,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "316,90",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0016.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Piyungan pada bulan Desember",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "131,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "201,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "24,50",
+                        "status": "Tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "647,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "277,90",
+                        "status": "tetap"
+                    }
+                ]
+            }
+        ]
+    }
+}

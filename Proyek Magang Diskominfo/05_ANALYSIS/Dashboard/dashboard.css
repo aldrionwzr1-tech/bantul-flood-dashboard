@@ -1,5 +1,5 @@
 /* =============================================================================
-   BANTUL FLOOD INTELLIGENCE — DESIGN SYSTEM & DASHBOARD STYLES
+   BANTUL FLOOD INTELLIGENCE — DESIGN SYSTEM & DASHBOARD STYLES (ITERASI 2)
    Diskominfo Kabupaten Bantul · Executive Analytical Dashboard
    ============================================================================= */
 
@@ -351,16 +351,7 @@ p {
   text-overflow: ellipsis;
 }
 
-.nav-badge {
-  padding: 2px 6px;
-  border-radius: var(--radius-full);
-  font-size: 10px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.15);
-  color: #FFFFFF;
-}
-
-/* Sidebar Footer & Landscape Illustration */
+/* Sidebar Footer with Subtle Wallpaper Overlay */
 .sidebar-footer {
   position: relative;
   padding: 16px 14px 20px;
@@ -368,19 +359,14 @@ p {
   overflow: hidden;
 }
 
-.sidebar-landscape-wrap {
+.sidebar-wallpaper-overlay {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.22;
-  mix-blend-mode: screen;
-}
-
-.sidebar-landscape-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: bottom;
+  opacity: 0.12;
+  background-size: cover;
+  background-position: center bottom;
+  mix-blend-mode: overlay;
 }
 
 .sidebar-footer-content {
@@ -405,13 +391,12 @@ p {
   line-height: 1.35;
 }
 
-/* Drawer Backdrop for Mobile */
 .sidebar-backdrop {
   display: none;
 }
 
 /* =============================================================================
-   MAIN SHELL & HEADER
+   MAIN SHELL & DYNAMIC TOP HEADER
    ============================================================================= */
 
 .main-shell {
@@ -422,7 +407,6 @@ p {
   background: var(--bg-app);
 }
 
-/* Modern Top Header */
 .top-header {
   position: sticky;
   top: 0;
@@ -431,7 +415,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 28px;
+  padding: 12px 28px;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: 0 1px 3px rgba(11, 31, 58, 0.04);
@@ -454,25 +438,25 @@ p {
   border: 1px solid var(--border-subtle);
 }
 
-.header-title-wrap {
+.header-breadcrumb {
   display: flex;
-  flex-direction: column;
-}
-
-.header-title {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-main);
-}
-
-.header-subtitle {
-  font-size: 11.5px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 1px;
+}
+
+.breadcrumb-root {
+  font-weight: 500;
+}
+
+.breadcrumb-sep {
+  opacity: 0.5;
+}
+
+.breadcrumb-current {
+  font-weight: 700;
+  color: var(--text-main);
 }
 
 .header-right {
@@ -482,35 +466,22 @@ p {
   flex-shrink: 0;
 }
 
-/* Custom Header Select Controls */
-.header-filter-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+/* Custom Select Dropdowns */
 .custom-select-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
 }
 
-.custom-select-icon {
-  position: absolute;
-  left: 10px;
-  pointer-events: none;
-  color: var(--text-muted);
-}
-
 .custom-select {
   appearance: none;
   -webkit-appearance: none;
-  padding: 7px 30px 7px 32px;
+  padding: 6px 28px 6px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card-subtle);
   color: var(--text-main);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   outline: none;
   cursor: pointer;
@@ -529,18 +500,17 @@ p {
 
 .custom-select-chevron {
   position: absolute;
-  right: 10px;
+  right: 8px;
   pointer-events: none;
   color: var(--text-muted);
 }
 
-/* Theme Toggle Button */
 .theme-toggle-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: var(--radius-md);
   background: var(--bg-card-subtle);
   border: 1px solid var(--border-subtle);
@@ -554,17 +524,16 @@ p {
   transform: rotate(12deg);
 }
 
-/* Status Pill */
 .header-status-pill {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 5px 10px;
   border-radius: var(--radius-full);
   background: rgba(37, 99, 235, 0.08);
   border: 1px solid rgba(37, 99, 235, 0.2);
   color: var(--blue-600);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
 }
 
@@ -575,8 +544,8 @@ p {
 }
 
 .status-pulse-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--blue-600);
   animation: pulseDot 2s infinite ease-in-out;
@@ -588,20 +557,211 @@ p {
 }
 
 /* =============================================================================
+   HERO BANNER COMPONENT WITH BANTUL WALLPAPER
+   ============================================================================= */
+
+.hero-banner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px 30px;
+  border-radius: var(--radius-lg);
+  color: #FFFFFF;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(11, 31, 58, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  min-height: 175px;
+  background-color: var(--navy-900);
+  background-size: cover;
+  background-position: center 38%;
+  background-repeat: no-repeat;
+  transition: transform 0.3s ease;
+}
+
+.hero-banner-overview {
+  min-height: 235px;
+  padding: 30px 34px;
+}
+
+.hero-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 720px;
+}
+
+.hero-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #93C5FD;
+}
+
+.hero-title {
+  font-size: 23px;
+  font-weight: 700;
+  color: #FFFFFF;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.hero-banner-overview .hero-title {
+  font-size: 26px;
+}
+
+.hero-desc {
+  font-size: 12.5px;
+  color: #E2E8F0;
+  line-height: 1.45;
+  margin-top: 2px;
+}
+
+.hero-key-metrics {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.key-metric-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(11, 31, 58, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(6px);
+}
+
+.key-metric-val {
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.key-metric-lbl {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #CBD5E1;
+}
+
+/* =============================================================================
+   TEMUAN UTAMA (INSIGHT CARDS GRID)
+   ============================================================================= */
+
+.insights-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section-lead-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.insights-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.insights-grid-two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.insight-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  gap: 10px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.insight-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+}
+
+.insight-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.insight-icon-pill {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--blue-600);
+}
+
+.insight-card-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.insight-metric-highlight {
+  font-family: var(--font-heading);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+
+.insight-desc-sentence {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.insight-source-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-faint);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* =============================================================================
    PAGE CONTENT WRAPPER
    ============================================================================= */
 
 .dashboard-content {
-  padding: 24px 28px 40px;
+  padding: 22px 28px 40px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   max-width: 1680px;
   width: 100%;
   margin: 0 auto;
 }
 
-/* Active Filter Banner (when region is selected) */
 .active-context-banner {
   display: flex;
   align-items: center;
@@ -633,7 +793,7 @@ p {
 }
 
 /* =============================================================================
-   6 KPI CARDS GRID
+   6 KPI CARDS GRID (BERANDA)
    ============================================================================= */
 
 .kpi-section {
@@ -686,7 +846,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .kpi-label {
@@ -737,7 +897,7 @@ p {
 
 .kpi-number {
   font-family: var(--font-heading);
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.1;
   color: var(--text-main);
@@ -745,7 +905,7 @@ p {
 }
 
 .kpi-unit {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -761,7 +921,7 @@ p {
 }
 
 /* =============================================================================
-   MAIN 3-COLUMN SECTION (Filter Kiri + Peta Tengah + Donut & Top 10 Kanan)
+   MAIN 3-COLUMN SECTION (BERANDA)
    ============================================================================= */
 
 .main-three-col {
@@ -771,10 +931,7 @@ p {
   align-items: stretch;
 }
 
-/* -----------------------------------------------------------------------------
-   LEFT COLUMN: FILTER PANEL
-   ----------------------------------------------------------------------------- */
-
+/* LEFT COLUMN: FILTER PANEL */
 .filter-panel-card {
   display: flex;
   flex-direction: column;
@@ -783,7 +940,7 @@ p {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  gap: 16px;
+  gap: 14px;
 }
 
 .panel-header-row {
@@ -791,7 +948,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -829,11 +986,11 @@ p {
 .filter-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .filter-group-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -843,7 +1000,6 @@ p {
   justify-content: space-between;
 }
 
-/* Radio button pills for Jenis Analisis */
 .radio-pill-group {
   display: grid;
   grid-template-columns: 1fr;
@@ -898,13 +1054,12 @@ p {
 
 .radio-pill-item.is-selected .radio-custom-dot::after {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--blue-600);
 }
 
-/* Toggle Switch: Kalurahan vs Kapanewon */
 .grain-toggle-wrap {
   display: flex;
   padding: 3px;
@@ -916,9 +1071,9 @@ p {
 
 .grain-toggle-btn {
   flex: 1;
-  padding: 6px 10px;
+  padding: 5px 8px;
   border-radius: var(--radius-sm);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   text-align: center;
   color: var(--text-muted);
@@ -932,22 +1087,21 @@ p {
   font-weight: 700;
 }
 
-/* Checkbox group for Risk Classes */
 .risk-checkbox-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 5px;
 }
 
 .risk-check-label {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 5px 7px;
   border-radius: var(--radius-xs);
   background: var(--bg-card-subtle);
   border: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -969,21 +1123,20 @@ p {
 .dot-low { background: var(--risk-low); }
 .dot-verylow { background: var(--risk-verylow); }
 
-/* Filter Action Buttons */
 .filter-action-buttons {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .btn-apply-filter {
   width: 100%;
-  padding: 9px 14px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   background: var(--blue-600);
   color: #FFFFFF;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -995,16 +1148,14 @@ p {
 
 .btn-apply-filter:hover {
   background: var(--blue-700);
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
   transform: translateY(-1px);
 }
 
-/* Filter Chips */
 .active-chips-wrap {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  padding: 6px 0;
+  padding: 4px 0;
 }
 
 .filter-chip {
@@ -1016,7 +1167,7 @@ p {
   background: rgba(37, 99, 235, 0.08);
   border: 1px solid rgba(37, 99, 235, 0.2);
   color: var(--blue-600);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
 }
 
@@ -1038,10 +1189,9 @@ p {
   color: #FFFFFF;
 }
 
-/* Accordion: Informasi Data */
 .filter-accordion {
   border-top: 1px solid var(--border-subtle);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .accordion-header {
@@ -1050,32 +1200,29 @@ p {
   justify-content: space-between;
   width: 100%;
   padding: 6px 0;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--text-main);
   cursor: pointer;
 }
 
 .accordion-content {
-  padding: 8px 0 2px;
-  font-size: 11px;
+  padding: 6px 0 2px;
+  font-size: 10.5px;
   color: var(--text-muted);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   line-height: 1.45;
 }
 
 .info-data-item {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 5px;
 }
 
-/* -----------------------------------------------------------------------------
-   CENTER COLUMN: LEAFLET MAP
-   ----------------------------------------------------------------------------- */
-
+/* CENTER: LEAFLET MAP */
 .map-card {
   position: relative;
   display: flex;
@@ -1085,7 +1232,7 @@ p {
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
   overflow: hidden;
-  min-height: 540px;
+  min-height: 520px;
 }
 
 .map-topbar {
@@ -1105,7 +1252,7 @@ p {
 }
 
 .map-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-main);
   display: flex;
@@ -1119,7 +1266,6 @@ p {
   margin-top: 1px;
 }
 
-/* Layer Tabs */
 .map-layer-tabs {
   display: flex;
   align-items: center;
@@ -1131,9 +1277,9 @@ p {
 }
 
 .layer-tab-btn {
-  padding: 5px 11px;
+  padding: 5px 10px;
   border-radius: var(--radius-sm);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   display: flex;
@@ -1154,12 +1300,11 @@ p {
   font-weight: 700;
 }
 
-/* Map Canvas Container */
 .map-canvas-container {
   position: relative;
   flex: 1;
   width: 100%;
-  min-height: 480px;
+  min-height: 460px;
   background: #EBF1F6;
   z-index: 1;
 }
@@ -1167,10 +1312,9 @@ p {
 #district-map {
   width: 100%;
   height: 100%;
-  min-height: 480px;
+  min-height: 460px;
 }
 
-/* Map Floating Overlay Controls */
 .map-floating-controls {
   position: absolute;
   top: 14px;
@@ -1185,8 +1329,8 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-sm);
   background: var(--bg-card);
   color: var(--text-main);
@@ -1198,16 +1342,14 @@ p {
 .map-control-btn:hover {
   background: var(--bg-card-hover);
   color: var(--blue-600);
-  transform: scale(1.04);
 }
 
-/* Floating Risk Legend Box */
 .map-floating-legend {
   position: absolute;
-  bottom: 18px;
-  left: 18px;
+  bottom: 16px;
+  left: 16px;
   z-index: 1000;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(6px);
@@ -1215,7 +1357,7 @@ p {
   box-shadow: 0 4px 14px rgba(11, 31, 58, 0.12);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 [data-theme="dark"] .map-floating-legend {
@@ -1223,7 +1365,7 @@ p {
 }
 
 .legend-title {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1233,82 +1375,31 @@ p {
 .legend-items-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .legend-item {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  gap: 4px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-main);
 }
 
 .legend-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 2px;
 }
 
-/* Leaflet Custom Popups */
-.leaflet-popup-content-wrapper {
-  border-radius: var(--radius-md) !important;
-  background: var(--bg-card) !important;
-  color: var(--text-main) !important;
-  box-shadow: var(--shadow-dropdown) !important;
-  border: 1px solid var(--border-subtle) !important;
-  padding: 4px 6px !important;
-}
-
-.leaflet-popup-tip {
-  background: var(--bg-card) !important;
-}
-
-.custom-popup-content {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 170px;
-  padding: 4px 2px;
-}
-
-.popup-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-main);
-  border-bottom: 1px solid var(--border-subtle);
-  padding-bottom: 4px;
-  margin-bottom: 2px;
-}
-
-.popup-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-}
-
-.popup-row span {
-  color: var(--text-muted);
-}
-
-.popup-row strong {
-  color: var(--text-main);
-}
-
-/* -----------------------------------------------------------------------------
-   RIGHT COLUMN: DONUT & TOP 10
-   ----------------------------------------------------------------------------- */
-
+/* RIGHT COLUMN: DONUT & TOP 10 */
 .right-column-stack {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
-/* Card Donut */
 .donut-card {
   display: flex;
   flex-direction: column;
@@ -1317,48 +1408,35 @@ p {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  gap: 12px;
+  gap: 10px;
 }
 
 .donut-chart-container {
   position: relative;
   width: 100%;
-  height: 180px;
+  height: 170px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.donut-center-label {
-  position: absolute;
+.small-sample-warning {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
-}
-
-.donut-center-number {
-  font-family: var(--font-heading);
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--text-main);
-}
-
-.donut-center-sub {
-  font-size: 10px;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--risk-medium-bg);
+  color: var(--risk-medium);
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-top: 2px;
 }
 
 .donut-legend-list {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px 10px;
+  gap: 6px 10px;
   border-top: 1px solid var(--border-subtle);
   padding-top: 10px;
 }
@@ -1367,7 +1445,7 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .donut-legend-item-left {
@@ -1382,7 +1460,6 @@ p {
   color: var(--text-main);
 }
 
-/* Card Top 10 Kalurahan */
 .top10-card {
   display: flex;
   flex-direction: column;
@@ -1391,7 +1468,7 @@ p {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  gap: 10px;
+  gap: 8px;
   flex: 1;
 }
 
@@ -1419,6 +1496,7 @@ p {
   position: sticky;
   top: 0;
   background: var(--bg-card);
+  z-index: 2;
 }
 
 .top10-table td {
@@ -1434,6 +1512,10 @@ p {
 
 .top10-table tbody tr:hover {
   background: var(--bg-card-hover);
+}
+
+.top10-table tbody tr:nth-child(even) {
+  background: var(--bg-card-subtle);
 }
 
 .top10-rank-num {
@@ -1489,7 +1571,7 @@ p {
 }
 
 /* =============================================================================
-   BOTTOM ROW: 3 ANALYTICS CHARTS
+   BOTTOM ROW: 3 ANALYTICS CHARTS (BERANDA)
    ============================================================================= */
 
 .bottom-charts-row {
@@ -1501,12 +1583,12 @@ p {
 .analytics-chart-card {
   display: flex;
   flex-direction: column;
-  padding: 18px;
+  padding: 16px 18px;
   border-radius: var(--radius-lg);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  gap: 12px;
+  gap: 10px;
 }
 
 .chart-card-header {
@@ -1522,13 +1604,13 @@ p {
 }
 
 .chart-card-title {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-main);
 }
 
 .chart-card-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
   margin-top: 1px;
 }
@@ -1536,7 +1618,7 @@ p {
 .chart-canvas-wrap {
   position: relative;
   width: 100%;
-  height: 220px;
+  height: 200px;
 }
 
 .chart-card-foot {
@@ -1545,101 +1627,245 @@ p {
   justify-content: space-between;
   padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-muted);
 }
 
 /* =============================================================================
-   OTHER MODULES VIEW STYLING (Analisis Risiko, Curah Hujan, Permukiman, etc.)
+   CARA MEMBACA & BATASAN DATA (STANDAR TIAP HALAMAN)
    ============================================================================= */
 
-.module-page-view {
+.methodology-notice-card {
+  display: flex;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  border-left: 4px solid var(--blue-600);
+}
+
+.methodology-icon {
+  color: var(--blue-600);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.methodology-body {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 3px;
 }
 
-.module-hero-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.module-hero-eyebrow {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--blue-600);
-  margin-bottom: 4px;
-}
-
-.module-hero-title {
-  font-size: 24px;
+.methodology-title {
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-main);
-  letter-spacing: -0.02em;
 }
 
-.module-hero-desc {
-  font-size: 13px;
+.methodology-text {
+  font-size: 11.5px;
   color: var(--text-muted);
-  max-width: 640px;
-  margin-top: 4px;
+  line-height: 1.45;
 }
 
-.content-grid-two {
+/* =============================================================================
+   HALAMAN KHUSUS: CURAH HUJAN, PERMUKIMAN, STASIUN, DATA, TENTANG
+   ============================================================================= */
+
+.module-section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.two-col-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
 
-.content-card {
-  padding: 20px;
+.card-container {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px;
   border-radius: var(--radius-lg);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
-/* Quality Table & Limitation Rows */
-.limitation-list {
+/* Progress bar visual untuk geometri */
+.geo-progress-wrap {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.geo-progress-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.geo-progress-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.geo-progress-header strong {
+  color: var(--text-main);
+}
+
+.geo-progress-header span {
+  font-weight: 600;
+  color: var(--blue-600);
+}
+
+.geo-progress-bar-bg {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-card-hover);
+  overflow: hidden;
+}
+
+.geo-progress-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--blue-600);
+  transition: width 0.4s ease;
+}
+
+.geo-progress-bar-fill-warning {
+  background: var(--risk-medium);
+}
+
+/* Mini Map Stasiun */
+.station-mini-map-wrap {
+  position: relative;
+  width: 100%;
+  height: 380px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+#station-mini-map {
+  width: 100%;
+  height: 100%;
+}
+
+/* Stepper Stage 1-6 (Data & Sumber) */
+.pipeline-stepper {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
   gap: 10px;
 }
 
-.limitation-item {
+.stepper-card {
   display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  gap: 4px;
+}
+
+.stepper-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--blue-600);
+  text-transform: uppercase;
+}
+
+.stepper-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.25;
+}
+
+.stepper-desc {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+/* Glosarium Grid (Data & Sumber) */
+.glossary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+
+.glossary-card {
+  display: flex;
+  flex-direction: column;
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--bg-card-subtle);
   border: 1px solid var(--border-subtle);
+  gap: 3px;
 }
 
-.limitation-idx {
-  font-family: var(--font-heading);
-  font-size: 14px;
+.glossary-term {
+  font-size: 12px;
   font-weight: 700;
   color: var(--blue-600);
 }
 
-.limitation-text strong {
-  display: block;
-  font-size: 12.5px;
+.glossary-meaning {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* Diagram Alur Tentang */
+.data-flow-diagram {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.flow-step-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  gap: 6px;
+}
+
+.flow-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--blue-600);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.flow-step-title {
+  font-size: 12px;
+  font-weight: 700;
   color: var(--text-main);
 }
 
-.limitation-text p {
-  font-size: 11.5px;
+.flow-step-desc {
+  font-size: 11px;
   color: var(--text-muted);
-  margin-top: 2px;
+  line-height: 1.35;
 }
 
 /* =============================================================================
@@ -1687,6 +1913,18 @@ p {
 
   .analytics-chart-card:last-child {
     grid-column: span 2;
+  }
+
+  .insights-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pipeline-stepper {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .data-flow-diagram {
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -1741,18 +1979,26 @@ p {
     grid-column: span 1;
   }
 
-  .content-grid-two {
+  .two-col-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .insights-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .glossary-grid {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 640px) {
   .dashboard-content {
-    padding: 16px;
+    padding: 14px;
   }
 
   .top-header {
-    padding: 12px 16px;
+    padding: 10px 14px;
     flex-wrap: wrap;
   }
 
@@ -1762,6 +2008,14 @@ p {
   }
 
   .kpi-section {
+    grid-template-columns: 1fr;
+  }
+
+  .pipeline-stepper {
+    grid-template-columns: 1fr;
+  }
+
+  .data-flow-diagram {
     grid-template-columns: 1fr;
   }
 

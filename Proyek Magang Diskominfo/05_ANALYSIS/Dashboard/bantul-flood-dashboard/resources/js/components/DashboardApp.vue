@@ -4,8 +4,12 @@ import Chart from 'chart.js/auto';
 import L from 'leaflet';
 import {
   Activity,
+  AlertCircle,
+  AlertTriangle,
+  ArrowDownRight,
   ArrowUpRight,
   Building2,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -13,7 +17,9 @@ import {
   Compass,
   Database,
   ExternalLink,
+  FileText,
   Filter,
+  HelpCircle,
   Home,
   Info,
   Layers,
@@ -21,6 +27,7 @@ import {
   MapPinned,
   Menu,
   Moon,
+  Radio,
   RotateCcw,
   ShieldAlert,
   Sun,
@@ -28,7 +35,7 @@ import {
 } from '@lucide/vue';
 
 // -----------------------------------------------------------------------------
-// NAVIGATION MODULES (7 Items as required)
+// NAVIGATION MODULES (7 Items Sesuai Instruksi)
 // -----------------------------------------------------------------------------
 const modules = [
   { id: 'overview', label: 'Beranda', icon: Activity },
@@ -56,7 +63,9 @@ const activeView = ref('overview');
 const sidebarOpen = ref(false);
 const isDarkMode = ref(false);
 const logoError = ref(false);
+const wallpaperError = ref(false);
 
+// Filters (Beranda Only)
 const selectedKapanewon = ref('all');
 const selectedKalurahan = ref('all');
 const selectedYear = ref('all');
@@ -66,8 +75,10 @@ const selectedRiskClasses = ref(['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'])
 const selectedStation = ref('all'); // for rainfall trend chart
 const mapLayer = ref('risk'); // 'risk' | 'rainfall' | 'settlement' | 'boundary'
 
+// Search & Sort State
+const searchRiskText = ref('');
+const sortRiskBy = ref('records'); // 'records' | 'score' | 'name'
 const showDataInfoAccordion = ref(false);
-const searchKalurahan = ref('');
 
 const loading = ref(true);
 const loadError = ref('');
@@ -84,23 +95,23 @@ const stage6Quality = ref([]);
 // Charts & Maps Instances
 const charts = new Map();
 let mainMap = null;
+let stationMiniMap = null;
 let mapPolygonLayer = null;
 let mapStationLayer = null;
-let activeHighlightLayer = null;
 
 // -----------------------------------------------------------------------------
 // ASSETS & CONFIG
 // -----------------------------------------------------------------------------
 const logoUrl = ref('/images/Logo%20Kabupaten%20Bantul.png');
-const landscapeUrl = ref('/images/sidebar-landscape.svg');
+const wallpaperUrl = ref('/images/Wallpaper%20Wisata%20Bantul.jpg');
 
 onMounted(() => {
   const rootEl = document.getElementById('dashboard-app');
   if (rootEl?.dataset?.logo) {
     logoUrl.value = rootEl.dataset.logo;
   }
-  if (rootEl?.dataset?.landscape) {
-    landscapeUrl.value = rootEl.dataset.landscape;
+  if (rootEl?.dataset?.wallpaper) {
+    wallpaperUrl.value = rootEl.dataset.wallpaper;
   }
 
   // Load theme preference
@@ -123,7 +134,6 @@ function toggleDarkMode() {
     document.documentElement.removeAttribute('data-theme');
     localStorage.setItem('theme', 'light');
   }
-  // Re-render charts with new theme colors
   nextTick(() => {
     refreshAllCharts();
   });
@@ -132,6 +142,21 @@ function toggleDarkMode() {
 function handleLogoError() {
   logoError.value = true;
 }
+
+function handleWallpaperError() {
+  wallpaperError.value = true;
+}
+
+const heroWallpaperStyle = computed(() => {
+  if (wallpaperError.value) {
+    return {
+      background: 'linear-gradient(135deg, #0B1F3A 0%, #12305A 100%)'
+    };
+  }
+  return {
+    backgroundImage: `linear-gradient(90deg, rgba(11, 31, 58, 0.94) 0%, rgba(11, 31, 58, 0.84) 50%, rgba(11, 31, 58, 0.70) 100%), url('${wallpaperUrl.value}')`
+  };
+});
 
 // -----------------------------------------------------------------------------
 // COMPUTED HELPERS & DATA ADAPTERS
@@ -226,7 +251,7 @@ const activeRegionContext = computed(() => {
 });
 
 // -----------------------------------------------------------------------------
-// FILTER CHIPS COMPUTED
+// FILTER CHIPS COMPUTED (BERANDA ONLY)
 // -----------------------------------------------------------------------------
 const activeChips = computed(() => {
   const chips = [];
@@ -302,18 +327,11 @@ function applyFilters() {
 // 6 KPI CALCULATIONS (Using 100% Real Backend Data)
 // -----------------------------------------------------------------------------
 const kpiData = computed(() => {
-  // 1. Total Kalurahan
   const totalKal = (sources.value.dimWilayah ?? []).length || 75;
   const validKalGeo = (geospatial.value.kalurahan?.features ?? []).length || 70;
-
-  // 2. Total Kapanewon
   const totalKap = kapanewonList.value.length || 17;
-
-  // 3. Stasiun Hujan
   const totalStations = (geospatial.value.stations?.features ?? []).length || 9;
 
-  // 4. Wilayah Risiko Tinggi
-  // Dari sources.riskRecords: skor_trisk == 3 atau trisk >= 5
   const records = sources.value.riskRecords ?? [];
   let filteredRisk = records;
   if (selectedKalurahan.value !== 'all') {
@@ -325,10 +343,8 @@ const kpiData = computed(() => {
   }
   const highRiskCount = filteredRisk.filter(r => Number(r.skor_trisk) >= 3 || Number(r.trisk) >= 5).length;
   const totalFilteredRecords = filteredRisk.length || 249;
-  const highRiskPct = totalFilteredRecords > 0 ? ((highRiskCount / totalFilteredRecords) * 100).toFixed(1) : '0.0';
+  const highRiskPct = totalFilteredRecords > 0 ? ((highRiskCount / totalFilteredRecords) * 100).toFixed(1) : '0,0';
 
-  // 5. Estimasi Permukiman (ha)
-  // Menyesuaikan tahun yang dipilih atau tahun terbaru 2023 (900 ha) / 2020 (994.1 ha)
   let settlementHa = 900.0;
   let settlementSub = 'Nilai 2023 (75 Kalurahan)';
   const settTrend = analytics.value.settlement ?? [];
@@ -344,7 +360,6 @@ const kpiData = computed(() => {
     settlementSub = `Tahun ${latest.tahun} (Terbaru)`;
   }
 
-  // 6. Kelengkapan Data / Verifikasi
   const completenessPct = ((validKalGeo / totalKal) * 100).toFixed(1);
   const statusNote = limitations.value?.tahap6Status === 'FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION'
     ? 'QC Stage 6 Passed'
@@ -379,10 +394,10 @@ const riskBreakdown = computed(() => {
   }
 
   const counts = {
-    tinggi: 0,     // TRISK >= 5 / skor_trisk == 3
-    sedang: 0,     // TRISK == 4 / skor_trisk == 2
-    rendah: 0,     // TRISK == 3 / skor_trisk == 1
-    sangatRendah: 0 // TRISK == 2
+    tinggi: 0,
+    sedang: 0,
+    rendah: 0,
+    sangatRendah: 0
   };
 
   filtered.forEach(r => {
@@ -394,21 +409,24 @@ const riskBreakdown = computed(() => {
     else counts.sangatRendah += 1;
   });
 
-  const total = filtered.length || 1;
+  const total = filtered.length;
+  const isSmallSample = total > 0 && total < 10;
+
   return {
-    total: filtered.length,
+    total,
+    isSmallSample,
     counts,
     percentages: {
-      tinggi: ((counts.tinggi / total) * 100).toFixed(1),
-      sedang: ((counts.sedang / total) * 100).toFixed(1),
-      rendah: ((counts.rendah / total) * 100).toFixed(1),
-      sangatRendah: ((counts.sangatRendah / total) * 100).toFixed(1)
+      tinggi: total > 0 ? ((counts.tinggi / total) * 100).toFixed(1) : '0,0',
+      sedang: total > 0 ? ((counts.sedang / total) * 100).toFixed(1) : '0,0',
+      rendah: total > 0 ? ((counts.rendah / total) * 100).toFixed(1) : '0,0',
+      sangatRendah: total > 0 ? ((counts.sangatRendah / total) * 100).toFixed(1) : '0,0'
     }
   };
 });
 
 // -----------------------------------------------------------------------------
-// TOP 10 KALURAHAN RAWAN BANJIR (Ranked by Risk Records & Scores)
+// TOP 10 KALURAHAN RAWAN BANJIR
 // -----------------------------------------------------------------------------
 const top10KalurahanList = computed(() => {
   const summary = sources.value.riskKalurahanSummary ?? [];
@@ -445,8 +463,58 @@ const top10KalurahanList = computed(() => {
     .slice(0, 10);
 });
 
+// Filtered Risk Table for Analisis Risiko view
+const filteredRiskTableList = computed(() => {
+  const list = top10KalurahanList.value;
+  const query = searchRiskText.value.trim().toLowerCase();
+  let result = (sources.value.riskKalurahanSummary ?? []).map(row => {
+    const kalName = row.wilayah_kalurahan;
+    const dimEntry = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(kalName));
+    const kapName = dimEntry?.kecamatan || 'Bantul';
+    const recordCount = Number(row.risk_record_count) || 1;
+    const skor = Number(row.skor_trisk_representatif) || (row.skor_trisk_values?.includes('3') ? 3 : 2);
+
+    let riskClass = 'Sedang';
+    let badgeClass = 'badge-risk-medium';
+    if (skor >= 3 || row.trisk_values?.includes('5') || row.trisk_values?.includes('6')) {
+      riskClass = 'Tinggi';
+      badgeClass = 'badge-risk-high';
+    } else if (skor <= 1 || row.trisk_values === '2') {
+      riskClass = 'Rendah';
+      badgeClass = 'badge-risk-low';
+    }
+
+    return {
+      kalurahan: kalName,
+      kapanewon: kapName,
+      recordCount,
+      skor,
+      riskClass,
+      badgeClass
+    };
+  });
+
+  if (query) {
+    result = result.filter(r =>
+      r.kalurahan.toLowerCase().includes(query) ||
+      r.kapanewon.toLowerCase().includes(query) ||
+      r.riskClass.toLowerCase().includes(query)
+    );
+  }
+
+  if (sortRiskBy.value === 'score') {
+    result.sort((a, b) => b.skor - a.skor || b.recordCount - a.recordCount);
+  } else if (sortRiskBy.value === 'name') {
+    result.sort((a, b) => a.kalurahan.localeCompare(b.kalurahan, 'id-ID'));
+  } else {
+    result.sort((a, b) => b.recordCount - a.recordCount || b.skor - a.skor);
+  }
+
+  return result;
+});
+
 // -----------------------------------------------------------------------------
-// NUMBER & TEXT FORMATTING
+// NUMBER & TEXT FORMATTING (Standar Indonesia)
 // -----------------------------------------------------------------------------
 function formatNumber(val, decimals = 2) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return '-';
@@ -457,14 +525,13 @@ function formatNumber(val, decimals = 2) {
 }
 
 // -----------------------------------------------------------------------------
-// LEAFLET MAP IMPLEMENTATION
+// LEAFLET MAP IMPLEMENTATION (BERANDA)
 // -----------------------------------------------------------------------------
 function getPolygonColor(feature, currentLayer) {
   const props = feature.properties ?? {};
   const name = normKey(props.namobj || props.wilayah);
 
   if (currentLayer === 'risk') {
-    // Cari kelas risiko dari riskKalurahanSummary
     const summary = (sources.value.riskKalurahanSummary ?? []).find(r => normKey(r.wilayah_kalurahan) === name);
     if (summary) {
       if (summary.trisk_values?.includes('5') || summary.trisk_values?.includes('6') || summary.skor_trisk_values?.includes('3')) {
@@ -478,7 +545,7 @@ function getPolygonColor(feature, currentLayer) {
       }
       return '#43A047'; // Sangat Rendah
     }
-    return '#FB8C00'; // Fallback
+    return '#FB8C00';
   }
 
   if (currentLayer === 'settlement') {
@@ -486,7 +553,6 @@ function getPolygonColor(feature, currentLayer) {
     return luas > 15 ? '#1D4ED8' : '#3B82F6';
   }
 
-  // Boundary default
   return '#2563EB';
 }
 
@@ -498,7 +564,7 @@ async function renderMap() {
   if (!mainMap) {
     mainMap = L.map(container, {
       scrollWheelZoom: false,
-      zoomControl: false // Using custom zoom control
+      zoomControl: false
     }).setView([-7.91, 110.36], 11);
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -511,11 +577,9 @@ async function renderMap() {
 
   mainMap.invalidateSize();
 
-  // Clear existing polygon & station layers
   if (mapPolygonLayer) mapPolygonLayer.remove();
   if (mapStationLayer) mapStationLayer.remove();
 
-  // 1. Render Polygons (Kalurahan or Kapanewon)
   const kalGeo = geospatial.value.kalurahan;
   if (kalGeo && (mapLayer.value === 'risk' || mapLayer.value === 'settlement' || mapLayer.value === 'boundary')) {
     mapPolygonLayer = L.geoJSON(kalGeo, {
@@ -554,7 +618,7 @@ async function renderMap() {
 
         layer.on({
           mouseover: () => {
-            layer.setStyle({ fillOpacity: 0.7, weight: 2.5, color: '#2563EB' });
+            layer.setStyle({ fillOpacity: 0.75, weight: 2.5, color: '#2563EB' });
           },
           mouseout: () => {
             mapPolygonLayer.resetStyle(layer);
@@ -569,7 +633,6 @@ async function renderMap() {
     }).addTo(mainMap);
   }
 
-  // 2. Render Rainfall Stations (if layer is rainfall or overview)
   const stationsGeo = geospatial.value.stations;
   if (stationsGeo && (mapLayer.value === 'rainfall' || mapLayer.value === 'boundary')) {
     mapStationLayer = L.geoJSON(stationsGeo, {
@@ -580,7 +643,7 @@ async function renderMap() {
           color: '#FFFFFF',
           weight: 2,
           opacity: 1,
-          fillOpacity: 0.9
+          fillOpacity: 0.95
         }),
       onEachFeature: (feature, layer) => {
         const p = feature.properties ?? {};
@@ -628,6 +691,64 @@ function flyToKalurahan(kalName) {
 }
 
 // -----------------------------------------------------------------------------
+// LEAFLET MINI MAP (STASIUN HUJAN VIEW)
+// -----------------------------------------------------------------------------
+async function renderStationMiniMap() {
+  await nextTick();
+  const container = document.getElementById('station-mini-map');
+  if (!container) return;
+
+  if (!stationMiniMap) {
+    stationMiniMap = L.map(container, {
+      scrollWheelZoom: false
+    }).setView([-7.91, 110.36], 11);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(stationMiniMap);
+  }
+
+  stationMiniMap.invalidateSize();
+
+  const stationsGeo = geospatial.value.stations;
+  if (stationsGeo) {
+    L.geoJSON(stationsGeo, {
+      pointToLayer: (feature, latlng) => {
+        const p = feature.properties ?? {};
+        const stationStat = (analytics.value.stations ?? []).find(s => s.nama_stasiun === p.nama_stasiun);
+        const mean = Number(stationStat?.mean_mm) || 300;
+        const color = mean >= 400 ? '#E53935' : mean >= 350 ? '#FB8C00' : '#2563EB';
+
+        return L.circleMarker(latlng, {
+          radius: 8,
+          fillColor: color,
+          color: '#FFFFFF',
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.95
+        });
+      },
+      onEachFeature: (feature, layer) => {
+        const p = feature.properties ?? {};
+        const stationStat = (analytics.value.stations ?? []).find(s => s.nama_stasiun === p.nama_stasiun);
+        const mean = stationStat ? formatNumber(stationStat.mean_mm, 2) : '-';
+        const max = stationStat ? formatNumber(stationStat.max_mm, 2) : '-';
+
+        layer.bindPopup(`
+          <div class="custom-popup-content">
+            <div class="popup-title">${p.nama_stasiun}</div>
+            <div class="popup-row"><span>Rata-rata:</span> <strong>${mean} mm</strong></div>
+            <div class="popup-row"><span>Maksimum:</span> <strong>${max} mm</strong></div>
+            <div class="popup-row"><span>Koordinat:</span> <strong>EPSG:4326 Valid</strong></div>
+          </div>
+        `);
+      }
+    }).addTo(stationMiniMap);
+  }
+}
+
+// -----------------------------------------------------------------------------
 // CHART RENDERING (Chart.js)
 // -----------------------------------------------------------------------------
 function replaceChart(id, config) {
@@ -638,14 +759,13 @@ function replaceChart(id, config) {
   charts.set(id, chart);
 }
 
-// Center Text Plugin for Donut Chart
 const centerTextPlugin = {
   id: 'centerText',
   beforeDraw(chart) {
     if (chart.config.type !== 'doughnut') return;
     const { width, height, ctx } = chart;
     ctx.save();
-    const count = chart.config.data?.datasets?.[0]?.data?.reduce((a, b) => a + b, 0) || 249;
+    const count = chart.config.data?.datasets?.[0]?.data?.reduce((a, b) => a + b, 0) || 0;
 
     ctx.font = 'bold 20px Sora, sans-serif';
     ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
@@ -669,7 +789,7 @@ function renderDonutChart() {
       datasets: [{
         data: [bd.counts.tinggi, bd.counts.sedang, bd.counts.rendah, bd.counts.sangatRendah],
         backgroundColor: ['#E53935', '#FB8C00', '#FDD835', '#43A047'],
-        borderWidth: isDarkMode.value ? 2 : 2,
+        borderWidth: 2,
         borderColor: isDarkMode.value ? '#111D2E' : '#FFFFFF',
         hoverOffset: 4
       }]
@@ -847,17 +967,163 @@ function renderKapanewonRiskStackedChart() {
   });
 }
 
+// Charts for Curah Hujan View
+function renderRainfallDetailCharts() {
+  const monthly = analytics.value.monthly ?? [];
+  const monthLabels = monthly.map(m => m.nama_bulan || monthNames[(Number(m.bulan) || 1) - 1]);
+  const monthMeans = monthly.map(m => Number(m.mean_mm));
+
+  // Highlight wettest month (Januari) with red accent
+  const monthBg = monthLabels.map(l => l === 'Januari' ? '#E53935' : '#3B82F6');
+
+  replaceChart('rainfall-monthly-chart', {
+    type: 'bar',
+    data: {
+      labels: monthLabels,
+      datasets: [{
+        label: 'Rata-rata Curah Hujan (mm)',
+        data: monthMeans,
+        backgroundColor: monthBg,
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B', font: { size: 10 } }
+        },
+        y: {
+          grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
+        }
+      }
+    }
+  });
+
+  const stations = [...(analytics.value.stations ?? [])].sort((a, b) => Number(b.mean_mm) - Number(a.mean_mm));
+  replaceChart('rainfall-station-ranking-chart', {
+    type: 'bar',
+    data: {
+      labels: stations.map(s => s.nama_stasiun),
+      datasets: [{
+        label: 'Rata-rata Bulanan (mm)',
+        data: stations.map(s => Number(s.mean_mm)),
+        backgroundColor: '#2563EB',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        x: {
+          grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
+        },
+        y: {
+          grid: { display: false },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B', font: { size: 10 } }
+        }
+      }
+    }
+  });
+}
+
+// Charts for Permukiman View (Combo Bar + Line)
+function renderSettlementComboChart() {
+  const sett = analytics.value.settlement ?? [];
+  const labels = sett.map(r => r.tahun);
+  const barData = sett.map(r => Number(r.total_nilai));
+  const lineData = sett.map(r => Number(r.perubahan_vs_tahun_sebelumnya_pct) || 0);
+
+  replaceChart('settlement-combo-chart', {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'bar',
+          label: 'Luas Permukiman Rawan (ha)',
+          data: barData,
+          backgroundColor: '#3B82F6',
+          yAxisID: 'y',
+          borderRadius: 4,
+          maxBarThickness: 40
+        },
+        {
+          type: 'line',
+          label: 'Perubahan Tahunan (%)',
+          data: lineData,
+          borderColor: '#E53935',
+          backgroundColor: '#E53935',
+          pointRadius: 5,
+          borderWidth: 2,
+          yAxisID: 'y1'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'top',
+          labels: { color: isDarkMode.value ? '#94A3B8' : '#64748B', usePointStyle: true }
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
+        },
+        y: {
+          type: 'linear',
+          display: true,
+          position: 'left',
+          title: { display: true, text: 'Hektar (ha)', color: isDarkMode.value ? '#94A3B8' : '#64748B' },
+          grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
+        },
+        y1: {
+          type: 'linear',
+          display: true,
+          position: 'right',
+          title: { display: true, text: 'Perubahan (%)', color: isDarkMode.value ? '#94A3B8' : '#64748B' },
+          grid: { drawOnChartArea: false },
+          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
+        }
+      }
+    }
+  });
+}
+
 function refreshAllCharts() {
   if (activeView.value === 'overview') {
     renderDonutChart();
     renderRainfallTrendChart();
     renderSettlementTrendChart();
     renderKapanewonRiskStackedChart();
+  } else if (activeView.value === 'rainfall') {
+    renderRainfallDetailCharts();
+  } else if (activeView.value === 'settlement') {
+    renderSettlementComboChart();
+  } else if (activeView.value === 'stations') {
+    renderStationMiniMap();
   }
 }
 
 // -----------------------------------------------------------------------------
-// API FETCH WITH AUTO-RETRY
+// API FETCH
 // -----------------------------------------------------------------------------
 async function loadDashboard() {
   loading.value = true;
@@ -887,7 +1153,7 @@ async function loadDashboard() {
         loadError.value = `Gagal memuat data analitik: ${err.message}.`;
         loading.value = false;
       } else {
-        await new Promise(r => setTimeout(r, 600 * attempt));
+        await new Promise(r => setTimeout(r, 500 * attempt));
       }
     }
   }
@@ -899,6 +1165,8 @@ function navigate(id) {
   nextTick(() => {
     if (id === 'overview') {
       renderMap();
+      refreshAllCharts();
+    } else if (id === 'rainfall' || id === 'settlement' || id === 'stations') {
       refreshAllCharts();
     }
   });
@@ -913,6 +1181,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   charts.forEach(c => c.destroy());
   mainMap?.remove();
+  stationMiniMap?.remove();
 });
 </script>
 
@@ -931,7 +1200,7 @@ onBeforeUnmount(() => {
     <aside class="sidebar" :class="{ 'is-open': sidebarOpen }">
       <div class="sidebar-header">
         <a class="brand-wrapper" href="#" @click.prevent="navigate('overview')">
-          <!-- Logo with Error Fallback "BF" -->
+          <!-- Logo with Error Fallback "BF" (52x52px, rounded 12px, 12% bg) -->
           <img
             v-if="!logoError"
             :src="logoUrl"
@@ -971,11 +1240,13 @@ onBeforeUnmount(() => {
         </button>
       </nav>
 
-      <!-- Sidebar Footer with SVG Landscape Watermark -->
+      <!-- Sidebar Footer with Subtle Wallpaper Overlay -->
       <div class="sidebar-footer">
-        <div class="sidebar-landscape-wrap">
-          <img :src="landscapeUrl" alt="Bantul Landscape" class="sidebar-landscape-img" />
-        </div>
+        <div
+          v-if="!wallpaperError"
+          class="sidebar-wallpaper-overlay"
+          :style="{ backgroundImage: `url('${wallpaperUrl}')` }"
+        ></div>
         <div class="sidebar-footer-content">
           <span class="sidebar-footer-title">Analitik Terpadu</span>
           <span class="sidebar-footer-sub">Hujan · Risiko Banjir · Permukiman</span>
@@ -987,98 +1258,171 @@ onBeforeUnmount(() => {
          MAIN APPLICATION SHELL
          ========================================================================= -->
     <main class="main-shell">
-      <!-- Top Header Bar -->
+      <!-- Top Header Bar (Dinamis Sesuai Halaman) -->
       <header class="top-header">
         <div class="header-left">
           <button class="mobile-menu-btn" aria-label="Buka Menu" @click="sidebarOpen = true">
             <Menu :size="18" />
           </button>
-          <div class="header-title-wrap">
-            <h1 class="header-title">Ikhtisar Eksekutif Banjir</h1>
-            <p class="header-subtitle">
-              Sistem Analisis Risiko Multi-Sektor, Curah Hujan & Permukiman Rawan
-            </p>
-          </div>
+          <nav class="header-breadcrumb" aria-label="Breadcrumb">
+            <span class="breadcrumb-root">Bantul Flood</span>
+            <span class="breadcrumb-sep">/</span>
+            <span class="breadcrumb-current">{{ activeModule.label }}</span>
+          </nav>
         </div>
 
         <div class="header-right">
-          <!-- Quick Header Select: Tahun Analisis -->
-          <div class="custom-select-wrap">
-            <select
-              v-model="selectedYear"
-              class="custom-select"
-              aria-label="Filter Tahun Analisis"
-              @change="applyFilters"
-            >
-              <option value="all">Semua Tahun</option>
-              <option v-for="y in yearList" :key="y.value" :value="y.value" :disabled="!y.available">
-                {{ y.label }}
-              </option>
-            </select>
-            <ChevronDown :size="14" class="custom-select-chevron" />
-          </div>
+          <!-- Filter Dropdown Hanya Tampil di Beranda -->
+          <template v-if="activeView === 'overview'">
+            <!-- Quick Header Select: Tahun Analisis -->
+            <div class="custom-select-wrap">
+              <select
+                v-model="selectedYear"
+                class="custom-select"
+                aria-label="Filter Tahun Analisis"
+                @change="applyFilters"
+              >
+                <option value="all">Semua Tahun</option>
+                <option v-for="y in yearList" :key="y.value" :value="y.value" :disabled="!y.available">
+                  {{ y.label }}
+                </option>
+              </select>
+              <ChevronDown :size="13" class="custom-select-chevron" />
+            </div>
 
-          <!-- Quick Header Select: Wilayah Fokus -->
-          <div class="custom-select-wrap">
-            <select
-              v-model="selectedKapanewon"
-              class="custom-select"
-              aria-label="Filter Wilayah Fokus"
-              @change="onKapanewonChange"
-            >
-              <option value="all">Seluruh Wilayah (17)</option>
-              <option v-for="k in kapanewonList" :key="k" :value="k">
-                {{ k }}
-              </option>
-            </select>
-            <ChevronDown :size="14" class="custom-select-chevron" />
-          </div>
+            <!-- Quick Header Select: Wilayah Fokus -->
+            <div class="custom-select-wrap">
+              <select
+                v-model="selectedKapanewon"
+                class="custom-select"
+                aria-label="Filter Wilayah Fokus"
+                @change="onKapanewonChange"
+              >
+                <option value="all">Seluruh Kapanewon (17)</option>
+                <option v-for="k in kapanewonList" :key="k" :value="k">
+                  {{ k }}
+                </option>
+              </select>
+              <ChevronDown :size="13" class="custom-select-chevron" />
+            </div>
 
-          <!-- Status Indicator Pill -->
-          <div class="header-status-pill" title="Status validasi data Stage 6">
-            <span class="status-pulse-dot"></span>
-            <span>70/75 Geometri Valid</span>
-          </div>
+            <!-- Status Indicator Pill -->
+            <div class="header-status-pill" title="Status validasi geospasial Stage 6">
+              <span class="status-pulse-dot"></span>
+              <span>70/75 Geometri Valid</span>
+            </div>
+          </template>
 
-          <!-- Dark Mode Toggle Button -->
+          <!-- Dark Mode Toggle Button (Selalu Tampil) -->
           <button
             class="theme-toggle-btn"
             :title="isDarkMode ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'"
             aria-label="Ganti Tema Tampilan"
             @click="toggleDarkMode"
           >
-            <Sun v-if="isDarkMode" :size="17" />
-            <Moon v-else :size="17" />
+            <Sun v-if="isDarkMode" :size="16" />
+            <Moon v-else :size="16" />
           </button>
         </div>
       </header>
 
       <!-- Page Content Wrapper -->
       <div class="dashboard-content">
-        <!-- Region Filter Active Context Banner -->
-        <div v-if="isRegionFiltered" class="active-context-banner">
-          <div class="banner-meta">
-            <span class="banner-badge">Filter Wilayah Aktif</span>
-            <span>Menampilkan data analitik untuk <strong>{{ activeRegionName }}</strong> ({{ activeRegionContext }}).</span>
-          </div>
-          <button class="btn-reset-ghost" @click="resetAllFilters">
-            <RotateCcw :size="12" /> Reset ke Semua Wilayah
-          </button>
-        </div>
-
         <!-- =====================================================================
-             VIEW: OVERVIEW (BERANDA)
+             HALAMAN 1: BERANDA (OVERVIEW)
              ===================================================================== -->
         <template v-if="activeView === 'overview'">
+          <!-- Hero Banner Beranda (Tinggi 240px, Wallpaper Wisata Bantul + Navy Gradient) -->
+          <section class="hero-banner hero-banner-overview" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">DISKOMINFO KABUPATEN BANTUL · ANALITIK DESKRIPTIF HISTORIS</span>
+              <h2 class="hero-title">Ikhtisar Eksekutif Banjir Kabupaten Bantul</h2>
+              <p class="hero-desc">
+                Sistem analisis multi-sektor kebencanaan berbasis data historis curah hujan 2021–2025, estimasi permukiman rawan 2020–2023, dan 249 catatan risiko bencana tervalidasi.
+              </p>
+            </div>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">75</span>
+                <span class="key-metric-lbl">Kalurahan</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">107</span>
+                <span class="key-metric-lbl">Record Risiko Tinggi</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">9</span>
+                <span class="key-metric-lbl">Stasiun Hujan</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">900,0 ha</span>
+                <span class="key-metric-lbl">Permukiman Rawan 2023</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Temuan Utama Otomatis dari Data -->
+          <section class="insights-section">
+            <h3 class="section-lead-title">
+              <Info :size="15" />
+              <span>Temuan Utama Berdasarkan Data Tersedia</span>
+            </h3>
+            <div class="insights-grid">
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><CloudRain :size="15" /></span>
+                  <span class="insight-card-title">Tahun Curah Hujan Tertinggi</span>
+                </div>
+                <div class="insight-metric-highlight">Tahun 2022 · 3.098,28 mm</div>
+                <p class="insight-desc-sentence">
+                  Curah hujan tahunan mencapai puncaknya pada tahun 2022, jauh melampaui rata-rata tahunan lima tahunan (2.427,26 mm).
+                </p>
+                <span class="insight-source-tag">Sumber: Observasi 9 Stasiun (2021–2025)</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><Calendar :size="15" /></span>
+                  <span class="insight-card-title">Puncak Musim Hujan</span>
+                </div>
+                <div class="insight-metric-highlight">Bulan Januari · 383,28 mm</div>
+                <p class="insight-desc-sentence">
+                  Pola bulanan konsisten menempatkan Januari sebagai bulan paling basah, sementara Agustus tercatat terendah (18,40 mm).
+                </p>
+                <span class="insight-source-tag">Sumber: Rekapitulasi Bulanan Stage 5</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><ShieldAlert :size="15" /></span>
+                  <span class="insight-card-title">Konsentrasi Risiko Tertinggi</span>
+                </div>
+                <div class="insight-metric-highlight">Kapanewon Imogiri · 31 Record</div>
+                <p class="insight-desc-sentence">
+                  Imogiri mencatat jumlah record risiko terbanyak dengan 17 titik berada di kelas Tinggi (TRISK 5–6) dan skor rata-rata 2,16.
+                </p>
+                <span class="insight-source-tag">Sumber: 249 Record Integrasi Spasial</span>
+              </article>
+            </div>
+          </section>
+
+          <!-- Region Filter Active Context Banner (Jika Ada Filter Aktif) -->
+          <div v-if="isRegionFiltered" class="active-context-banner">
+            <div class="banner-meta">
+              <span class="banner-badge">Filter Wilayah Aktif</span>
+              <span>Menampilkan data analitik untuk <strong>{{ activeRegionName }}</strong> ({{ activeRegionContext }}).</span>
+            </div>
+            <button class="btn-reset-ghost" @click="resetAllFilters">
+              <RotateCcw :size="12" /> Reset ke Semua Wilayah
+            </button>
+          </div>
+
           <!-- 6 KPI Cards Grid -->
           <section class="kpi-section" aria-label="Indikator Kinerja Utama">
-            <!-- 1. Total Kalurahan -->
             <article class="kpi-card">
               <div class="kpi-top-row">
                 <span class="kpi-label">Total Kalurahan</span>
-                <span class="kpi-icon-pill">
-                  <MapPin :size="17" />
-                </span>
+                <span class="kpi-icon-pill"><MapPin :size="17" /></span>
               </div>
               <div class="kpi-value-row">
                 <span class="kpi-number">{{ kpiData.totalKal }}</span>
@@ -1090,30 +1434,24 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <!-- 2. Total Kapanewon -->
             <article class="kpi-card">
               <div class="kpi-top-row">
                 <span class="kpi-label">Total Kapanewon</span>
-                <span class="kpi-icon-pill">
-                  <Compass :size="17" />
-                </span>
+                <span class="kpi-icon-pill"><Compass :size="17" /></span>
               </div>
               <div class="kpi-value-row">
                 <span class="kpi-number">{{ kpiData.totalKap }}</span>
-                <span class="kpi-unit">Kecamatan</span>
+                <span class="kpi-unit">Kapanewon</span>
               </div>
               <div class="kpi-subtext">
                 <span>100% Wilayah Administratif</span>
               </div>
             </article>
 
-            <!-- 3. Stasiun Hujan -->
             <article class="kpi-card">
               <div class="kpi-top-row">
                 <span class="kpi-label">Stasiun Hujan</span>
-                <span class="kpi-icon-pill">
-                  <CloudRain :size="17" />
-                </span>
+                <span class="kpi-icon-pill"><CloudRain :size="17" /></span>
               </div>
               <div class="kpi-value-row">
                 <span class="kpi-number">{{ kpiData.totalStations }}</span>
@@ -1124,18 +1462,13 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <!-- 4. Wilayah Risiko Tinggi -->
             <article class="kpi-card kpi-card-high-risk">
               <div class="kpi-top-row">
                 <span class="kpi-label">Wilayah Risiko Tinggi</span>
-                <span class="kpi-icon-pill kpi-icon-red">
-                  <ShieldAlert :size="17" />
-                </span>
+                <span class="kpi-icon-pill kpi-icon-red"><ShieldAlert :size="17" /></span>
               </div>
               <div class="kpi-value-row">
-                <span class="kpi-number" style="color: var(--risk-high)">
-                  {{ kpiData.highRiskCount }}
-                </span>
+                <span class="kpi-number" style="color: var(--risk-high)">{{ kpiData.highRiskCount }}</span>
                 <span class="kpi-unit">Record</span>
               </div>
               <div class="kpi-subtext">
@@ -1143,13 +1476,10 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <!-- 5. Estimasi Permukiman -->
             <article class="kpi-card">
               <div class="kpi-top-row">
                 <span class="kpi-label">Estimasi Permukiman</span>
-                <span class="kpi-icon-pill kpi-icon-amber">
-                  <Building2 :size="17" />
-                </span>
+                <span class="kpi-icon-pill kpi-icon-amber"><Building2 :size="17" /></span>
               </div>
               <div class="kpi-value-row">
                 <span class="kpi-number">{{ kpiData.settlementHa }}</span>
@@ -1160,13 +1490,10 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <!-- 6. Kelengkapan Data -->
             <article class="kpi-card">
               <div class="kpi-top-row">
                 <span class="kpi-label">Kelengkapan Data</span>
-                <span class="kpi-icon-pill kpi-icon-green">
-                  <CheckCircle2 :size="17" />
-                </span>
+                <span class="kpi-icon-pill kpi-icon-green"><CheckCircle2 :size="17" /></span>
               </div>
               <div class="kpi-value-row">
                 <span class="kpi-number">{{ kpiData.completenessPct }}</span>
@@ -1178,17 +1505,14 @@ onBeforeUnmount(() => {
             </article>
           </section>
 
-          <!-- ===================================================================
-               3-COLUMN MAIN SECTION:
-               Filter Panel (Kiri) + Peta Leaflet (Tengah) + Donut & Top 10 (Kanan)
-               =================================================================== -->
+          <!-- 3-Column Section (Filter + Peta + Donut/Top 10) -->
           <div class="main-three-col">
-            <!-- 1. LEFT FILTER PANEL -->
+            <!-- Filter Panel Kiri -->
             <aside class="filter-panel-card" aria-label="Panel Filter">
               <div class="panel-header-row">
                 <span class="panel-title">
                   <Filter :size="15" />
-                  <span>Parameter Filter</span>
+                  <span>Filter Wilayah & Periode</span>
                 </span>
                 <button
                   class="btn-reset-ghost"
@@ -1199,7 +1523,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <!-- Active Filter Chips Bar -->
+              <!-- Active Chips -->
               <div v-if="activeChips.length > 0" class="active-chips-wrap">
                 <span v-for="chip in activeChips" :key="chip.id" class="filter-chip">
                   <span>{{ chip.label }}</span>
@@ -1209,7 +1533,7 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
-              <!-- Filter: Tahun Analisis -->
+              <!-- Tahun -->
               <div class="filter-group">
                 <label class="filter-group-label" for="filter-year">
                   <span>Tahun Analisis</span>
@@ -1232,56 +1556,29 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <!-- Filter: Jenis Analisis (Radio) -->
+              <!-- Jenis Analisis (Radio) -->
               <div class="filter-group">
                 <span class="filter-group-label">Jenis Analisis</span>
                 <div class="radio-pill-group">
-                  <label
-                    class="radio-pill-item"
-                    :class="{ 'is-selected': selectedAnalysisType === 'all' }"
-                  >
-                    <input
-                      v-model="selectedAnalysisType"
-                      type="radio"
-                      value="all"
-                      class="radio-pill-input"
-                      @change="applyFilters"
-                    />
+                  <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'all' }">
+                    <input v-model="selectedAnalysisType" type="radio" value="all" class="radio-pill-input" @change="applyFilters" />
                     <span class="radio-custom-dot"></span>
                     <span>Semua Analisis Terpadu</span>
                   </label>
-                  <label
-                    class="radio-pill-item"
-                    :class="{ 'is-selected': selectedAnalysisType === 'rainfall' }"
-                  >
-                    <input
-                      v-model="selectedAnalysisType"
-                      type="radio"
-                      value="rainfall"
-                      class="radio-pill-input"
-                      @change="applyFilters"
-                    />
+                  <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'rainfall' }">
+                    <input v-model="selectedAnalysisType" type="radio" value="rainfall" class="radio-pill-input" @change="applyFilters" />
                     <span class="radio-custom-dot"></span>
                     <span>Fokus Curah Hujan</span>
                   </label>
-                  <label
-                    class="radio-pill-item"
-                    :class="{ 'is-selected': selectedAnalysisType === 'settlement' }"
-                  >
-                    <input
-                      v-model="selectedAnalysisType"
-                      type="radio"
-                      value="settlement"
-                      class="radio-pill-input"
-                      @change="applyFilters"
-                    />
+                  <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'settlement' }">
+                    <input v-model="selectedAnalysisType" type="radio" value="settlement" class="radio-pill-input" @change="applyFilters" />
                     <span class="radio-custom-dot"></span>
                     <span>Fokus Permukiman Rawan</span>
                   </label>
                 </div>
               </div>
 
-              <!-- Filter: Tingkat Wilayah (Toggle Kalurahan / Kapanewon) -->
+              <!-- Tingkat Wilayah (Toggle) -->
               <div class="filter-group">
                 <span class="filter-group-label">Tingkat Wilayah</span>
                 <div class="grain-toggle-wrap">
@@ -1291,7 +1588,7 @@ onBeforeUnmount(() => {
                     :class="{ 'is-active': selectedGrain === 'kalurahan' }"
                     @click="selectedGrain = 'kalurahan'"
                   >
-                    Kalurahan (Desa)
+                    Kalurahan
                   </button>
                   <button
                     type="button"
@@ -1304,7 +1601,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <!-- Cascading Filter: Kapanewon -->
+              <!-- Cascading Kapanewon -->
               <div class="filter-group">
                 <label class="filter-group-label" for="filter-kapanewon">Pilih Kapanewon</label>
                 <div class="custom-select-wrap">
@@ -1316,15 +1613,13 @@ onBeforeUnmount(() => {
                     @change="onKapanewonChange"
                   >
                     <option value="all">Semua Kapanewon (17)</option>
-                    <option v-for="k in kapanewonList" :key="k" :value="k">
-                      {{ k }}
-                    </option>
+                    <option v-for="k in kapanewonList" :key="k" :value="k">{{ k }}</option>
                   </select>
                   <ChevronDown :size="14" class="custom-select-chevron" />
                 </div>
               </div>
 
-              <!-- Cascading Filter: Kalurahan -->
+              <!-- Cascading Kalurahan -->
               <div v-if="selectedGrain === 'kalurahan'" class="filter-group">
                 <label class="filter-group-label" for="filter-kalurahan">Pilih Kalurahan</label>
                 <div class="custom-select-wrap">
@@ -1336,15 +1631,13 @@ onBeforeUnmount(() => {
                     @change="onKalurahanChange"
                   >
                     <option value="all">Semua Kalurahan ({{ availableKalurahanList.length }})</option>
-                    <option v-for="k in availableKalurahanList" :key="k" :value="k">
-                      {{ k }}
-                    </option>
+                    <option v-for="k in availableKalurahanList" :key="k" :value="k">{{ k }}</option>
                   </select>
                   <ChevronDown :size="14" class="custom-select-chevron" />
                 </div>
               </div>
 
-              <!-- Filter: Checkbox Kelas Risiko -->
+              <!-- Checkbox Kelas Risiko -->
               <div class="filter-group">
                 <span class="filter-group-label">Kelas Risiko Banjir</span>
                 <div class="risk-checkbox-grid">
@@ -1371,42 +1664,29 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <!-- Filter Action Buttons -->
               <div class="filter-action-buttons">
                 <button type="button" class="btn-apply-filter" @click="applyFilters">
                   <Filter :size="13" /> Terapkan Filter
                 </button>
               </div>
 
-              <!-- Accordion: Informasi Data & Ketersediaan Periode -->
+              <!-- Accordion Informasi Data -->
               <div class="filter-accordion">
-                <button
-                  type="button"
-                  class="accordion-header"
-                  @click="showDataInfoAccordion = !showDataInfoAccordion"
-                >
-                  <span>Informasi Dataset</span>
+                <button type="button" class="accordion-header" @click="showDataInfoAccordion = !showDataInfoAccordion">
+                  <span>Informasi Dataset & Periode</span>
                   <ChevronUp v-if="showDataInfoAccordion" :size="14" />
                   <ChevronDown v-else :size="14" />
                 </button>
                 <div v-if="showDataInfoAccordion" class="accordion-content">
-                  <div class="info-data-item">
-                    <strong>Curah Hujan:</strong> 2021–2025 (9 stasiun pemantau).
-                  </div>
-                  <div class="info-data-item">
-                    <strong>Permukiman:</strong> 2020–2023 (historis 75 Kalurahan).
-                  </div>
-                  <div class="info-data-item">
-                    <strong>Risiko Banjir:</strong> 249 record atribut (tanpa dimensi waktu).
-                  </div>
-                  <div class="info-data-item">
-                    <strong>Geospasial:</strong> 70/75 poligon Kalurahan EPSG:4326.
-                  </div>
+                  <div class="info-data-item"><strong>Curah Hujan:</strong> 2021–2025 (9 stasiun pemantau).</div>
+                  <div class="info-data-item"><strong>Permukiman:</strong> 2020–2023 (historis 75 Kalurahan).</div>
+                  <div class="info-data-item"><strong>Risiko Banjir:</strong> 249 record atribut (tanpa dimensi waktu).</div>
+                  <div class="info-data-item"><strong>Geospasial:</strong> 70/75 poligon Kalurahan EPSG:4326.</div>
                 </div>
               </div>
             </aside>
 
-            <!-- 2. CENTER: LEAFLET MAP CARD -->
+            <!-- Center Leaflet Map -->
             <section class="map-card" aria-label="Peta Geospasial Interaktif">
               <div class="map-topbar">
                 <div class="map-title-wrap">
@@ -1414,66 +1694,36 @@ onBeforeUnmount(() => {
                     <MapPinned :size="16" />
                     <span>Visualisasi Spasial Wilayah</span>
                   </span>
-                  <span class="map-subtitle">
-                    {{ activeRegionName }} · Klik poligon untuk filter langsung
-                  </span>
+                  <span class="map-subtitle">{{ activeRegionName }} · Klik poligon untuk filter langsung</span>
                 </div>
 
-                <!-- Layer Selector Tabs -->
                 <div class="map-layer-tabs" role="tablist">
-                  <button
-                    type="button"
-                    class="layer-tab-btn"
-                    :class="{ 'is-active': mapLayer === 'risk' }"
-                    @click="mapLayer = 'risk'"
-                  >
+                  <button type="button" class="layer-tab-btn" :class="{ 'is-active': mapLayer === 'risk' }" @click="mapLayer = 'risk'">
                     Risiko Banjir
                   </button>
-                  <button
-                    type="button"
-                    class="layer-tab-btn"
-                    :class="{ 'is-active': mapLayer === 'settlement' }"
-                    @click="mapLayer = 'settlement'"
-                  >
+                  <button type="button" class="layer-tab-btn" :class="{ 'is-active': mapLayer === 'settlement' }" @click="mapLayer = 'settlement'">
                     Permukiman
                   </button>
-                  <button
-                    type="button"
-                    class="layer-tab-btn"
-                    :class="{ 'is-active': mapLayer === 'rainfall' }"
-                    @click="mapLayer = 'rainfall'"
-                  >
+                  <button type="button" class="layer-tab-btn" :class="{ 'is-active': mapLayer === 'rainfall' }" @click="mapLayer = 'rainfall'">
                     Stasiun Hujan
                   </button>
-                  <button
-                    type="button"
-                    class="layer-tab-btn"
-                    :class="{ 'is-active': mapLayer === 'boundary' }"
-                    @click="mapLayer = 'boundary'"
-                  >
+                  <button type="button" class="layer-tab-btn" :class="{ 'is-active': mapLayer === 'boundary' }" @click="mapLayer = 'boundary'">
                     Batas Wilayah
                   </button>
                 </div>
               </div>
 
-              <!-- Map Container -->
               <div class="map-canvas-container">
                 <div id="district-map"></div>
 
-                <!-- Floating Zoom & Home Controls -->
                 <div class="map-floating-controls">
-                  <button class="map-control-btn" title="Perbesar" aria-label="Zoom in" @click="zoomInMap">
-                    +
-                  </button>
-                  <button class="map-control-btn" title="Perkecil" aria-label="Zoom out" @click="zoomOutMap">
-                    −
-                  </button>
+                  <button class="map-control-btn" title="Perbesar" aria-label="Zoom in" @click="zoomInMap">+</button>
+                  <button class="map-control-btn" title="Perkecil" aria-label="Zoom out" @click="zoomOutMap">−</button>
                   <button class="map-control-btn" title="Reset Tampilan ke Bantul" aria-label="Home" @click="resetMapHome">
                     <Home :size="14" />
                   </button>
                 </div>
 
-                <!-- Floating Legend Box -->
                 <div class="map-floating-legend">
                   <span class="legend-title">Kelas Risiko</span>
                   <div class="legend-items-row">
@@ -1486,14 +1736,16 @@ onBeforeUnmount(() => {
               </div>
             </section>
 
-            <!-- 3. RIGHT COLUMN: DONUT & TOP 10 -->
+            <!-- Right Column (Donut & Top 10) -->
             <div class="right-column-stack">
-              <!-- Donut Chart Card -->
               <article class="donut-card">
                 <div class="panel-header-row">
                   <span class="panel-title">
                     <ShieldAlert :size="15" />
                     <span>Proporsi Kelas Risiko</span>
+                  </span>
+                  <span v-if="riskBreakdown.isSmallSample" class="small-sample-warning" title="Sampel kecil: persentase hanya menggambarkan wilayah terpilih">
+                    <AlertTriangle :size="12" /> n = {{ riskBreakdown.total }} (Sampel Kecil)
                   </span>
                 </div>
                 <div class="donut-chart-container">
@@ -1531,7 +1783,6 @@ onBeforeUnmount(() => {
                 </div>
               </article>
 
-              <!-- Top 10 Kalurahan Table Card -->
               <article class="top10-card">
                 <div class="panel-header-row">
                   <span class="panel-title">
@@ -1561,12 +1812,8 @@ onBeforeUnmount(() => {
                           <span class="top10-name-cell">{{ item.kalurahan }}</span>
                           <span class="top10-kap-sub">{{ item.kapanewon }}</span>
                         </td>
-                        <td>
-                          <span class="badge-risk" :class="item.badgeClass">{{ item.riskClass }}</span>
-                        </td>
-                        <td style="text-align: right; font-weight: 700">
-                          {{ item.recordCount }}
-                        </td>
+                        <td><span class="badge-risk" :class="item.badgeClass">{{ item.riskClass }}</span></td>
+                        <td style="text-align: right; font-weight: 700">{{ item.recordCount }}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -1575,12 +1822,8 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- ===================================================================
-               BOTTOM ROW: 3 ANALYTICS CHARTS
-               Tren Hujan (Select Stasiun) + Estimasi Permukiman + Sebaran Kapanewon
-               =================================================================== -->
+          <!-- Bottom 3 Analytics Charts -->
           <section class="bottom-charts-row" aria-label="Grafik Analitik Lanjutan">
-            <!-- 1. Tren Curah Hujan Tahunan -->
             <article class="analytics-chart-card">
               <div class="chart-card-header">
                 <div class="chart-title-group">
@@ -1591,13 +1834,11 @@ onBeforeUnmount(() => {
                   <select
                     v-model="selectedStation"
                     class="custom-select"
-                    style="padding: 4px 24px 4px 10px; font-size: 11px"
+                    style="padding: 4px 22px 4px 8px; font-size: 11px"
                     @change="renderRainfallTrendChart"
                   >
                     <option value="all">Rata-rata 9 Stasiun</option>
-                    <option v-for="st in stationList" :key="st" :value="st">
-                      {{ st }}
-                    </option>
+                    <option v-for="st in stationList" :key="st" :value="st">{{ st }}</option>
                   </select>
                   <ChevronDown :size="12" class="custom-select-chevron" />
                 </div>
@@ -1611,7 +1852,6 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <!-- 2. Estimasi Permukiman per Tahun -->
             <article class="analytics-chart-card">
               <div class="chart-card-header">
                 <div class="chart-title-group">
@@ -1628,7 +1868,6 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <!-- 3. Sebaran Risiko per Kapanewon (Stacked Bar) -->
             <article class="analytics-chart-card">
               <div class="chart-card-header">
                 <div class="chart-title-group">
@@ -1645,307 +1884,781 @@ onBeforeUnmount(() => {
               </div>
             </article>
           </section>
+
+          <!-- Cara Membaca & Batasan Data -->
+          <article class="methodology-notice-card">
+            <Info :size="18" class="methodology-icon" />
+            <div class="methodology-body">
+              <span class="methodology-title">Cara Membaca & Batasan Metodologi Dashboard</span>
+              <p class="methodology-text">
+                Visualisasi ini menyajikan data analitik historis deskriptif dan <strong>bukan sistem peramalan atau peringatan dini banjir waktu nyata</strong>.
+                Data risiko bersifat statis berdasarkan dokumen teknis tanpa dimensi waktu tahunan. Filter tahun berlaku untuk tren curah hujan (2021–2025) dan permukiman (2020–2023).
+              </p>
+            </div>
+          </article>
         </template>
 
         <!-- =====================================================================
-             VIEW: ANALISIS RISIKO BANJIR (Modul Detail)
+             HALAMAN 2: ANALISIS RISIKO BANJIR
              ===================================================================== -->
         <template v-else-if="activeView === 'risk'">
-          <section class="module-page-view">
-            <div class="module-hero-header">
-              <div>
-                <p class="module-hero-eyebrow">MODUL RISIKO BANJIR</p>
-                <h2 class="module-hero-title">Analisis Tingkat Risiko Wilayah</h2>
-                <p class="module-hero-desc">
-                  Sebaran komprehensif 249 catatan risiko banjir hasil integrasi data geospasial dan dokumen teknis Kabupaten Bantul.
-                </p>
-              </div>
+          <section class="hero-banner" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">MODUL TINGKAT KERAWANAN BENCANA</span>
+              <h2 class="hero-title">Analisis Tingkat Risiko Banjir Wilayah</h2>
+              <p class="hero-desc">
+                Sebaran 249 catatan risiko bencana atribut tervalidasi hasil integrasi dokumen teknis daerah di 17 Kapanewon Kabupaten Bantul.
+              </p>
             </div>
-            <div class="content-grid-two">
-              <div class="content-card">
-                <h3>Distribusi Kelas Risiko</h3>
-                <p>
-                  Data risiko banjir terdistribusi ke dalam 4 kelas utama (Tinggi, Sedang, Rendah, Sangat Rendah).
-                  Berdasarkan validasi Stage 4 EDA, kelas Tinggi mendominasi titik-titik rentan di sepanjang aliran sungai Opak dan Progo.
-                </p>
-                <div class="top10-table-wrap" style="max-height: 380px">
-                  <table class="top10-table">
-                    <thead>
-                      <tr>
-                        <th>Kalurahan</th>
-                        <th>Kapanewon</th>
-                        <th>Kelas</th>
-                        <th style="text-align: right">Record</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="item in top10KalurahanList" :key="item.kalurahan">
-                        <td><strong>{{ item.kalurahan }}</strong></td>
-                        <td>{{ item.kapanewon }}</td>
-                        <td><span class="badge-risk" :class="item.badgeClass">{{ item.riskClass }}</span></td>
-                        <td style="text-align: right">{{ item.recordCount }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">249</span>
+                <span class="key-metric-lbl">Record Tervalidasi</span>
               </div>
-              <div class="content-card">
-                <h3>Batasan Metodologis</h3>
-                <div class="limitation-list">
-                  <div class="limitation-item">
-                    <span class="limitation-idx">01</span>
-                    <div class="limitation-text">
-                      <strong>Tidak Memiliki Dimensi Waktu</strong>
-                      <p>Data risiko banjir adalah penilaian statis atribut teknis, filter tahun tidak memengaruhi nilai risiko.</p>
-                    </div>
-                  </div>
-                  <div class="limitation-item">
-                    <span class="limitation-idx">02</span>
-                    <div class="limitation-text">
-                      <strong>Status Layer: QC_ONLY</strong>
-                      <p>CRS poligon risiko belum terbukti; geometri poligon risiko hanya digunakan untuk verifikasi atribut analitik.</p>
-                    </div>
-                  </div>
-                </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">4</span>
+                <span class="key-metric-lbl">Kelas Risiko</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">17</span>
+                <span class="key-metric-lbl">Kapanewon</span>
               </div>
             </div>
           </section>
+
+          <section class="insights-section">
+            <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Risiko Banjir</span></h3>
+            <div class="insights-grid">
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><ShieldAlert :size="15" /></span>
+                  <span class="insight-card-title">Proporsi Kelas Tinggi</span>
+                </div>
+                <div class="insight-metric-highlight">107 Record · 43,0%</div>
+                <p class="insight-desc-sentence">
+                  Kelas risiko Tinggi (TRISK 5–6) mencakup porsi terbesar dari 249 record risiko tervalidasi di seluruh wilayah Kabupaten Bantul.
+                </p>
+                <span class="insight-source-tag">Sumber: 249 Record Integrasi Spasial</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><MapPin :size="15" /></span>
+                  <span class="insight-card-title">Kapanewon Record Terbanyak</span>
+                </div>
+                <div class="insight-metric-highlight">Imogiri · 31 Record</div>
+                <p class="insight-desc-sentence">
+                  Kapanewon Imogiri mencatat 31 record risiko (skor rata-rata 2,16), diikuti Banguntapan (24 record) dan Dlingo (21 record).
+                </p>
+                <span class="insight-source-tag">Sumber: EDA Kapanewon (Stage 4)</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><FileText :size="15" /></span>
+                  <span class="insight-card-title">Karakteristik Temporal</span>
+                </div>
+                <div class="insight-metric-highlight">Penilaian Statis</div>
+                <p class="insight-desc-sentence">
+                  Data risiko banjir merupakan penilaian atribut teknis tanpa dimensi historis tahunan; tidak dipengaruhi oleh filter tahun.
+                </p>
+                <span class="insight-source-tag">Sumber: Dokumentasi Sumber Teknis</span>
+              </article>
+            </div>
+          </section>
+
+          <!-- Detail Table & Filters -->
+          <div class="card-container">
+            <div class="panel-header-row">
+              <span class="panel-title">
+                <ShieldAlert :size="15" />
+                <span>Daftar Wilayah & Sebaran Skor Risiko</span>
+              </span>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <input
+                  v-model="searchRiskText"
+                  type="text"
+                  placeholder="Cari Kalurahan / Kapanewon..."
+                  class="custom-select"
+                  style="padding: 5px 12px; width: 220px;"
+                />
+                <select v-model="sortRiskBy" class="custom-select" style="padding: 5px 24px 5px 10px;">
+                  <option value="records">Urutkan: Record Terbanyak</option>
+                  <option value="score">Urutkan: Skor Tertinggi</option>
+                  <option value="name">Urutkan: Nama Wilayah</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="top10-table-wrap" style="max-height: 420px">
+              <table class="top10-table">
+                <thead>
+                  <tr>
+                    <th>Kalurahan</th>
+                    <th>Kapanewon</th>
+                    <th>Kelas Risiko</th>
+                    <th style="text-align: right">Skor TRISK</th>
+                    <th style="text-align: right">Jumlah Record</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="item in filteredRiskTableList" :key="item.kalurahan">
+                    <td><strong>{{ item.kalurahan }}</strong></td>
+                    <td>{{ item.kapanewon }}</td>
+                    <td><span class="badge-risk" :class="item.badgeClass">{{ item.riskClass }}</span></td>
+                    <td style="text-align: right; font-weight: 600">{{ item.skor }}</td>
+                    <td style="text-align: right; font-weight: 700">{{ item.recordCount }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <article class="methodology-notice-card">
+            <Info :size="18" class="methodology-icon" />
+            <div class="methodology-body">
+              <span class="methodology-title">Catatan Metodologi & Batasan Geospasial</span>
+              <p class="methodology-text">
+                Layer poligon risiko berstatus <strong>QC_ONLY</strong> karena CRS koordinat berkas sumber asli belum terkonfirmasi matematis.
+                Seluruh 249 record digunakan secara valid untuk analisis tabular, deskripsi statistik, dan agregasi Kapanewon tanpa manipulasi data buatan.
+              </p>
+            </div>
+          </article>
         </template>
 
         <!-- =====================================================================
-             VIEW: CURAH HUJAN (Modul Detail)
+             HALAMAN 3: CURAH HUJAN
              ===================================================================== -->
         <template v-else-if="activeView === 'rainfall'">
-          <section class="module-page-view">
-            <div class="module-hero-header">
-              <div>
-                <p class="module-hero-eyebrow">MODUL HIDROMETEOROLOGI</p>
-                <h2 class="module-hero-title">Pemantauan & Analisis Curah Hujan</h2>
-                <p class="module-hero-desc">
-                  Data observasi curah hujan dari 9 stasiun pemantau Kabupaten Bantul periode 2021–2025.
-                </p>
-              </div>
+          <section class="hero-banner" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">MODUL HIDROMETEOROLOGI DAERAH</span>
+              <h2 class="hero-title">Karakteristik & Dinamika Curah Hujan</h2>
+              <p class="hero-desc">
+                Data observasi hidrometeorologi resmi dari 9 stasiun pemantau Kabupaten Bantul periode 2021–2025.
+              </p>
             </div>
-            <div class="content-grid-two">
-              <div class="content-card">
-                <h3>Karakteristik Musiman</h3>
-                <p>
-                  Pola curah hujan di Kabupaten Bantul menunjukkan puncak curah hujan pada rentang November hingga Maret, dengan bulan terbasah rata-rata di bulan Januari (383,28 mm).
-                </p>
-                <div class="top10-table-wrap">
-                  <table class="top10-table">
-                    <thead>
-                      <tr>
-                        <th>Stasiun</th>
-                        <th>Rata-rata (mm)</th>
-                        <th>Maksimum (mm)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="st in (analytics.stations ?? [])" :key="st.nama_stasiun">
-                        <td><strong>{{ st.nama_stasiun }}</strong></td>
-                        <td>{{ formatNumber(st.mean_mm, 1) }}</td>
-                        <td>{{ formatNumber(st.max_mm, 1) }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">2.427,26 mm</span>
+                <span class="key-metric-lbl">Rata-rata Tahunan</span>
               </div>
-              <div class="content-card">
-                <h3>Ketersediaan Data Periode</h3>
-                <div class="limitation-list">
-                  <div class="limitation-item">
-                    <span class="limitation-idx">✓</span>
-                    <div class="limitation-text">
-                      <strong>Periode Tersedia: 2021–2025</strong>
-                      <p>Seluruh 9 stasiun memiliki data lengkap bulanan dan tahunan untuk rentang 2021 hingga 2025.</p>
-                    </div>
-                  </div>
-                  <div class="limitation-item">
-                    <span class="limitation-idx">ℹ</span>
-                    <div class="limitation-text">
-                      <strong>Tahun 2019, 2020, 2026</strong>
-                      <p>Data belum tersedia pada berkas sumber pemerintah daerah dan ditandai secara transparan.</p>
-                    </div>
-                  </div>
-                </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">3.098,28 mm</span>
+                <span class="key-metric-lbl">Puncak Hujan 2022</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">9</span>
+                <span class="key-metric-lbl">Stasiun Hujan</span>
               </div>
             </div>
           </section>
+
+          <section class="insights-section">
+            <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Curah Hujan</span></h3>
+            <div class="insights-grid">
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><CloudRain :size="15" /></span>
+                  <span class="insight-card-title">Puncak Curah Hujan</span>
+                </div>
+                <div class="insight-metric-highlight">Tahun 2022 · 3.098,28 mm</div>
+                <p class="insight-desc-sentence">
+                  Curah hujan tahunan mencapai titik ekstrem tertinggi pada tahun 2022 sebelum mengalami penurunan pada 2023 dan 2024.
+                </p>
+                <span class="insight-source-tag">Sumber: Rekapitulasi Tahunan (2021–2025)</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><Calendar :size="15" /></span>
+                  <span class="insight-card-title">Bulan Paling Basah</span>
+                </div>
+                <div class="insight-metric-highlight">Januari · 383,28 mm</div>
+                <p class="insight-desc-sentence">
+                  Pola musiman menunjukkan curah hujan tertinggi terjadi di bulan Januari, sementara Agustus mencatat rata-rata terendah (18,40 mm).
+                </p>
+                <span class="insight-source-tag">Sumber: Distribusi Bulanan Stage 5</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><Compass :size="15" /></span>
+                  <span class="insight-card-title">Stasiun Curah Hujan Tertinggi</span>
+                </div>
+                <div class="insight-metric-highlight">Stasiun Gedongan · 469,94 mm</div>
+                <p class="insight-desc-sentence">
+                  Stasiun Gedongan mencatat rata-rata curah hujan bulanan tertinggi, sedangkan Stasiun Sedayu mencatat rata-rata terendah (293,09 mm).
+                </p>
+                <span class="insight-source-tag">Sumber: Rata-rata 9 Stasiun Pemantau</span>
+              </article>
+            </div>
+          </section>
+
+          <div class="two-col-grid">
+            <article class="card-container">
+              <span class="panel-title"><Calendar :size="15" /><span>Pola Curah Hujan Bulanan (Januari Disorot)</span></span>
+              <div class="chart-canvas-wrap" style="height: 250px">
+                <canvas id="rainfall-monthly-chart" aria-label="Grafik Bulanan"></canvas>
+              </div>
+              <div class="chart-card-foot">
+                <span>Warna Merah: Bulan Paling Basah (Januari)</span>
+                <span>Satuan: Milimeter (mm)</span>
+              </div>
+            </article>
+
+            <article class="card-container">
+              <span class="panel-title"><Compass :size="15" /><span>Peringkat Rata-rata Curah Hujan per Stasiun</span></span>
+              <div class="chart-canvas-wrap" style="height: 250px">
+                <canvas id="rainfall-station-ranking-chart" aria-label="Peringkat Stasiun"></canvas>
+              </div>
+              <div class="chart-card-foot">
+                <span>9 Stasiun Pengamatan</span>
+                <span>Satuan: Milimeter (mm)</span>
+              </div>
+            </article>
+          </div>
+
+          <!-- Tabel Penuh 9 Stasiun (Tanpa Scroll Internal) -->
+          <div class="card-container">
+            <span class="panel-title"><CloudRain :size="15" /><span>Tabel Data 9 Stasiun Pemantau Curah Hujan</span></span>
+            <table class="top10-table">
+              <thead>
+                <tr>
+                  <th>Nama Stasiun</th>
+                  <th style="text-align: right">Jumlah Observasi</th>
+                  <th style="text-align: right">Rata-rata (mm)</th>
+                  <th style="text-align: right">Median (mm)</th>
+                  <th style="text-align: right">Maksimum (mm)</th>
+                  <th style="text-align: right">Standar Deviasi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="st in (analytics.stations ?? [])" :key="st.nama_stasiun">
+                  <td><strong>{{ st.nama_stasiun }}</strong></td>
+                  <td style="text-align: right">{{ st.jumlah_record }} bulan</td>
+                  <td style="text-align: right; font-weight: 700">{{ formatNumber(st.mean_mm, 2) }}</td>
+                  <td style="text-align: right">{{ formatNumber(st.median_mm, 2) }}</td>
+                  <td style="text-align: right; color: var(--risk-high); font-weight: 600">{{ formatNumber(st.max_mm, 2) }}</td>
+                  <td style="text-align: right">{{ formatNumber(st.std_mm, 2) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <article class="methodology-notice-card">
+            <Info :size="18" class="methodology-icon" />
+            <div class="methodology-body">
+              <span class="methodology-title">Keterbatasan Ketersediaan Data Curah Hujan</span>
+              <p class="methodology-text">
+                Data observasi curah hujan lengkap hanya tersedia untuk periode <strong>2021 hingga 2025</strong>.
+                Tahun 2019, 2020, dan 2026 tidak tersedia pada berkas sumber pemerintah daerah dan secara transparan dinonaktifkan dari pilihan analisis.
+              </p>
+            </div>
+          </article>
         </template>
 
         <!-- =====================================================================
-             VIEW: PERMUKIMAN (Modul Detail)
+             HALAMAN 4: PERMUKIMAN RAWAN
              ===================================================================== -->
         <template v-else-if="activeView === 'settlement'">
-          <section class="module-page-view">
-            <div class="module-hero-header">
-              <div>
-                <p class="module-hero-eyebrow">MODUL PAPARAN PERMUKIMAN</p>
-                <h2 class="module-hero-title">Permukiman Rentan & Keterpaparan</h2>
-                <p class="module-hero-desc">
-                  Luasan permukiman masyarakat yang berada dalam zonasi rawan banjir Kabupaten Bantul.
-                </p>
-              </div>
+          <section class="hero-banner" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">MODUL KETERPAPARAN WILAYAH</span>
+              <h2 class="hero-title">Dinamika Permukiman Rawan Banjir</h2>
+              <p class="hero-desc">
+                Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode 2020–2023.
+              </p>
             </div>
-            <div class="content-grid-two">
-              <div class="content-card">
-                <h3>Tren Luas Permukiman Rawan</h3>
-                <p>
-                  Total luasan permukiman rawan banjir di Kabupaten Bantul tercatat 994,11 ha pada 2020 dan 900,00 ha pada 2023.
-                </p>
-                <div class="top10-table-wrap">
-                  <table class="top10-table">
-                    <thead>
-                      <tr>
-                        <th>Tahun</th>
-                        <th>Total Luas (ha)</th>
-                        <th>Rata-rata per Kapanewon</th>
-                        <th>Perubahan</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="st in (analytics.settlement ?? [])" :key="st.tahun">
-                        <td><strong>{{ st.tahun }}</strong></td>
-                        <td>{{ formatNumber(st.total_nilai, 1) }} ha</td>
-                        <td>{{ formatNumber(st.mean_nilai, 1) }} ha</td>
-                        <td>{{ st.perubahan_vs_tahun_sebelumnya_pct ? formatNumber(st.perubahan_vs_tahun_sebelumnya_pct, 2) + '%' : '-' }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">900,00 ha</span>
+                <span class="key-metric-lbl">Luas Permukiman 2023</span>
               </div>
-              <div class="content-card">
-                <h3>Integritas Geospasial Permukiman</h3>
-                <div class="limitation-list">
-                  <div class="limitation-item">
-                    <span class="limitation-idx">70</span>
-                    <div class="limitation-text">
-                      <strong>70 dari 75 Geometri Kalurahan Valid</strong>
-                      <p>Dapat dipetakan secara poligon penuh pada standar sistem koordinat EPSG:4326.</p>
-                    </div>
-                  </div>
-                  <div class="limitation-item">
-                    <span class="limitation-idx">15</span>
-                    <div class="limitation-text">
-                      <strong>15 Geometri Terbukti Terpotong pada Sumber XLS</strong>
-                      <p>Sesuai tata kelola integritas data, geometri terpotong tidak direkonstruksi manual untuk mencegah bias.</p>
-                    </div>
-                  </div>
-                </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">-94,11 ha</span>
+                <span class="key-metric-lbl">Penurunan Total (-9,47%)</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">70/75</span>
+                <span class="key-metric-lbl">Geometri Kalurahan Valid</span>
               </div>
             </div>
           </section>
+
+          <section class="insights-section">
+            <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Permukiman Rawan</span></h3>
+            <div class="insights-grid">
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><ArrowDownRight :size="15" /></span>
+                  <span class="insight-card-title">Penurunan Total 2020–2023</span>
+                </div>
+                <div class="insight-metric-highlight">Turun 94,11 ha · 9,47%</div>
+                <p class="insight-desc-sentence">
+                  Luas permukiman rawan banjir tercatat menurun dari 994,11 ha pada tahun 2020 menjadi 900,00 ha pada tahun 2023.
+                </p>
+                <span class="insight-source-tag">Sumber: Rekapitulasi Tahunan Settlement</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><AlertTriangle :size="15" /></span>
+                  <span class="insight-card-title">Anomali Nilai 2020 vs 2021</span>
+                </div>
+                <div class="insight-metric-highlight">Perubahan 0,00% (+0,02 ha)</div>
+                <p class="insight-desc-sentence">
+                  Nilai tahun 2020 (994,11 ha) dan 2021 (994,13 ha) identik karena pembulatan, mengindikasikan duplikasi nilai sumber antar-tahun.
+                </p>
+                <span class="insight-source-tag">Sumber: Audit Data Tabular Stage 2</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><CheckCircle2 :size="15" /></span>
+                  <span class="insight-card-title">Integritas Geometri</span>
+                </div>
+                <div class="insight-metric-highlight">70 dari 75 Kalurahan Valid</div>
+                <p class="insight-desc-sentence">
+                  93,3% Kalurahan memiliki batas poligon valid, sedangkan 15 poligon terbukti terpotong pada file XLS sumber dan tidak direkonstruksi manual.
+                </p>
+                <span class="insight-source-tag">Sumber: Geospatial Quality Gate Stage 6</span>
+              </article>
+            </div>
+          </section>
+
+          <div class="two-col-grid">
+            <article class="card-container">
+              <span class="panel-title"><Building2 :size="15" /><span>Dinamika Luas (Bar) vs Persentase Perubahan (Line)</span></span>
+              <div class="chart-canvas-wrap" style="height: 250px">
+                <canvas id="settlement-combo-chart" aria-label="Grafik Combo Permukiman"></canvas>
+              </div>
+              <div class="chart-card-foot">
+                <span>Sumber: Rekapitulasi Historis 2020–2023</span>
+                <span>Satuan: Hektar (ha) & Persen (%)</span>
+              </div>
+            </article>
+
+            <!-- Visual Progress Bar Integritas Geometri -->
+            <article class="card-container">
+              <span class="panel-title"><CheckCircle2 :size="15" /><span>Status Validitas Geometri Spasial</span></span>
+              <div class="geo-progress-wrap" style="margin-top: 10px">
+                <div class="geo-progress-item">
+                  <div class="geo-progress-header">
+                    <strong>Kalurahan dengan Poligon Valid</strong>
+                    <span>70 dari 75 (93,3%)</span>
+                  </div>
+                  <div class="geo-progress-bar-bg">
+                    <div class="geo-progress-bar-fill" style="width: 93.3%"></div>
+                  </div>
+                </div>
+
+                <div class="geo-progress-item">
+                  <div class="geo-progress-header">
+                    <strong>Kapanewon dengan Poligon Valid</strong>
+                    <span>7 dari 17 (41,2%)</span>
+                  </div>
+                  <div class="geo-progress-bar-bg">
+                    <div class="geo-progress-bar-fill geo-progress-bar-fill-warning" style="width: 41.2%"></div>
+                  </div>
+                </div>
+
+                <div class="geo-progress-item">
+                  <div class="geo-progress-header">
+                    <strong>Geometri Terpotong Sumber (Truncated)</strong>
+                    <span style="color: var(--risk-medium)">15 Geometri (Konfirmasi XLS)</span>
+                  </div>
+                  <div class="geo-progress-bar-bg">
+                    <div class="geo-progress-bar-fill geo-progress-bar-fill-warning" style="width: 16.3%"></div>
+                  </div>
+                </div>
+              </div>
+
+              <p style="font-size: 11px; color: var(--text-muted); line-height: 1.4; margin-top: 10px;">
+                Geometri yang terpotong pada batas karakter file XLS lama tidak direkonstruksi manual untuk mencegah rekayasa batas tanpa dasar resmi.
+              </p>
+            </article>
+          </div>
+
+          <article class="methodology-notice-card">
+            <Info :size="18" class="methodology-icon" />
+            <div class="methodology-body">
+              <span class="methodology-title">Catatan Verifikasi Data Permukiman</span>
+              <p class="methodology-text">
+                Persamaan luas antara tahun 2020 (994,11 ha) dan 2021 (994,13 ha) merupakan kondisi riil dari dataset sumber dinas terkait.
+                Data tahun 2024 berstatus parsial (kelengkapan 76,47%) sehingga tidak dimasukkan dalam tren penuh demi menjaga konsistensi perbandingan.
+              </p>
+            </div>
+          </article>
         </template>
 
         <!-- =====================================================================
-             VIEW: STASIUN HUJAN (Modul Detail)
+             HALAMAN 5: STASIUN HUJAN
              ===================================================================== -->
         <template v-else-if="activeView === 'stations'">
-          <section class="module-page-view">
-            <div class="module-hero-header">
-              <div>
-                <p class="module-hero-eyebrow">MODUL INFRASTRUKTUR</p>
-                <h2 class="module-hero-title">Jaringan Stasiun Pemantau Hujan</h2>
-                <p class="module-hero-desc">
-                  9 stasiun pemantau hidrometeorologi resmi yang tersebar di wilayah strategis Kabupaten Bantul.
-                </p>
-              </div>
+          <section class="hero-banner" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">MODUL INFRASTRUKTUR PENGAMATAN</span>
+              <h2 class="hero-title">Jaringan Stasiun Pemantau Curah Hujan</h2>
+              <p class="hero-desc">
+                9 pos pengamatan hidrometeorologi BMKG dan DPUPKP yang tersebar di wilayah strategis Kabupaten Bantul.
+              </p>
             </div>
-            <div class="content-card">
-              <div class="top10-table-wrap" style="max-height: 480px">
-                <table class="top10-table">
-                  <thead>
-                    <tr>
-                      <th>Nama Stasiun</th>
-                      <th>Jumlah Observasi</th>
-                      <th>Rata-rata Curah Hujan</th>
-                      <th>Maksimum Tercatat</th>
-                      <th>Status Koordinat</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="st in (analytics.stations ?? [])" :key="st.nama_stasiun">
-                      <td><strong>{{ st.nama_stasiun }}</strong></td>
-                      <td>{{ st.jumlah_record }} bulan</td>
-                      <td>{{ formatNumber(st.mean_mm, 2) }} mm</td>
-                      <td>{{ formatNumber(st.max_mm, 2) }} mm</td>
-                      <td><span class="badge-risk badge-risk-verylow">EPSG:4326 VALID</span></td>
-                    </tr>
-                  </tbody>
-                </table>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">9</span>
+                <span class="key-metric-lbl">Titik Terkoordinasi</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">EPSG:4326</span>
+                <span class="key-metric-lbl">Standar Koordinat GPS</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">100%</span>
+                <span class="key-metric-lbl">Titik Valid Spasial</span>
               </div>
             </div>
           </section>
+
+          <section class="insights-section">
+            <h3 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun & Anomali Data</span></h3>
+            <div class="insights-grid-two insights-grid">
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><Compass :size="15" /></span>
+                  <span class="insight-card-title">Sebaran Titik Geospasial</span>
+                </div>
+                <div class="insight-metric-highlight">9 Pos Pengamatan Resmi</div>
+                <p class="insight-desc-sentence">
+                  Seluruh 9 stasiun memiliki koordinat lintang/bujur terverifikasi pada sistem proyeksi EPSG:4326 tanpa ada titik yang hilang.
+                </p>
+                <span class="insight-source-tag">Sumber: rainfall_stations.geojson</span>
+              </article>
+
+              <article class="insight-card">
+                <div class="insight-card-top">
+                  <span class="insight-icon-pill"><AlertCircle :size="15" /></span>
+                  <span class="insight-card-title">Anomali Observasi Tercatat</span>
+                </div>
+                <div class="insight-metric-highlight">65 & 78 Bulan Observasi</div>
+                <p class="insight-desc-sentence">
+                  Jumlah observasi tercatat 65 bulan (8 stasiun) dan 78 bulan (Sedayu), melebihi 60 bulan periode 2021–2025. Memerlukan verifikasi rentang sumber.
+                </p>
+                <span class="insight-source-tag">Status: Ditandai "Perlu Verifikasi"</span>
+              </article>
+            </div>
+          </section>
+
+          <!-- Peta Mini Berdampingan dengan Tabel (Tanpa Scroll Internal) -->
+          <div class="two-col-grid">
+            <article class="card-container">
+              <span class="panel-title"><MapPinned :size="15" /><span>Peta Sebaran 9 Titik Stasiun Pemantau</span></span>
+              <div class="station-mini-map-wrap">
+                <div id="station-mini-map"></div>
+              </div>
+              <div class="chart-card-foot">
+                <span>Warna Titik: Merah (Tinggi), Oranye (Sedang), Biru (Standar)</span>
+                <span>Proyeksi: EPSG:4326</span>
+              </div>
+            </article>
+
+            <article class="card-container">
+              <span class="panel-title"><CloudRain :size="15" /><span>Tabel Parameter Pengamatan 9 Stasiun</span></span>
+              <table class="top10-table">
+                <thead>
+                  <tr>
+                    <th>Stasiun</th>
+                    <th>Observasi</th>
+                    <th style="text-align: right">Rata-rata (mm)</th>
+                    <th style="text-align: right">Maksimum (mm)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="st in (analytics.stations ?? [])" :key="st.nama_stasiun">
+                    <td><strong>{{ st.nama_stasiun }}</strong></td>
+                    <td>
+                      <span>{{ st.jumlah_record }} bln</span>
+                      <span class="badge-risk badge-risk-medium" style="margin-left: 4px; font-size: 8.5px">Perlu Verifikasi</span>
+                    </td>
+                    <td style="text-align: right; font-weight: 700">{{ formatNumber(st.mean_mm, 2) }}</td>
+                    <td style="text-align: right; color: var(--risk-high)">{{ formatNumber(st.max_mm, 2) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </article>
+          </div>
+
+          <article class="methodology-notice-card">
+            <Info :size="18" class="methodology-icon" />
+            <div class="methodology-body">
+              <span class="methodology-title">Catatan Hubungan Spasial Stasiun & Wilayah</span>
+              <p class="methodology-text">
+                Data stasiun merupakan pengamatan titik fisik di lokasi tertentu. Hubungan interpolasi terhadap wilayah administrasi Kalurahan/Kapanewon bersifat perkiraan IDW tidak resmi dan tidak menggantikan rekam stasiun fisik.
+              </p>
+            </div>
+          </article>
         </template>
 
         <!-- =====================================================================
-             VIEW: DATA & SUMBER / QUALITY GATE (Modul Detail)
+             HALAMAN 6: DATA & SUMBER (QUALITY GATE)
              ===================================================================== -->
         <template v-else-if="activeView === 'quality'">
-          <section class="module-page-view">
-            <div class="module-hero-header">
-              <div>
-                <p class="module-hero-eyebrow">TRANSPARANSI DATA & AUDIT</p>
-                <h2 class="module-hero-title">Audit Mutu Data & Batasan Analitik</h2>
-                <p class="module-hero-desc">
-                  Dokumentasi batasan sumber data, integritas validasi Stage 1-6, dan tata kelola informasi Diskominfo.
+          <section class="hero-banner" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">TRANSPARANSI DATA & TATA KELOLA</span>
+              <h2 class="hero-title">Inventaris Dataset & Batasan Analitik</h2>
+              <p class="hero-desc">
+                Dokumentasi transparansi data, tahapan pipeline Stage 1-6, dan integritas validasi Diskominfo Kabupaten Bantul.
+              </p>
+            </div>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">6</span>
+                <span class="key-metric-lbl">Tahapan Pipeline</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">17</span>
+                <span class="key-metric-lbl">Dataset Terintegrasi</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">Stage 6</span>
+                <span class="key-metric-lbl">Quality Gate Passed</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Stepper Pipeline Stage 1-6 -->
+          <article class="card-container">
+            <span class="panel-title"><Database :size="15" /><span>Alur Pipeline Validasi & Pengolahan Data (Stage 1 – 6)</span></span>
+            <div class="pipeline-stepper">
+              <div class="stepper-card">
+                <span class="stepper-badge">Stage 1</span>
+                <span class="stepper-name">Pengumpulan Data</span>
+                <span class="stepper-desc">Inventarisasi dataset mentah cuaca, risiko, dan permukiman dari OPD terkait.</span>
+              </div>
+              <div class="stepper-card">
+                <span class="stepper-badge">Stage 2</span>
+                <span class="stepper-name">Validasi & Standar</span>
+                <span class="stepper-desc">Pemeriksaan format tipe data, anomali penamaan wilayah, dan konsistensi header.</span>
+              </div>
+              <div class="stepper-card">
+                <span class="stepper-badge">Stage 3</span>
+                <span class="stepper-name">Integrasi Data</span>
+                <span class="stepper-desc">Penyusunan tabel bridge penyesuaian nama Kalurahan dan Kapanewon.</span>
+              </div>
+              <div class="stepper-card">
+                <span class="stepper-badge">Stage 4</span>
+                <span class="stepper-name">Analisis EDA</span>
+                <span class="stepper-desc">Eksplorasi statistik variasi deskriptif TRISK, outlier, dan tren historis.</span>
+              </div>
+              <div class="stepper-card">
+                <span class="stepper-badge">Stage 5</span>
+                <span class="stepper-name">Insight & Analitik</span>
+                <span class="stepper-desc">Perhitungan metrik agregasi kabupaten, korelasi, dan matriks wawasan.</span>
+              </div>
+              <div class="stepper-card" style="border-color: var(--blue-600)">
+                <span class="stepper-badge" style="color: var(--blue-600)">Stage 6</span>
+                <span class="stepper-name">Quality Gate Spasial</span>
+                <span class="stepper-desc">Verifikasi integritas CRS EPSG:4326 dan penandaan geometri terpotong.</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Tabel Inventaris Dataset -->
+          <article class="card-container">
+            <span class="panel-title"><FileText :size="15" /><span>Tabel Inventaris Sumber Data Analitik</span></span>
+            <table class="top10-table">
+              <thead>
+                <tr>
+                  <th>Nama Dataset</th>
+                  <th>Jumlah Record</th>
+                  <th>Periode</th>
+                  <th>Status Geometri</th>
+                  <th>Keterbatasan Sumber</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>dim_wilayah.csv</strong></td>
+                  <td>75 Kalurahan</td>
+                  <td>Aktif</td>
+                  <td><span class="badge-risk badge-risk-verylow">70/75 Poligon Valid</span></td>
+                  <td>5 Kalurahan tanpa poligon resmi</td>
+                </tr>
+                <tr>
+                  <td><strong>integrated_risk_settlement_bridge.csv</strong></td>
+                  <td>249 Record</td>
+                  <td>Statis</td>
+                  <td><span class="badge-risk badge-risk-medium">Atribut Valid · QC_ONLY</span></td>
+                  <td>CRS poligon belum terspesifikasi</td>
+                </tr>
+                <tr>
+                  <td><strong>settlement_kalurahan_long.csv</strong></td>
+                  <td>675 Record</td>
+                  <td>2016–2024</td>
+                  <td><span class="badge-risk badge-risk-verylow">12 ha per Kalurahan (2023)</span></td>
+                  <td>2020 = 2021 identik, 2024 parsial</td>
+                </tr>
+                <tr>
+                  <td><strong>rainfall_stations.geojson</strong></td>
+                  <td>9 Titik</td>
+                  <td>2021–2025</td>
+                  <td><span class="badge-risk badge-risk-verylow">9/9 Titik Valid EPSG:4326</span></td>
+                  <td>Jumlah observasi tercatat 65 & 78 bln</td>
+                </tr>
+                <tr>
+                  <td><strong>dashboard_rainfall_annual.csv</strong></td>
+                  <td>5 Baris</td>
+                  <td>2021–2025</td>
+                  <td>Tabular</td>
+                  <td>Tahun 2019, 2020, 2026 tidak tersedia</td>
+                </tr>
+              </tbody>
+            </table>
+          </article>
+
+          <!-- Glosarium Istilah Teknis dalam Bahasa Awam -->
+          <article class="card-container">
+            <span class="panel-title"><HelpCircle :size="15" /><span>Glosarium Istilah Teknis dalam Bahasa Awam</span></span>
+            <div class="glossary-grid">
+              <div class="glossary-card">
+                <span class="glossary-term">QC_ONLY (Quality Control Only)</span>
+                <p class="glossary-meaning">
+                  Data atribut risiko tervalidasi 100%, namun batas poligonnya hanya digunakan untuk pemeriksaan kualitas di belakang layar, bukan untuk dipetakan sebagai batas resmi wilayah.
+                </p>
+              </div>
+              <div class="glossary-card">
+                <span class="glossary-term">CRS (Coordinate Reference System)</span>
+                <p class="glossary-meaning">
+                  Sistem matematika yang memproyeksikan permukaan bumi bulat ke bidang datar peta. Jika CRS belum terkonfirmasi, poligon tidak boleh digambar agar letak peta tidak meleset.
+                </p>
+              </div>
+              <div class="glossary-card">
+                <span class="glossary-term">EPSG:4326 (WGS 84)</span>
+                <p class="glossary-meaning">
+                  Standar koordinat dunia berbasis derajat lintang dan bujur yang dipakai secara internasional oleh teknologi GPS dan Google Maps.
+                </p>
+              </div>
+              <div class="glossary-card">
+                <span class="glossary-term">Geometri Terpotong (Source Truncated)</span>
+                <p class="glossary-meaning">
+                  Keterbatasan teknis file Excel lama yang membatasi teks poligon maksimal 32.767 karakter, sehingga poligon batas wilayah yang sangat detail terpotong di file aslinya.
                 </p>
               </div>
             </div>
-            <div class="content-card">
-              <h3>Ringkasan Quality Gate</h3>
+          </article>
+        </template>
+
+        <!-- =====================================================================
+             HALAMAN 7: TENTANG (ABOUT)
+             ===================================================================== -->
+        <template v-else-if="activeView === 'about'">
+          <section class="hero-banner" :style="heroWallpaperStyle">
+            <div class="hero-content">
+              <span class="hero-eyebrow">TENTANG INISIATIF</span>
+              <h2 class="hero-title">Bantul Flood Intelligence</h2>
+              <p class="hero-desc">
+                Portal analitik data terpadu risiko banjir, curah hujan, dan keterpaparan permukiman Dinas Komunikasi dan Informatika Kabupaten Bantul.
+              </p>
+            </div>
+            <div class="hero-key-metrics">
+              <div class="key-metric-chip">
+                <span class="key-metric-val">Diskominfo Bantul</span>
+                <span class="key-metric-lbl">Instansi Pengelola</span>
+              </div>
+              <div class="key-metric-chip">
+                <span class="key-metric-val">Analitik Deskriptif</span>
+                <span class="key-metric-lbl">Bukan Peramalan</span>
+              </div>
+            </div>
+          </section>
+
+          <div class="two-col-grid">
+            <article class="card-container">
+              <span class="panel-title"><CheckCircle2 :size="15" color="#2563EB" /><span>Pertanyaan yang Dijawab oleh Dashboard</span></span>
               <div class="limitation-list">
                 <div class="limitation-item">
                   <span class="limitation-idx">01</span>
                   <div class="limitation-text">
-                    <strong>Bantul Flood Intelligence Bukan Sistem Prediksi Kejadian Banjir</strong>
-                    <p>Dashboard menyajikan analisis deskriptif historis untuk pendukung keputusan dan mitigasi, bukan peringatan dini waktu nyata.</p>
+                    <strong>Wilayah Mana dengan Titik Risiko Terbanyak?</strong>
+                    <p>Dashboard memetakan 249 record risiko menurut Kapanewon dan Kalurahan, menunjukkan wilayah dengan beban risiko tertinggi.</p>
                   </div>
                 </div>
                 <div class="limitation-item">
                   <span class="limitation-idx">02</span>
                   <div class="limitation-text">
-                    <strong>Layer Geospasial Risiko (QC_ONLY)</strong>
-                    <p>Atribut 249 record risiko tervalidasi 100%, namun tidak diproyeksikan sebagai layer poligon utama karena CRS sumber XLS belum terspesifikasi.</p>
+                    <strong>Kapan Puncak Curah Hujan Bulanan & Tahunan?</strong>
+                    <p>Menganalisis data 9 stasiun pemantau untuk mengidentifikasi bulan terbasah (Januari) dan fluktuasi tahunan.</p>
                   </div>
                 </div>
                 <div class="limitation-item">
                   <span class="limitation-idx">03</span>
                   <div class="limitation-text">
-                    <strong>Geometri Terpotong (15 Wilayah)</strong>
-                    <p>File sumber XLS memiliki batas 32.767 karakter yang memotong sebagian koordinat poligon. Geometri ini tidak direkonstruksi demi menjaga keaslian bukti audit.</p>
+                    <strong>Berapa Luas Permukiman Warga yang Rawan?</strong>
+                    <p>Menyajikan luasan kawasan permukiman di zona rawan banjir beserta dinamika perubahannya dari 2020 hingga 2023.</p>
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
-        </template>
+            </article>
 
-        <!-- =====================================================================
-             VIEW: TENTANG (Modul Detail)
-             ===================================================================== -->
-        <template v-else-if="activeView === 'about'">
-          <section class="module-page-view">
-            <div class="module-hero-header">
-              <div>
-                <p class="module-hero-eyebrow">TENTANG SISTEM</p>
-                <h2 class="module-hero-title">Bantul Flood Intelligence</h2>
-                <p class="module-hero-desc">
-                  Inisiatif analitik data spasial kebencanaan Dinas Komunikasi dan Informatika Kabupaten Bantul.
-                </p>
+            <article class="card-container">
+              <span class="panel-title"><AlertTriangle :size="15" color="#E53935" /><span>Apa yang BUKAN Fungsi Dashboard Ini</span></span>
+              <div class="limitation-list">
+                <div class="limitation-item" style="border-left: 3px solid var(--risk-high)">
+                  <span class="limitation-idx" style="color: var(--risk-high)">✕</span>
+                  <div class="limitation-text">
+                    <strong>Bukan Sistem Peringatan Dini Banjir Waktu Nyata</strong>
+                    <p>Dashboard tidak terhubung dengan sensor debit sungai langsung untuk membunyikan sirine bahaya real-time.</p>
+                  </div>
+                </div>
+                <div class="limitation-item" style="border-left: 3px solid var(--risk-high)">
+                  <span class="limitation-idx" style="color: var(--risk-high)">✕</span>
+                  <div class="limitation-text">
+                    <strong>Bukan Model Peramalan Banjir Masa Depan</strong>
+                    <p>Tidak membuat model machine learning prediktif baru; seluruh metrik berbasis fakta data historis yang tersedia.</p>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Diagram Alur Data Spasial -->
+          <article class="card-container">
+            <span class="panel-title"><Database :size="15" /><span>Alur Pengolahan Data Spasial Bantul Flood Intelligence</span></span>
+            <div class="data-flow-diagram">
+              <div class="flow-step-card">
+                <span class="flow-step-num">1</span>
+                <span class="flow-step-title">Sumber Data Mentah</span>
+                <span class="flow-step-desc">Data mentah XLS & CSV dari OPD teknis dan instansi meteorologi pemantau.</span>
+              </div>
+              <div class="flow-step-card">
+                <span class="flow-step-num">2</span>
+                <span class="flow-step-title">Pembersihan & Validasi</span>
+                <span class="flow-step-desc">Audit tipe data, standardisasi nama wilayah, dan deteksi anomali di Stage 2.</span>
+              </div>
+              <div class="flow-step-card">
+                <span class="flow-step-num">3</span>
+                <span class="flow-step-title">Integrasi & Agregasi</span>
+                <span class="flow-step-desc">Penggabungan atribut risiko dengan demografi wilayah dan batas geospasial.</span>
+              </div>
+              <div class="flow-step-card">
+                <span class="flow-step-num">4</span>
+                <span class="flow-step-title">Visualisasi Eksekutif</span>
+                <span class="flow-step-desc">Penyajian antarmuka responsif untuk pendukung keputusan kebijakan pemda.</span>
               </div>
             </div>
-            <div class="content-card">
-              <h3>Tujuan Platform</h3>
-              <p>
-                Dashboard ini mengintegrasikan data hidrometeorologi (curah hujan), tingkat kerawanan risiko banjir, dan keterpaparan permukiman warga ke dalam satu pusat visualisasi eksekutif yang akurat, transparan, dan mudah dipahami oleh pemangku kebijakan Pemerintah Kabupaten Bantul.
-              </p>
-              <div style="margin-top: 14px; font-size: 12px; color: var(--text-muted)">
-                <p>Dikembangkan untuk Diskominfo Kabupaten Bantul · Arsitektur Laravel + Vue.js + Leaflet + Chart.js.</p>
-              </div>
-            </div>
-          </section>
+          </article>
+
+          <!-- Stack Teknologi & Kredit -->
+          <article class="card-container">
+            <span class="panel-title"><Info :size="15" /><span>Spesifikasi Teknologi & Kredit Pengembang</span></span>
+            <p style="font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
+              <strong>Arsitektur:</strong> Laravel 11 (Backend Data & API) · Vue.js 3 (Reactive Frontend) · Leaflet.js (Pemetaan Spasial) · Chart.js (Visualisasi Grafis) · Vanilla CSS Variables (Design System).
+            </p>
+            <p style="font-size: 11.5px; color: var(--text-muted); line-height: 1.5; margin-top: 6px;">
+              <strong>Kredit Instansi:</strong> [Dinas Komunikasi dan Informatika Kabupaten Bantul] — Bekerja sama dengan Unit Analisis Data & Geospasial Daerah.
+            </p>
+          </article>
         </template>
       </div>
 
@@ -1953,10 +2666,10 @@ onBeforeUnmount(() => {
       <footer class="app-footer">
         <div>
           <span class="app-footer-brand">BANTUL FLOOD INTELLIGENCE</span> ·
-          <span>Diskominfo Kabupaten Bantul</span>
+          <span>Dinas Komunikasi dan Informatika Kabupaten Bantul</span>
         </div>
         <div>
-          <span>Data Historis Terverifikasi · Informasi analitik pendukung mitigasi kebencanaan</span>
+          <span>Data Historis Terverifikasi · Informasi analitik pendukung kebijakan dan mitigasi bencana</span>
         </div>
       </footer>
     </main>

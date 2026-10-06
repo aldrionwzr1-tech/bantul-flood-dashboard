@@ -14,6 +14,7 @@
 <body>
     <div id="dashboard-app"
          data-logo="{{ asset('images/' . rawurlencode('Logo Kabupaten Bantul.png')) }}"
+         data-wallpaper="{{ asset('images/' . rawurlencode('Wallpaper Wisata Bantul.jpg')) }}"
          data-landscape="{{ asset('images/sidebar-landscape.svg') }}">
     </div>
 </body>

@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Dinas Pekerjaan Umum, Perumahan dan Kawasan Permukiman",
+        "kategori": "Pekerjaan Umum dan Penataan Ruang",
+        "pemutahiran": "3 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "1.03.0020",
+                "nama_data": "Jumlah curah hujan di stasiun pemantau Karangploso menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso menurut bulan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "2.316,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "3.113,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "1.460,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2.546,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "2.800,20",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Januari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "509,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "359,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "206,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "540,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "294,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Februari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "453,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "171,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "572,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "250,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "359,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Maret",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "118,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "483,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "276,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "510,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "672,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan April",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "289,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "235,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "222,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "249,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "187,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Mei",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "252,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "67,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "7,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "288,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Juni",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "110,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "175,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "38,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Juli",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "24,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "5,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "6,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "16,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Agustus",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "97,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "16,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "65,60",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan September",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "50,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "29,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "22,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "18,60",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Oktober",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "156,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "335,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "55,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "309,20",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan November",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "596,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "666,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "37,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "360,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "322,30",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0020.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Krangploso pada bulan Desember",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "223,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "302,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "78,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "524,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "230,50",
+                        "status": "tetap"
+                    }
+                ]
+            }
+        ]
+    }
+}

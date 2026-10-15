@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none" opacity="0.18">
+  <defs>
+    <linearGradient id="grad-contour" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#93C5FD" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="grad-river" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.8"/>
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.7"/>
+    </linearGradient>
+  </defs>
+  <!-- Bantul Hills & Contours -->
+  <path d="M-10 140 Q 40 100 90 120 T 190 90 T 250 110 L 250 190 L -10 190 Z" fill="url(#grad-contour)"/>
+  <path d="M-10 155 Q 60 125 120 145 T 210 120 T 250 135 L 250 190 L -10 190 Z" fill="url(#grad-contour)" opacity="0.7"/>
+  <!-- Opak & Progo River Curves -->
+  <path d="M120 180 C 125 150 140 130 135 110 C 130 90 145 70 150 50 C 153 35 148 15 152 -5" stroke="url(#grad-river)" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.6"/>
+  <path d="M45 180 C 50 155 60 140 55 125 C 50 110 65 95 60 80" stroke="url(#grad-river)" stroke-width="1.8" stroke-linecap="round" fill="none" opacity="0.4"/>
+  <!-- Elevation Topographic Rings -->
+  <path d="M160 40 A 25 18 0 1 0 210 40 A 25 18 0 1 0 160 40 Z" stroke="#93C5FD" stroke-width="1" stroke-dasharray="3 3" fill="none" opacity="0.3"/>
+  <path d="M170 40 A 15 10 0 1 0 200 40 A 15 10 0 1 0 170 40 Z" stroke="#93C5FD" stroke-width="0.8" fill="none" opacity="0.2"/>
+</svg>

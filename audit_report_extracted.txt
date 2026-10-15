@@ -1,0 +1,156 @@
+LAPORAN AUDIT MENYELURUH
+BANTUL FLOOD INTELLIGENCE
+Dashboard Analitik Risiko Banjir, Curah Hujan, dan Permukiman Kabupaten Bantul
+Dokumen hasil sintesis audit Prompt 1–6Tanggal penyusunan: 14 Oktober 2026
+Berikut adalah Kesimpulan Audit Menyeluruh Platform Bantul Flood Intelligence yang menggabungkan seluruh temuan dari rangkaian audit arsitektur, fungsional, data spasial, integrasi multi-sektor, UI/UX, dan pengujian teknis otomatis (Prompt 1 s.d. Prompt 6).
+1. Ringkasan Kondisi Proyek
+Bantul Flood Intelligence berada dalam kondisi sangat sehat, stabil, dan fungsional. Proyek telah berhasil bertransformasi dari sistem berbasis spreadsheet/CSV statis menjadi aplikasi analitik geospasial modern berbasis API WFS Geoportal Kabupaten Bantul dan REST API Satu Data Bantul.
+Status Stabilitas: 100% lulus pada pengujian otomatis backend (
+PHPUnit
+: 43 test, 1.135 assertions), uji kontrak antarmuka (
+smoke test
+: 8 halaman lolos skenario real & zero-state), serta kompilasi produksi Vite tanpa galat sintaksis.
+Status Geospasial: 100% dari 75 Kalurahan dan 17 Kapanewon tervalidasi utuh pada sistem koordinat WGS84 (EPSG:4326) dengan 0 geometri terpotong (zero truncated geometries).
+Klasifikasi Kesiapan: Sangat siap untuk demonstrasi pimpinan/stakeholder, namun membutuhkan perbaikan terarah (targeted polish) pada label keterangan statis dan dokumentasi operasional sebelum disahkan sebagai sistem rujukan kebijakan formal.
+2. Kekuatan Implementasi yang Sudah Terbukti
+Pemisahan Tegas Deskripsi Data vs Kausalitas:
+Algoritma pembentukan narasi di menu Relasi & Integrasi Data secara konsisten memposisikan data risiko banjir, curah hujan, dan permukiman sebagai kombinasi indikator observasional. Tidak ada klaim spekulatif bahwa curah hujan secara kausal "menyebabkan" skor TRISK tertentu.
+Proteksi Mutlak dari Penghitungan Ganda (Double-Counting Protection):
+Kalkulasi agregasi tahunan permukiman rawan di
+VulnerableSettlementService.php:L343-L347
+secara tegas hanya menggunakan grain Kapanewon (17 entitas), sehingga tidak terjadi pembengkakan nilai akibat penjumlahan ganda desa dan kecamatan.
+Penyelarasan Granularitas Multi-Zonasi yang Elegan:
+Sistem mampu mengelola 249 poligon zona risiko mikro terhadap 75 Kalurahan tanpa memaksakan penggabungan (forced flattening) yang merusak atribut teknis asli (ta_ban, ipt, iker_ban, tkap). Pengguna diberikan modal interaktif "Rincian Zonasi Mikro".
+Resiliensi Sistem & Keamanan Zero-State:
+Dilengkapi mekanisme retry HTTP, sanitasi string angka format Indonesia, penanganan respons kosong, fallback berkas lokal jika GeoServer offline, serta penanganan error boundary di Vue.js yang mencegah layar putih (white-screen of death).
+Navigasi Fixed & Konsistensi Desain:
+Sidebar fixed 100vh dengan scroll mandiri, toggle Dark Mode yang mulus, dan palet warna risiko standar (Merah, Oranye, Kuning, Hijau) yang konsisten dari peta Leaflet hingga grafik Chart.js.
+3. Kekurangan yang Masih Ditemukan
+Inkonsistensi Teks Keterangan Statis (70 vs 75 Kalurahan):
+Terdapat artefak teks keterangan lama di
+DashboardApp.vue
+(menu Relasi & Integrasi dan Data & Sumber) yang masih menyebut "70 Kalurahan valid", padahal pipeline WFS telah menyajikan 75 Kalurahan (100% valid).
+Kesenjangan Representasi Spasial Stasiun Hujan (9 vs 22):
+Layer peta hanya memplot 9 stasiun WFS resmi, sementara tabel menyajikan 22 stasiun observasi dari Satu Data Bantul. Belum ada badge penjelas yang cukup mencolok bagi pengguna non-teknis mengapa 13 pos lainnya tidak berwujud pin di peta.
+Placeholder Mentah pada Halaman Tentang:
+Teks Foto: [sumber/kredit] masih tertulis mentah di footer halaman Tentang.
+Ukuran Bundle Monolitik Client:
+Kompilasi JavaScript menghasilkan satu bundle app-CxZXgA29.js berukuran 611 kB karena Leaflet dan Chart.js belum dipecah (code-splitting).
+4. Temuan yang Belum Dapat Diverifikasi
+Ketersediaan Riwayat Multi-Tahun pada Layer WFS Risiko:
+Tidak ditemukan atribut historis pada WFS geonode:trisk_banjir. Data terbukti murni berupa snapshot statis hasil kajian BPBD. Potensi tren risiko tahunan belum dapat diverifikasi hingga BPBD merilis layer time-series resmi.
+Kinerja Throughput pada Lonjakan Trafik Nyata (High Concurrency):
+Endpoint /api/dashboard menghasilkan muatan payload ~1,2 MB (karena membawa data geometri poligon). Performa sistem di bawah beban 500+ pengguna simultan dengan koneksi seluler lambat (3G) belum disimulasikan melalui stress-test jaringan nyata.
+Penyebab Terhentinya Pengisian Data Permukiman 2024:
+Empat Kapanewon pada data tahun 2024 bernilai kosong di server GeoServer. Belum dapat diverifikasi apakah ini kendala belum selesainya survei lapangan oleh dinas terkait atau tertundanya proses input di geoportal.
+5. Daftar Pekerjaan Wajib Sebelum Demonstrasi (Showstopper & Polish)
+[P1] Selaraskan Teks Statis "70 Kalurahan" ──► [P2] Hapus Placeholder Teks Foto ──► [P2] Rapatkan Tombol Filter Beranda
+Pekerjaan 1: Penyelarasan Teks Statis 70 menjadi 75 Kalurahan
+Prioritas: P1 (Akurasi & Integritas Narasi)
+Bukti Temuan:
+DashboardApp.vue:L6115
+&
+DashboardApp.vue:L6347
+tertulis: "70 dari 75 Kalurahan memiliki poligon spasial valid. 5 Kalurahan disajikan secara tabular...".
+Tabel Data & Sumber baris ke-5: "EPSG:4326 (70 Kalurahan Valid)".
+Dampak: Menimbulkan pertanyaan dari audiens apakah sistem masih belum selesai mengintegrasikan 5 desa, padahal aktualnya 75/75 (100%) sudah tuntas.
+Rekomendasi: Ubah teks statis tersebut menjadi "75 dari 75 Kalurahan (100%) memiliki poligon spasial valid dan terintegrasi utuh".
+Kriteria Keberhasilan: Pencarian string "70 Kalurahan" atau "70 dari 75" pada direktori resources/js menghasilkan 0 hasil.
+Pekerjaan 2: Pembersihan Placeholder Mentah pada Halaman Tentang
+Prioritas: P2 (Kerapian Visual)
+Bukti Temuan:
+DashboardApp.vue:L6728
+tertulis: Foto: [sumber/kredit] — Lanskap Wisata Alam Kabupaten Bantul..
+Dampak: Tampilan dashboard dinilai seperti draf yang belum selesai.
+Rekomendasi: Ganti teks dengan atribusi resmi: "Dokumentasi Pemerintah Kabupaten Bantul".
+Kriteria Keberhasilan: Tidak ada karakter kurung siku placeholder [sumber/kredit] pada antarmuka halaman Tentang.
+Pekerjaan 3: Penataan Ulang Tombol Filter Beranda
+Prioritas: P2 (Pengalaman Pengguna)
+Bukti Temuan: Tombol "Terapkan Filter" di panel kiri Beranda berada di luar popup dropdown kelas risiko dan menyisakan ruang vertikal kosong saat dropdown tertutup.
+Dampak: Hierarki panel filter terkesan renggang.
+Rekomendasi: Rapatkan margin vertikal tombol atau satukan aksi tombol ke dalam footer popup dropdown kelas risiko.
+Kriteria Keberhasilan: Tidak ada ruang kosong berlebih di antara tombol filter dan accordion di bawahnya.
+6. Daftar Pekerjaan Wajib Sebelum Penggunaan Operasional
+Pekerjaan 4: Penegasan Status Non-Spasial 13 Stasiun Pos Pantau
+Prioritas: P1 (Klarifikasi Sumber & Tata Kelola Data)
+Bukti Temuan: Layer WFS geonode:poshujan_pt_5k memuat 9 stasiun spasial, sedangkan API Satu Data memuat 22 pos observasi tabular.
+Dampak: Pengguna operasional (misal petugas BPBD) mencari 13 stasiun lainnya di peta dan menduga sistem mengalami galat render pin stasiun.
+Rekomendasi: Pasang badge keterangan di atas peta Stasiun Hujan: "Menampilkan 9 Stasiun dengan Koordinat Spasial Geoportal. 13 Pos Pantau Tambahan disajikan secara Tabular Observasi."
+Kriteria Keberhasilan: Pengguna dapat membedakan stasiun dengan koordinat spasial vs stasiun pencatatan manual tanpa kebingungan.
+Pekerjaan 5: Penambahan Indikator Audit Data 2024 Parsial
+Prioritas: P1 (Akurasi Metodologi)
+Bukti Temuan: Dataset permukiman rawan 2024 baru terisi 13/17 Kapanewon (76,5%).
+Dampak: Pengguna operasional mengasumsikan luas kawasan rawan tahun 2024 menurun tajam padahal datanya belum lengkap diinput dari dinas teknis.
+Rekomendasi: Pertahankan penguncian tren 2020–2023 dan pastikan kartu permukiman 2024 menampilkan watermark/badge bertuliskan "Data Berjalan (Belum Lengkap - 13/17 Kapanewon)".
+Kriteria Keberhasilan: Sistem tidak memasukkan angka parsial 2024 ke dalam perhitungan tren resmi pemda.
+Pekerjaan 6: Konfigurasi Kompresi GZIP / HTTP Caching pada Web Server
+Prioritas: P1 (Stabilitas & Throughput)
+Bukti Temuan: Endpoint /api/dashboard mentransfer payload JSON berukuran ~1,2 MB jika menyertakan geometri batas kalurahan secara inline.
+Dampak: Penggunaan kuota besar dan waktu respon lambat pada jaringan seluler lapangan.
+Rekomendasi: Pastikan modul Nginx/Apache mengaktifkan gzip on / brotli untuk tipe konten application/json, memangkas transfer size hingga ~250 kB.
+Kriteria Keberhasilan: Header respons /api/dashboard menyertakan Content-Encoding: gzip dan ukuran transfer jaringan < 300 kB.
+7. Peningkatan Opsional untuk Tahap Selanjutnya (P3)
+Code-Splitting Aset Frontend:
+Memecah bundle monolitik Vite menggunakan konfigurasi manualChunks di vite.config.js sehingga pustaka pihak ketiga yang berat (Leaflet, Chart.js) dimuat secara terpisah saat modul yang bersangkutan dibuka.
+Lazy Loading Layer Geospasial Berbobot Besar:
+Memisahkan muatan GeoJSON dari respon utama /api/dashboard ke pemanggilan dinamis via endpoint /api/geospatial/layers/{layer} hanya saat pengguna membuka tab peta.
+Kondensasi Kotak Disclaimer Metodologi:
+Mengganti banner biru panjang berulang di 6 menu menjadi tombol ikon info modal atau collapsible alert, menghemat ruang layar vertikal untuk penyajian grafik.
+8. Bagian yang TIDAK PERLU Diubah (Locked & Approved)
+Untuk mencegah regresi teknis, bagian-bagian berikut wajib dipertahankan sebagaimana mestinya:
+Aturan Validasi Koordinat & BBOX: Batasan koordinat geografis di
+RainfallStationService.php:L19-L24
+(110.15–110.55 BT, -8.10– -7.75 LS) sudah presisi mengunci wilayah Bantul.
+Formula Agregasi Permukiman Kapanewon: Pemisahan grain Kapanewon di
+VulnerableSettlementService.php:L345
+jangan diubah ke Kalurahan agar tidak terjadi penghitungan ganda.
+Aturan Ambang Batas Non-Kausal: Formula rule engine di regionInsightData
+DashboardApp.vue:L1660
+sudah terbukti patuh pada prinsip non-kausatif.
+Endpoint Dual-Registration: Registrasi rute ganda pada web.php dan api.php telah terbukti mencegah error 404 pada client frontend.
+Dilarang Menghasilkan Koordinat Sintetis: Tidak boleh membuat koordinat tebakan untuk 13 pos hujan Satu Data yang belum memiliki titik WFS resmi.
+9. Roadmap Perbaikan Berdasarkan Ketergantungan
+A2 --> A3[P2: Rapikan Spacing Filter Beranda]
+A3 --> A4[Eksekusi Ulang smoke_test.mjs & npm run build]
+B2 --> B3[P1: Konfigurasi GZIP Server Nginx/Apache]
+B3 --> B4[Eksekusi Ulang phpunit & Validasi Header]
+10. Matriks Kriteria Keberhasilan Setiap Pekerjaan
+Kode
+Prioritas
+Lingkup Pekerjaan
+Kriteria Keberhasilan
+TS-01
+P1
+Koreksi teks statis 70 menjadi 75 Kalurahan di menu Relasi dan Data & Sumber.
+Teks menunjukkan "75 dari 75 Kalurahan (100%)". grep untuk string "70 Kalurahan" menghasilkan 0 temuan.
+TS-02
+P2
+Penghapusan teks placeholder mentah di menu Tentang.
+Teks [sumber/kredit] hilang dari DOM dan digantikan atribusi instansi resmi.
+TS-03
+P2
+Penataan spacing vertikal tombol filter di Beranda.
+Tidak ada celah kosong canggung antara tombol terapkan dan accordion saat dropdown tertutup.
+OP-01
+P1
+Penegasan 9 stasiun WFS vs 22 stasiun tabular.
+Pengguna dapat membaca keterangan bahwa 9 stasiun terplot spasial dan 13 pos disajikan tabular.
+OP-02
+P1
+Label data permukiman rawan tahun 2024 parsial.
+Indikator visual menunjukkan 2024 berstatus data berjalan (13/17 wilayah terisi).
+OP-03
+P1
+Kompresi HTTP GZIP / Brotli web server.
+curl -I -H "Accept-Encoding: gzip" mengembalikan header Content-Encoding: gzip.
+Rekomendasi Akhir & Pernyataan Kesiapan
+Kesiapan Demonstrasi (Demo-Ready):
+STATUS: SANGAT SIAP DIDEMONSTRASIKAN.
+Seluruh fungsionalitas inti, integrasi API WFS, peta Leaflet, visualisasi tren Chart.js, filter wilayah, dan mode gelap berjalan dengan mulus tanpa error konsol maupun crash backend. Demonstrasi kepada pimpinan/stakeholder dapat segera dilaksanakan setelah menyelesaikan perbaikan copywriting minor pada Fase 1 (estimasi pengerjaan < 1 jam).
+Kesiapan Operasional Resmi (Production-Ready):
+STATUS: MEMBUTUHKAN PERBAIKAN TERARAH (Targeted Polish).
+Sebelum dipublikasikan secara resmi ke publik atau disahkan sebagai acuan pengambilan keputusan formal Pemkab Bantul, sistem wajib menyelesaikan tugas Fase 2: penegasan batasan 9 vs 22 stasiun, pemberian status berjalan pada data 2024 parsial, serta aktivasi kompresi GZIP pada web server.
+Kesimpulan Teknis:
+Tidak diperlukan perombakan struktur, tidak diperlukan migrasi ulang, dan tidak ada kerusakan kode kritis (P0 = Nol). Proyek telah berdiri di atas fondasi arsitektur data geospasial yang solid, modular, dan akuntabel.
+Catatan Penggunaan Laporan
+Dokumen ini menyusun kembali kesimpulan audit yang diberikan sebagai sumber. Status dan hasil pengujian di dalam laporan merupakan hasil yang dilaporkan oleh audit proyek; dokumen ini tidak menjalankan ulang pengujian atau memverifikasi kode secara independen.

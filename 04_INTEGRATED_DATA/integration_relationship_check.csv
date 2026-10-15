@@ -1,0 +1,4 @@
+﻿relationship,source_rows,matched_rows,unmatched_rows,target_rows,method,status
+Curah Hujan -> Sebaran Stasiun,1430,1430,0,9,left join key_nama_stasiun; seluruh rainfall dipertahankan,MATCH LENGKAP
+Risiko Banjir -> Kalurahan,249,240,9,75,left join nama wilayah ter-normalisasi; digunakan sebagai bridge,MATCH PARSIAL
+Permukiman Kalurahan -> Kalurahan Profile,75,75,0,75,left join key_wilayah,TERINTEGRASI

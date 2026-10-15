@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Dinas Pekerjaan Umum, Perumahan dan Kawasan Permukiman",
+        "kategori": "Pekerjaan Umum dan Penataan Ruang",
+        "pemutahiran": "3 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "1.03.0010",
+                "nama_data": "Jumlah curah hujan di stasiun pemantau Gandok menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok menurut bulan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "2.369,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "2.654,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "1.275,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1.949,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "2.327,10",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Januari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "496,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "323,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "250,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "467,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "291,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Februari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "382,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "214,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "445,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "303,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "229,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Maret",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "178,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "278,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "289,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "180,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "424,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan April",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "129,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "384,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "145,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "123,90",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "116,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Mei",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "10,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "128,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "71,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "384,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Juni",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "208,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "196,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "18,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "35,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Juli",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "14,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "3,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "11,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "11,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "20,90",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Agustus",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "21,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "40,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "98,50",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan September",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "103,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "54,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "39,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "12,80",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Oktober",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "122,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "254,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "23,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "217,50",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan November",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "451,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "489,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "27,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "319,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "289,20",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0010.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Gandok pada bulan Desember",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "265,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "287,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "36,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "461,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "209,20",
+                        "status": "tetap"
+                    }
+                ]
+            }
+        ]
+    }
+}

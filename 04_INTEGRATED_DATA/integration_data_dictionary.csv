@@ -1,0 +1,17 @@
+﻿output,grain,fungsi,aturan
+integrated_rainfall_station.csv,id_data + periode,Curah hujan dengan metadata stasiun,LEFT JOIN; unmatched dipertahankan
+integrated_risk_settlement_bridge.csv,risk_record_id,Bridge risiko -> kalurahan,Bridge hanya menggunakan key wilayah unik; key ambigu tidak dipasangkan
+integrated_risk_kapanewon_bridge.csv,risk_record_id,Bridge risiko -> kapanewon,Nama kecamatan dinormalisasi; key ambigu tidak dipasangkan; bukan kode resmi
+integrated_kalurahan_profile.csv,1 baris per kalurahan,Profil wilayah untuk EDA,Tidak melakukan scoring
+settlement_kalurahan_long.csv,wilayah + tahun,Analisis temporal permukiman kalurahan,Missing dipertahankan
+settlement_kapanewon_long.csv,wilayah + tahun,Analisis temporal permukiman kapanewon,Missing dipertahankan
+dim_station.csv,1 baris per stasiun,Referensi lokasi stasiun,Hanya key stasiun unik digunakan untuk JOIN
+dim_wilayah.csv,kode_desa,Referensi wilayah administratif yang tersedia pada data risiko,Berasal dari dataset risiko
+risk_summary_kalurahan.csv,1 baris per kalurahan matched,Ringkasan variasi risiko,Multi-value tidak dipilih secara arbitrer
+integration_coverage_check.csv,1 baris per relasi/unit,Coverage record dan wilayah,Memisahkan record coverage dan wilayah coverage
+integration_referential_integrity.csv,1 baris per pemeriksaan,Validasi referential integrity,Mendeteksi orphan/reference issue
+integration_duplicate_key_check.csv,1 baris per dataset-key,Validasi unique key setelah integrasi,Mendeteksi duplikasi key
+integration_period_check.csv,1 baris per dataset,Dokumentasi cakupan tahun,Tidak memaksakan kesamaan periode
+integration_period_overlap.csv,1 baris per pasangan dataset,Irisan periode untuk analisis,Dasar pemilihan periode EDA
+integration_analytical_grain.csv,1 baris per dataset analitik,Definisi grain sebelum EDA,EDA mengikuti grain masing-masing
+integration_decision_log.csv,1 baris per keputusan integrasi,Audit keputusan integrasi,Menjelaskan alasan setiap keputusan

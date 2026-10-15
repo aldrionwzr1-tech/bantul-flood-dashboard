@@ -283,18 +283,35 @@ if missing_xls:
     )
 
 # ============================================================
-# 8. LOAD 4 DATASET XLS
+# 8. LOAD 4 DATASET (API/WFS GEOPORTAL PRIMARY + FALLBACK EXCEL)
 # ============================================================
 
 dataset_xls = {}
+wfs_loaded_count = 0
 
-for nama, path in xls_paths.items():
-    dataset_xls[nama] = pd.read_excel(path)
+try:
+    from geoportal_wfs_collector import GeoportalWFSClient
 
-print("✓ 4 dataset XLS berhasil dimuat.")
+    wfs_client = GeoportalWFSClient(project_root=PROJECT_ROOT)
+    wfs_key_map = {
+        "Permukiman Kalurahan": "settlement_kalurahan",
+        "Permukiman Kapanewon": "settlement_kapanewon",
+        "Sebaran Stasiun": "stations",
+        "Tingkat Risiko Banjir": "risk",
+    }
+    for nama, wfs_key in wfs_key_map.items():
+        dataset_xls[nama] = wfs_client.load_as_dataframe(wfs_key)
+        wfs_loaded_count += 1
+    print(f"✓ 4 dataset berhasil dimuat dari API/WFS Geoportal Bantul (API_PRIMARY).")
+except Exception as e:
+    print(f"ℹ Pemuatan WFS terkendala ({e}), memuat dari file Excel lokal (FALLBACK_EXCEL).")
+    dataset_xls = {}
+    for nama, path in xls_paths.items():
+        dataset_xls[nama] = pd.read_excel(path)
 
 for nama, df in dataset_xls.items():
-    print(f"{nama}: {df.shape}")
+    source_label = "API_PRIMARY (WFS)" if wfs_loaded_count == 4 else "FALLBACK_EXCEL"
+    print(f"{nama} [{source_label}]: {df.shape}")
 
 #
 # # Tahap A — Validasi Curah Hujan

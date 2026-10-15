@@ -1,0 +1,12 @@
+﻿id,dataset,deskripsi,tahap
+INT-001,integrated_rainfall_station.csv,Rainfall + station,Data Integration
+INT-002,integrated_risk_settlement_bridge.csv,Risk -> Kalurahan bridge,Data Integration
+INT-003,integrated_risk_kapanewon_bridge.csv,Risk -> Kapanewon bridge,Data Integration
+INT-004,settlement_kalurahan_long.csv,Settlement Kalurahan long,Data Integration
+INT-005,settlement_kapanewon_long.csv,Settlement Kapanewon long,Data Integration
+INT-006,dim_station.csv,Station dimension,Data Integration
+INT-007,dim_wilayah.csv,Wilayah reference from risk,Data Integration
+EDA-PREP-001,risk_kapanewon_eda.csv,Risk summary per Kapanewon,Analytical Preparation
+EDA-PREP-002,risk_kapanewon_class_distribution.csv,Risk class distribution,Analytical Preparation
+EDA-PREP-003,station_spatial_detail.csv,Station spatial quality,Analytical Preparation
+EDA-PREP-004,settlement_kapanewon_eda.csv,Settlement EDA subset 2020-2023,Analytical Preparation

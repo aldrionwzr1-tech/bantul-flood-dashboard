@@ -1,0 +1,59 @@
+{
+  "synthetic_test_kalurahan": {
+    "total": 12,
+    "matched": 11,
+    "unmatched": 1,
+    "matched_samples": [
+      "Kel. Srimulyo → MATCH",
+      "Srimulyo → MATCH",
+      "Kal. Srimulyo → MATCH",
+      "SRIMULYO → MATCH",
+      "Srigading → MATCH",
+      "Kalurahan Karang Tengah → MATCH",
+      "Karangtengah → MATCH",
+      "Sumber Agung → MATCH",
+      "Sumberagung → MATCH",
+      "Kebon Agung → MATCH",
+      "Kebonagung → MATCH"
+    ],
+    "unmatched_samples": [
+      "XYZ → UNMATCHED"
+    ]
+  },
+  "synthetic_test_kapanewon": {
+    "total": 6,
+    "matched": 5,
+    "unmatched": 1,
+    "matched_samples": [
+      "Kec. Banguntapan → MATCH",
+      "Kapanewon Banguntapan → MATCH",
+      "BANGUNTAPAN → MATCH",
+      "Kecamatan Dlingo → MATCH",
+      "Kap. Sewon → MATCH"
+    ],
+    "unmatched_samples": [
+      "Kapanewon Fiktif XYZ → UNMATCHED"
+    ]
+  },
+  "real_api_kalurahan": {
+    "total": 75,
+    "matched": 75,
+    "unmatched": 0,
+    "duplicates": 0,
+    "normalization_changes": 0
+  },
+  "real_api_kapanewon": {
+    "total": 17,
+    "matched": 17,
+    "unmatched": 0,
+    "duplicates": 0,
+    "normalization_changes": 0
+  },
+  "real_risk_desa": {
+    "total": 249,
+    "matched": 249,
+    "unmatched": 0,
+    "duplicates": 174,
+    "normalization_changes": 0
+  }
+}

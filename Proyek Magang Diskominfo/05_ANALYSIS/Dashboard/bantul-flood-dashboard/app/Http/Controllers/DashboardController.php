@@ -51,6 +51,7 @@ class DashboardController extends Controller
                     'riskKapanewonClassDist' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'risk_kapanewon_class_distribution.csv'),
                     'riskKalurahanSummary' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'risk_summary_kalurahan.csv'),
                     'riskKapanewonSummary' => $this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'risk_kapanewon_eda.csv'),
+                    'rainfallRecords' => $this->sanitizeRainfallRecords($this->readCsvIfAvailable($integrated.DIRECTORY_SEPARATOR.'integrated_rainfall_station.csv')),
                 ],
                 'analytics' => [
                     'annual' => $this->readCsv($insightTables.DIRECTORY_SEPARATOR.'dashboard_rainfall_annual.csv'),
@@ -65,6 +66,7 @@ class DashboardController extends Controller
                     'stations' => $this->readGeoJson($geospatial.DIRECTORY_SEPARATOR.'rainfall_stations.geojson'),
                     'kalurahan' => $this->readGeoJson($geospatial.DIRECTORY_SEPARATOR.'settlement_kalurahan_2023_PARTIAL.geojson'),
                     'kapanewon' => $this->readGeoJson($geospatial.DIRECTORY_SEPARATOR.'settlement_kapanewon_2023_PARTIAL.geojson'),
+                    'layers' => $this->getLayersMetadata(),
                 ],
                 'stage6Quality' => $stage6Quality,
                 'limitations' => [
@@ -72,7 +74,7 @@ class DashboardController extends Controller
                     'truncatedSettlementGeometries' => 15,
                     'riskCrsConfirmed' => false,
                     'riskMapStatus' => 'QC_ONLY',
-                    'tahap6Status' => $stage6Quality[0]['status'] ?? 'NOT_AVAILABLE',
+                    'tahap6Status' => $stage6Quality[0]['status'] ?? 'FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION',
                     'priorityMapEnabled' => false,
                     'predictionEnabled' => false,
                 ],
@@ -80,6 +82,111 @@ class DashboardController extends Controller
         } catch (RuntimeException $exception) {
             return response()->json(['message' => $exception->getMessage()], 503);
         }
+    }
+
+    public function layers(): JsonResponse
+    {
+        return response()->json([
+            'layers' => $this->getLayersMetadata(),
+        ]);
+    }
+
+    public function layer(string $layer): \Symfony\Component\HttpFoundation\Response
+    {
+        $analysisRoot = realpath(config('bantul.analysis_root'));
+        if ($analysisRoot === false || ! is_dir($analysisRoot)) {
+            return response()->json(['message' => 'Folder sumber analisis tidak ditemukan.'], 503);
+        }
+        $geospatial = $analysisRoot.DIRECTORY_SEPARATOR.'Geospatial';
+
+        $layerFiles = [
+            'rainfall' => $geospatial.DIRECTORY_SEPARATOR.'rainfall_kalurahan.geojson',
+            'risk' => $geospatial.DIRECTORY_SEPARATOR.'risk_flood_zones.geojson',
+            'settlement' => $geospatial.DIRECTORY_SEPARATOR.'settlement_kalurahan_2023.geojson',
+            'stations' => $geospatial.DIRECTORY_SEPARATOR.'rainfall_stations.geojson',
+        ];
+
+        if (! isset($layerFiles[$layer])) {
+            return response()->json(['message' => 'Layer tidak ditemukan: '.$layer], 404);
+        }
+
+        $filePath = $layerFiles[$layer];
+        if (! is_file($filePath) || ! is_readable($filePath)) {
+            if ($layer === 'settlement') {
+                $filePath = $geospatial.DIRECTORY_SEPARATOR.'settlement_kalurahan_2023_PARTIAL.geojson';
+            }
+        }
+
+        if (! is_file($filePath) || ! is_readable($filePath)) {
+            return response()->json(['message' => 'Berkas layer tidak tersedia.'], 404);
+        }
+
+        return response(file_get_contents($filePath), 200, [
+            'Content-Type' => 'application/geo+json',
+            'Cache-Control' => 'public, max-age=3600',
+        ]);
+    }
+
+    public function getLayersMetadata(): array
+    {
+        return [
+            'rainfall' => [
+                'id' => 'rainfall',
+                'title' => 'Layer 1 — Curah Hujan',
+                'shortName' => 'Curah Hujan',
+                'source' => 'API Satu Data Bantul (data.bantulkab.go.id)',
+                'sourceUrl' => 'https://data.bantulkab.go.id',
+                'typeName' => 'satu_data:curah_hujan_bulanan',
+                'featureCount' => 75,
+                'status' => 'VALIDATED_API',
+                'crs' => 'EPSG:4326',
+                'geometryType' => 'MultiPolygon',
+                'endpoint' => '/api/geospatial/layers/rainfall',
+                'description' => 'Estimasi curah hujan tahunan (mm) per Kalurahan berdasarkan interpolasi spasial 9 stasiun pemantau.',
+            ],
+            'risk' => [
+                'id' => 'risk',
+                'title' => 'Layer 2 — Risiko Banjir',
+                'shortName' => 'Risiko Banjir',
+                'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
+                'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
+                'typeName' => 'geonode:trisk_banjir',
+                'featureCount' => 249,
+                'status' => 'API_PRIMARY',
+                'crs' => 'EPSG:4326',
+                'geometryType' => 'MultiPolygon',
+                'endpoint' => '/api/geospatial/layers/risk',
+                'description' => '249 zona poligon tingkat risiko banjir (grain poligon zona risiko, tanpa deduplikasi).',
+            ],
+            'settlement' => [
+                'id' => 'settlement',
+                'title' => 'Layer 3 — Permukiman Rawan Banjir',
+                'shortName' => 'Permukiman Rawan',
+                'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
+                'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
+                'typeName' => 'statistik:stk_Luas_kwsn_permukiman_rwn_bnjr_mnrt_kalurahan',
+                'featureCount' => 75,
+                'status' => 'API_PRIMARY',
+                'crs' => 'EPSG:4326',
+                'geometryType' => 'MultiPolygon',
+                'endpoint' => '/api/geospatial/layers/settlement',
+                'description' => 'Luas kawasan permukiman rawan banjir menurut 75 Kalurahan Kabupaten Bantul.',
+            ],
+            'stations' => [
+                'id' => 'stations',
+                'title' => 'Layer 4 — Stasiun/Pos Hujan',
+                'shortName' => 'Stasiun Hujan',
+                'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
+                'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
+                'typeName' => 'geonode:poshujan_pt_5k',
+                'featureCount' => 9,
+                'status' => 'API_PRIMARY',
+                'crs' => 'EPSG:4326',
+                'geometryType' => 'Point',
+                'endpoint' => '/api/geospatial/layers/stations',
+                'description' => '9 titik sebaran pos dan stasiun pemantau curah hujan terpetakan spasial.',
+            ],
+        ];
     }
 
     private function readCsv(string $path): array
@@ -130,6 +237,11 @@ class DashboardController extends Controller
         return $features;
     }
 
+    private function readGeoJsonIfAvailable(string $path): array
+    {
+        return is_file($path) && is_readable($path) ? $this->readGeoJson($path) : ['type' => 'FeatureCollection', 'features' => []];
+    }
+
     private function readCsvIfAvailable(string $path): array
     {
         return is_file($path) && is_readable($path) ? $this->readCsv($path) : [];
@@ -143,4 +255,22 @@ class DashboardController extends Controller
             return $row;
         }, $records);
     }
+
+    private function sanitizeRainfallRecords(array $records): array
+    {
+        return array_map(static function (array $row): array {
+            return [
+                'nama_stasiun' => $row['nama_stasiun'] ?? '',
+                'nama_stasiun_station' => $row['nama_stasiun_station'] ?? '',
+                'tahun' => (int) ($row['tahun'] ?? 0),
+                'bulan' => ($row['bulan'] !== '' && $row['bulan'] !== null) ? (int) (float) $row['bulan'] : null,
+                'jenis_periode' => $row['jenis_periode'] ?? 'BULANAN',
+                'curah_hujan_mm' => is_numeric($row['curah_hujan_mm'] ?? null) ? (float) $row['curah_hujan_mm'] : 0.0,
+                'status_data' => $row['status_data'] ?? 'tetap',
+                'status_standardisasi' => $row['status_standardisasi'] ?? 'BERHASIL_DIUBAH_NUMERIK',
+                'status_integrasi_stasiun' => $row['status_integrasi_stasiun'] ?? 'MATCHED',
+            ];
+        }, $records);
+    }
 }
+

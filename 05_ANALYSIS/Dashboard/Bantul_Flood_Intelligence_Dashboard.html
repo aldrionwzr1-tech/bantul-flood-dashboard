@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="theme-color" content="#19372f">
+	<title>Bantul Flood Intelligence | Diskominfo</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+	<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+	<div class="app-shell">
+		<aside class="sidebar">
+			<a class="brand" href="#overview" aria-label="Bantul Flood Intelligence, halaman utama">
+				<span class="brand-mark" aria-hidden="true">BF</span>
+				<span class="brand-copy"><strong>Bantul</strong><small>Flood Intelligence</small></span>
+			</a>
+			<div class="office-label"><span class="office-dot"></span>DISKOMINFO KABUPATEN BANTUL</div>
+			<nav class="primary-nav" aria-label="Navigasi dashboard">
+				<button class="nav-link is-active" data-view="overview"><span class="nav-index">01</span>Ikhtisar</button>
+				<button class="nav-link" data-view="rainfall"><span class="nav-index">02</span>Curah Hujan</button>
+				<button class="nav-link" data-view="risk"><span class="nav-index">03</span>Risiko Banjir</button>
+				<button class="nav-link" data-view="settlement"><span class="nav-index">04</span>Permukiman Rentan</button>
+				<button class="nav-link" data-view="geospatial"><span class="nav-index">05</span>Geospasial</button>
+				<button class="nav-link" data-view="quality"><span class="nav-index">06</span>Insight & Kualitas Data</button>
+			</nav>
+			<div class="sidebar-bottom">
+				<span class="sidebar-rule"></span>
+				<span class="sidebar-caption">ANALITIK TERPADU</span>
+				<span class="sidebar-subcaption">Curah hujan · Risiko · Paparan</span>
+			</div>
+		</aside>
+
+		<main class="main-shell">
+			<header class="topbar">
+				<div class="breadcrumb"><span>Data Intelligence</span><span class="breadcrumb-slash">/</span><strong id="current-section">Ikhtisar</strong></div>
+				<div class="topbar-meta"><span class="period-pill"><span class="period-dot"></span>Curah hujan 2021–2025</span><span class="topbar-date">30 September 2026</span></div>
+			</header>
+
+			<div class="page-content">
+				<div class="source-strip"><span class="source-mark">i</span><span>Sumber analitik utama: ekspor dashboard Tahap 7</span><span class="source-divider"></span><span>Insight Tahap 5 · geometri tervalidasi Tahap 6</span></div>
+				<div id="load-error" class="load-error" hidden>Data dashboard belum dapat dimuat. Buka halaman melalui server lokal agar ekspor CSV dan GeoJSON dapat dibaca.</div>
+
+				<section class="view is-visible" id="view-overview" aria-labelledby="overview-title">
+					<div class="page-heading">
+						<div><p class="eyebrow">BANTUL · PEMANTAUAN TERPADU</p><h1 id="overview-title">Ikhtisar wilayah</h1><p class="heading-copy">Ringkasan kondisi curah hujan, risiko banjir, dan permukiman rentan dari data analitik yang tersedia.</p></div>
+						<div class="heading-aside"><span class="as-of-label">PERIODE SUMBER</span><strong>2020—2025</strong><small>Settlement 2020—2023 · hujan 2021—2025</small></div>
+					</div>
+					<div class="kpi-grid">
+						<article class="kpi kpi-featured"><span class="kpi-label">Tabel analitik utama</span><strong class="kpi-value">07</strong><span class="kpi-foot">ekspor Tahap 7 tersedia</span></article>
+						<article class="kpi"><span class="kpi-label">Stasiun hujan</span><strong class="kpi-value">09</strong><span class="kpi-foot"><b class="status-text status-pass">9/9 valid</b> untuk peta</span></article>
+						<article class="kpi"><span class="kpi-label">Kapanewon</span><strong class="kpi-value">17</strong><span class="kpi-foot">cakupan analisis risiko</span></article>
+						<article class="kpi"><span class="kpi-label">Kalurahan</span><strong class="kpi-value">75</strong><span class="kpi-foot"><b class="status-text status-partial">70/75 geometry</b> tersedia</span></article>
+						<article class="kpi kpi-period"><span class="kpi-label">Periode curah hujan</span><strong class="kpi-value">2021—25</strong><span class="kpi-foot">periode pada ekspor analitik</span></article>
+					</div>
+					<div class="overview-grid">
+						<article class="panel panel-chart overview-rain">
+							<div class="panel-heading"><div><p class="eyebrow">CURAH HUJAN</p><h2>Rata-rata tahunan</h2></div><a class="text-link" href="#rainfall" data-open-view="rainfall">Detail hujan <span aria-hidden="true">↗</span></a></div>
+							<div class="chart-wrap chart-overview"><canvas id="overview-rain-chart" aria-label="Grafik rata-rata curah hujan per tahun"></canvas></div>
+							<div class="chart-foot"><span>Rata-rata (mm)</span><span>Sumber: Tahap 7 · rainfall tahunan</span></div>
+						</article>
+						<article class="panel summary-panel">
+							<div class="panel-heading"><div><p class="eyebrow">SOROTAN TAHAP 5</p><h2>Temuan analitik</h2></div><span class="small-index">01 / 04</span></div>
+							<div id="overview-insights" class="overview-insights"></div>
+							<a class="text-link insight-link" href="#quality" data-open-view="quality">Buka seluruh insight <span aria-hidden="true">↗</span></a>
+						</article>
+					</div>
+					<div class="overview-bottom">
+						<article class="panel stat-panel"><div class="panel-heading"><div><p class="eyebrow">LAYER GEOSPASIAL</p><h2>Status sumber</h2></div><a class="text-link" href="#geospatial" data-open-view="geospatial">Buka peta <span aria-hidden="true">↗</span></a></div><div class="layer-status-list" id="overview-layer-status"></div></article>
+						<article class="notice-band"><span class="notice-mark" aria-hidden="true">!</span><div><strong>Dashboard analitik, bukan prediksi</strong><p>Hubungan curah hujan dengan wilayah administratif belum tervalidasi. Priority Map tidak diaktifkan.</p></div><button class="notice-link" data-open-view="quality" aria-label="Buka keterbatasan data">Lihat batasan <span aria-hidden="true">↗</span></button></article>
+					</div>
+				</section>
+
+				<section class="view" id="view-rainfall" aria-labelledby="rainfall-title" hidden>
+					<div class="page-heading"><div><p class="eyebrow">01 / HIDROMETEOROLOGI</p><h1 id="rainfall-title">Rainfall Intelligence</h1><p class="heading-copy">Pola hujan tahunan, bulanan, dan variasi antarstasiun pada periode data yang tersedia.</p></div><div class="heading-aside"><span class="as-of-label">PERIODE SUMBER</span><strong>2021—2025</strong><small>Ringkasan berasal dari ekspor Tahap 7</small></div></div>
+					<div class="section-grid rainfall-grid">
+						<article class="panel panel-chart wide-panel"><div class="panel-heading"><div><p class="eyebrow">TREN TAHUNAN</p><h2>Curah hujan rata-rata per tahun</h2></div><label class="select-control">Tampilkan<select id="rain-year-filter" aria-label="Filter tahun curah hujan"><option value="all">Semua tahun</option></select></label></div><div class="chart-wrap chart-large"><canvas id="annual-chart" aria-label="Grafik tren curah hujan tahunan"></canvas></div><div class="chart-foot"><span>Mean dan median (mm)</span><span>Sumber: dashboard_annual_rainfall.csv</span></div></article>
+						<article class="panel panel-chart"><div class="panel-heading"><div><p class="eyebrow">POLA BULANAN</p><h2>Rata-rata per bulan</h2></div></div><div class="chart-wrap chart-large"><canvas id="monthly-chart" aria-label="Grafik pola curah hujan bulanan"></canvas></div><div class="chart-foot"><span>Mean (mm)</span><span>Sumber: dashboard_monthly_rainfall.csv</span></div></article>
+						<article class="panel panel-chart wide-panel"><div class="panel-heading"><div><p class="eyebrow">PERBANDINGAN STASIUN</p><h2>Rata-rata antarstasiun</h2></div><span class="chart-note">9 stasiun · ringkasan tersedia</span></div><div class="chart-wrap chart-stations"><canvas id="station-chart" aria-label="Grafik perbandingan curah hujan antarstasiun"></canvas></div><div class="chart-foot"><span>Mean (mm)</span><span>Sumber: dashboard_station_summary.csv</span></div></article>
+						<article class="panel panel-chart"><div class="panel-heading"><div><p class="eyebrow">KELENGKAPAN</p><h2>Kelengkapan catatan bulanan</h2></div></div><div class="chart-wrap chart-large"><canvas id="rain-completeness-chart" aria-label="Jumlah catatan curah hujan bulanan"></canvas></div><div class="chart-foot"><span>Jumlah record pada tiap bulan</span><span>Rentang ringkasan: 81—82 record</span></div></article>
+					</div>
+				</section>
+
+				<section class="view" id="view-risk" aria-labelledby="risk-title" hidden>
+					<div class="page-heading"><div><p class="eyebrow">02 / ANALISIS ATRIBUT</p><h1 id="risk-title">Flood Risk Intelligence</h1><p class="heading-copy">Distribusi kode kelas dan ringkasan deskriptif risiko per Kapanewon dari data sumber.</p></div><div class="heading-aside"><span class="as-of-label">CAKUPAN SUMBER</span><strong>17 Kapanewon</strong><small>Analisis atribut tersedia · tanpa prediksi</small></div></div>
+					<div class="notice-band risk-caveat"><span class="notice-mark" aria-hidden="true">i</span><div><strong>Nilai risiko bersifat deskriptif</strong><p>Ringkasan skor per Kapanewon bukan bobot resmi dan tidak menetapkan kelas risiko representatif.</p></div><span class="source-tag">SUMBER TAHAP 7</span></div>
+					<div class="risk-kpis"><article class="kpi"><span class="kpi-label">Kapanewon dianalisis</span><strong class="kpi-value">17</strong><span class="kpi-foot">pada tabel risiko</span></article><article class="kpi"><span class="kpi-label">Kode kelas tersedia</span><strong class="kpi-value">05</strong><span class="kpi-foot">kategori TRISK dalam sumber</span></article><article class="kpi"><span class="kpi-label">Geometri valid tercatat</span><strong class="kpi-value">249</strong><span class="kpi-foot"><b class="status-text status-review">CRS belum terkonfirmasi</b></span></article></div>
+					<div class="section-grid risk-grid"><article class="panel panel-chart"><div class="panel-heading"><div><p class="eyebrow">DISTRIBUSI</p><h2>Record menurut kode TRISK</h2></div></div><div class="chart-wrap chart-large"><canvas id="risk-class-chart" aria-label="Distribusi record berdasarkan kode TRISK"></canvas></div><div class="chart-foot"><span>Kode TRISK sesuai sumber</span><span>Sumber: dashboard_risk_class.csv</span></div></article><article class="panel panel-chart"><div class="panel-heading"><div><p class="eyebrow">PERBANDINGAN WILAYAH</p><h2>Skor ringkasan deskriptif</h2></div></div><div class="chart-wrap chart-risk"><canvas id="risk-area-chart" aria-label="Skor risiko ringkasan deskriptif per Kapanewon"></canvas></div><div class="chart-foot"><span>Skor ringkasan sesuai ekspor</span><span>Bukan skor prioritas</span></div></article></div>
+					<article class="panel table-panel"><div class="panel-heading"><div><p class="eyebrow">STATISTIK SUMBER</p><h2>Ringkasan risiko per Kapanewon</h2></div><span class="chart-note">Nilai agregasi EDA · grain Kapanewon</span></div><div class="table-scroll"><table><thead><tr><th>Kapanewon</th><th>Jumlah record risiko</th><th>Rata-rata skor TRISK</th><th>Median</th><th>Rentang nilai</th><th>Status grain</th></tr></thead><tbody id="risk-table-body"></tbody></table></div><p class="table-source">Catatan pada sumber menyatakan ringkasan ini bukan bobot resmi dan bukan pemilihan kelas risiko representatif.</p></article>
+				</section>
+
+				<section class="view" id="view-settlement" aria-labelledby="settlement-title" hidden>
+					<div class="page-heading"><div><p class="eyebrow">03 / PAPARAN PERMUKIMAN</p><h1 id="settlement-title">Vulnerable Settlement</h1><p class="heading-copy">Tren nilai permukiman rawan dan kelengkapan data ditampilkan pada grain sumber masing-masing.</p></div><div class="heading-aside"><span class="as-of-label">PERIODE TREN</span><strong>2020—2023</strong><small>2024 ditampilkan sebagai pemeriksaan kelengkapan</small></div></div>
+					<div class="notice-band"><span class="notice-mark" aria-hidden="true">!</span><div><strong>Nilai yang tidak tersedia bukan nol</strong><p>Tren hanya menggunakan periode 2020—2023 sesuai Tahap 5. Data 2024 dipisahkan karena belum lengkap.</p></div><span class="source-tag">GRAIN TETAP</span></div>
+					<div class="section-grid settlement-grid"><article class="panel panel-chart"><div class="panel-heading"><div><p class="eyebrow">TREN KAPANEWON</p><h2>Nilai total per tahun</h2></div><span class="chart-note">17 record per tahun</span></div><div class="chart-wrap chart-large"><canvas id="settlement-trend-chart" aria-label="Tren nilai total permukiman rawan per tahun"></canvas></div><div class="chart-foot"><span>Nilai total mengikuti variabel sumber</span><span>Grain: Kapanewon per tahun</span></div></article><article class="panel panel-chart"><div class="panel-heading"><div><p class="eyebrow">KELENGKAPAN DATA</p><h2>Record valid per tahun</h2></div></div><div class="chart-wrap chart-large"><canvas id="settlement-completeness-chart" aria-label="Kelengkapan data permukiman per tahun"></canvas></div><div class="chart-foot"><span>Persentase valid dari sumber</span><span>2024: 13 dari 17 nilai tersedia</span></div></article></div>
+					<div class="comparison-heading"><div><p class="eyebrow">PERBANDINGAN 2023</p><h2>Nilai menurut wilayah</h2></div><p>Data atribut ditampilkan terpisah untuk menjaga perbedaan grain. Status geometri tidak mengubah nilai tabular.</p></div>
+					<div class="section-grid comparison-grid"><article class="panel table-panel"><div class="panel-heading"><div><p class="eyebrow">GRAIN KALURAHAN</p><h2>Permukiman rawan · 75 Kalurahan</h2></div><span class="partial-badge">PARTIAL 70/75</span></div><label class="search-control">Cari Kalurahan<input id="kalurahan-search" type="search" placeholder="Nama Kalurahan" autocomplete="off"></label><div class="table-scroll compact-table"><table><thead><tr><th>Kalurahan</th><th>Tahun</th><th>Nilai sumber</th><th>Status geometri</th></tr></thead><tbody id="kalurahan-table-body"></tbody></table></div><p class="table-source">Sumber: tabel atribut Geospatial Tahap 6 · belum diagregasi ulang.</p></article><article class="panel table-panel"><div class="panel-heading"><div><p class="eyebrow">GRAIN KAPANEWON</p><h2>Permukiman rawan · 17 Kapanewon</h2></div><span class="partial-badge">PARTIAL 7/17</span></div><div class="table-scroll compact-table"><table><thead><tr><th>Kapanewon</th><th>Tahun</th><th>Nilai sumber</th><th>Status geometri</th></tr></thead><tbody id="kapanewon-table-body"></tbody></table></div><p class="table-source">Sumber: tabel atribut Geospatial Tahap 6 · grain Kapanewon tetap terpisah.</p></article></div>
+				</section>
+
+				<section class="view" id="view-geospatial" aria-labelledby="geo-title" hidden>
+					<div class="page-heading"><div><p class="eyebrow">04 / STATUS SPASIAL</p><h1 id="geo-title">Geospatial Intelligence</h1><p class="heading-copy">Layer ditampilkan sesuai validasi geometri dan sistem koordinat dari sumber.</p></div><div class="heading-aside"><span class="as-of-label">LAYER DAPAT DITAMPILKAN</span><strong>3 status sumber</strong><small>Stasiun valid · settlement parsial</small></div></div>
+					<div class="geo-status-grid"><article class="geo-status"><div class="geo-status-top"><span class="geo-symbol station-symbol">●</span><span class="status-badge status-pass">VALID</span></div><strong>Stasiun hujan</strong><span class="geo-count">9 / 9</span><small>Geometri valid · CRS: EPSG:4326</small></article><article class="geo-status"><div class="geo-status-top"><span class="geo-symbol settlement-symbol">◧</span><span class="status-badge status-partial">PARTIAL</span></div><strong>Permukiman Kalurahan</strong><span class="geo-count">70 / 75</span><small>5 geometri tidak tersedia</small></article><article class="geo-status"><div class="geo-status-top"><span class="geo-symbol settlement-symbol">◧</span><span class="status-badge status-partial">PARTIAL</span></div><strong>Permukiman Kapanewon</strong><span class="geo-count">7 / 17</span><small>10 geometri tidak tersedia</small></article><article class="geo-status geo-status-blocked"><div class="geo-status-top"><span class="geo-symbol risk-symbol">×</span><span class="status-badge status-review">TIDAK DIPETAKAN</span></div><strong>Risiko banjir</strong><span class="geo-count">249 geometri valid</span><small>CRS sumber belum terkonfirmasi</small></article></div>
+					<article class="panel map-panel"><div class="panel-heading map-heading"><div><p class="eyebrow">PETA INTERAKTIF</p><h2 id="map-title">Sebaran stasiun hujan</h2><p class="map-subtitle" id="map-subtitle">9 dari 9 geometri valid · EPSG:4326</p></div><label class="select-control">Layer<select id="map-layer-select" aria-label="Pilih layer geospasial"><option value="stations">Stasiun hujan · 9/9</option><option value="kalurahan">Settlement Kalurahan · PARTIAL 70/75</option><option value="kapanewon">Settlement Kapanewon · PARTIAL 7/17</option><option value="risk" disabled>Risiko banjir · CRS belum terkonfirmasi</option></select></label></div><div class="map-shell"><div id="district-map" role="img" aria-label="Peta geospasial stasiun hujan dan geometri settlement yang valid"></div><div class="map-legend" id="map-legend"><span class="legend-dot"></span><span>Stasiun hujan</span></div></div><div class="map-footer"><span id="map-source">Sumber geometri: Geospatial Tahap 6 · rainfall_stations.geojson</span><span class="source-tag">TIDAK ADA REKONSTRUKSI</span></div></article>
+					<div class="notice-band map-limitation"><span class="notice-mark" aria-hidden="true">!</span><div><strong>Priority Map belum diaktifkan</strong><p>Hubungan curah hujan dengan Kalurahan/Kapanewon belum tervalidasi. Layer risiko tidak ditampilkan sebelum CRS sumber terkonfirmasi.</p></div></div>
+				</section>
+
+				<section class="view" id="view-quality" aria-labelledby="quality-title" hidden>
+					<div class="page-heading"><div><p class="eyebrow">05 / TRANSPARANSI SUMBER</p><h1 id="quality-title">Insight & Kualitas Data</h1><p class="heading-copy">Temuan analitik Tahap 5 beserta keterbatasan data yang memengaruhi interpretasi dashboard.</p></div><div class="heading-aside"><span class="as-of-label">PRINSIP</span><strong>Source-aware</strong><small>Fakta · interpretasi · implikasi · batasan</small></div></div>
+					<div class="quality-summary"><span class="quality-icon" aria-hidden="true">i</span><div><strong>Keterbatasan sumber tetap ditampilkan</strong><p>Tidak ada geometri yang direkonstruksi, CRS yang ditebak, atau nilai kosong yang dianggap nol.</p></div></div>
+					<div class="quality-grid" id="quality-insights"></div>
+					<div class="limitations-heading"><div><p class="eyebrow">DATA QUALITY & LIMITATIONS</p><h2>Batasan penggunaan</h2></div><span class="source-tag">STATUS TAHAP 6—7</span></div>
+					<div class="limitations-list">
+						<article class="limitation-row"><span class="limitation-number">01</span><div><strong>Geometri settlement tidak lengkap pada source XLS</strong><p>Data spasial permukiman bersifat parsial. Layer Kalurahan menampilkan 70 dari 75 geometri dan layer Kapanewon menampilkan 7 dari 17 geometri valid.</p></div><span class="status-badge status-partial">PARTIAL</span></article>
+						<article class="limitation-row"><span class="limitation-number">02</span><div><strong>15 geometri terbukti terpotong</strong><p>Geometri yang terpotong pada file sumber tidak direkonstruksi dan tidak ditampilkan sebagai geometri valid.</p></div><span class="status-badge status-review">SOURCE LIMITATION</span></article>
+						<article class="limitation-row"><span class="limitation-number">03</span><div><strong>CRS layer risiko belum terkonfirmasi</strong><p>249 geometri valid tetap digunakan untuk analisis atribut. Layer risiko tidak ditampilkan pada peta sampai CRS sumber terkonfirmasi.</p></div><span class="status-badge status-review">TIDAK DIPETAKAN</span></article>
+						<article class="limitation-row"><span class="limitation-number">04</span><div><strong>Priority Map belum diaktifkan</strong><p>Relasi curah hujan dengan wilayah administratif belum tervalidasi. Tidak dibuat area perhatian atau skor prioritas baru.</p></div><span class="status-badge status-review">BELUM AKTIF</span></article>
+						<article class="limitation-row"><span class="limitation-number">05</span><div><strong>Dashboard bukan sistem prediksi banjir</strong><p>Seluruh visualisasi mendeskripsikan data historis yang tersedia; tidak menghasilkan prediksi kejadian banjir.</p></div><span class="status-badge status-neutral">ANALITIK</span></article>
+						<article class="limitation-row"><span class="limitation-number">06</span><div><strong>Kelengkapan settlement 2024 perlu diperhatikan</strong><p>Ekspor Tahap 5 mencatat 13 nilai valid dari 17 record (76,47%). Tahun 2024 ditampilkan sebagai pemeriksaan kelengkapan, bukan tren penuh.</p></div><span class="status-badge status-partial">76,47%</span></article>
+					</div>
+					<div class="quality-footer"><span>SUMBER</span><strong>Insight Analytics Tahap 5 · Geospatial Tahap 6 · ekspor dashboard Tahap 7</strong><span class="quality-footer-period">Periode analitik mengikuti masing-masing tabel sumber.</span></div>
+				</section>
+			</div>
+			<footer class="app-footer"><span>BANTUL FLOOD INTELLIGENCE</span><span>Informasi analitik pendukung · bukan prediksi kejadian banjir</span></footer>
+		</main>
+	</div>
+	<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+	<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+	<script src="dashboard.js"></script>
+</body>
+</html>

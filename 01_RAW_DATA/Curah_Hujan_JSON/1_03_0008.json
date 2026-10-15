@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Dinas Pekerjaan Umum, Perumahan dan Kawasan Permukiman",
+        "kategori": "Pekerjaan Umum dan Penataan Ruang",
+        "pemutahiran": "3 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "1.03.0008",
+                "nama_data": "Jumlah curah hujan di stasiun pemantau Ringinharjo menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo menurut bulan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "1.537,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "2.878,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "936,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "3.196,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "2.032,20",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Januari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "260,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "260,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "134,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "324,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "561,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Februari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "276,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "225,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "493,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "57,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "146,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Maret",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "175,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "160,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "134,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "51,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "258,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan April",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "79,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "21,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "51,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Mei",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "74,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "264,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Juni",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "174,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "37,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Juli",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "11,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "5,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "8,80",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Agustus",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "121,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "36,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "20,60",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan September",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "41,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "18,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "1,90",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Oktober",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "101,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "718,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "98,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "229,30",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan November",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "373,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "959,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "5,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1.002,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "248,40",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0008.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Ringinharjo pada bulan Desember",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "190,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "328,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "6,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1.631,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "206,20",
+                        "status": "tetap"
+                    }
+                ]
+            }
+        ]
+    }
+}

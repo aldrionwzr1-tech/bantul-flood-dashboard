@@ -274,7 +274,23 @@ print(f"JSON valid    : {jumlah_valid}/{len(EXPECTED_IDS)}")
 # Jika belum 22/22, notebook tetap dapat digunakan untuk diagnosis, tetapi **Data Understanding belum boleh dinyatakan FINAL**.
 #
 # ============================================================
-# 7. FILE XLS PENDUKUNG
+# 6B. DATA COLLECTION API/WFS GEOPORTAL KABUPATEN BANTUL (PRIMARY)
+# ============================================================
+
+wfs_available = False
+wfs_results = {}
+try:
+    from geoportal_wfs_collector import GeoportalWFSClient
+
+    wfs_client = GeoportalWFSClient(project_root=PROJECT_ROOT)
+    wfs_results = wfs_client.collect_all(force_refresh=False)
+    wfs_available = True
+    print("✓ Koleksi WFS Geoportal Bantul (API_PRIMARY) berhasil dijalankan.")
+except Exception as e:
+    print(f"ℹ Koleksi WFS Geoportal terkendala ({e}); pipeline akan menggunakan FALLBACK_EXCEL.")
+
+# ============================================================
+# 7. FILE XLS PENDUKUNG (FALLBACK & VALIDATION_ONLY)
 # ============================================================
 
 FILES_XLS = {
@@ -287,10 +303,12 @@ FILES_XLS = {
 status_xls = []
 
 for nama, path in FILES_XLS.items():
+    source_status = "VALIDATION_ONLY" if wfs_available else "FALLBACK_EXCEL"
     status_xls.append(
         {
             "Dataset": nama,
             "File": path.name,
+            "Status Sumber": source_status,
             "Tersedia": path.exists(),
             "Ukuran Byte": path.stat().st_size if path.exists() else None,
         }
@@ -301,19 +319,38 @@ status_xls_df = pd.DataFrame(status_xls)
 display(status_xls_df)
 
 # ============================================================
-# 8. BACA XLS
+# 8. BACA DATASET (PRIORITAS API_PRIMARY DENGAN FALLBACK_EXCEL)
 # ============================================================
 
 dataset_xls = {}
 
+wfs_key_mapping = {
+    "Permukiman Kalurahan": "settlement_kalurahan",
+    "Permukiman Kapanewon": "settlement_kapanewon",
+    "Sebaran Stasiun": "stations",
+    "Tingkat Risiko Banjir": "risk",
+}
+
 for nama, path in FILES_XLS.items():
-    if path.exists():
+    loaded_from_wfs = False
+    if wfs_available:
+        try:
+            wkey = wfs_key_mapping.get(nama)
+            if wkey:
+                df_wfs = wfs_client.load_as_dataframe(wkey)
+                dataset_xls[nama] = df_wfs
+                loaded_from_wfs = True
+        except Exception as e:
+            print(f"Gagal memuat WFS untuk {nama}: {e}, beralih ke Excel.")
+
+    if not loaded_from_wfs and path.exists():
         dataset_xls[nama] = pd.read_excel(path)
 
 ukuran_xls = pd.DataFrame(
     [
         {
             "Dataset": nama,
+            "Sumber": "API_PRIMARY (WFS)" if wfs_available else "FALLBACK_EXCEL",
             "Baris": df.shape[0],
             "Kolom": df.shape[1],
             "Duplikasi Full Row": int(df.duplicated().sum()),

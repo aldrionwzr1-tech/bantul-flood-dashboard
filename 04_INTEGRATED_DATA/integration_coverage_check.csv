@@ -1,0 +1,5 @@
+﻿relasi,unit,total_unit_sumber,matched_unit,coverage_persen
+Risiko -> Kalurahan,risk_record_id,249,240,96.39
+Risiko -> Kalurahan,kalurahan,75,72,96.0
+Risiko -> Kapanewon,kapanewon,17,17,100.0
+Curah Hujan -> Stasiun,rainfall_record,1430,1430,100.0

@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Dinas Pekerjaan Umum, Perumahan dan Kawasan Permukiman",
+        "kategori": "Pekerjaan Umum dan Penataan Ruang",
+        "pemutahiran": "3 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "1.03.0012",
+                "nama_data": "Jumlah curah hujan di stasiun pemantau Pundong menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong menurut bulan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "1.731,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "3.216,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "1.323,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2.265,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "2.603,40",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Januari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "402,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "342,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "250,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "520,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "650,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Februari",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "466,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "277,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "377,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "183,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "90,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Maret",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "150,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "403,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "204,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "216,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "461,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan April",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "198,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "282,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "175,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "186,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "111,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Mei",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "280,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "67,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "176,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Juni",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "135,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "259,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "2,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "67,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Juli",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "11,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "18,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "17,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "6,60",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "9,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Agustus",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "32,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "78,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "85,80",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan September",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "76,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "13,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "22,30",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Oktober",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "194,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "387,30",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "0,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "34,40",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "271,50",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan November",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "343,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "530,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "69,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "423,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "428,90",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "1.03.0012.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "Mm",
+                "definisi": "Jumlah curah hujan di stasiun pemantau Pundong pada bulan Desember",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": "274,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2022",
+                        "value": "346,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2023",
+                        "value": "164,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "692,80",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "230,90",
+                        "status": "tetap"
+                    }
+                ]
+            }
+        ]
+    }
+}

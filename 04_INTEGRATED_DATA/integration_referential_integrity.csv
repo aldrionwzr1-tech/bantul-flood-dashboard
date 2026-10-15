@@ -1,0 +1,4 @@
+﻿pemeriksaan,status,detail
+risk_record_id bridge -> risk,VALID,Seluruh risk_record_id pada bridge berasal dari tabel risiko.
+risk_record_id bridge kapanewon -> risk,VALID,Seluruh risk_record_id pada bridge Kapanewon berasal dari tabel risiko.
+kalurahan profile -> settlement,VALID,Seluruh key wilayah profile berasal dari dataset permukiman kalurahan.

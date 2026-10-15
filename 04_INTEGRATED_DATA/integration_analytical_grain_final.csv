@@ -1,0 +1,11 @@
+﻿dataset_analitik,grain,fungsi,siap_eda
+integrated_kalurahan_profile.csv,1 baris = 1 kalurahan,Profil wilayah,YA
+settlement_kalurahan_long.csv,1 baris = 1 kalurahan x tahun,Temporal permukiman,YA
+settlement_kapanewon_long.csv,1 baris = 1 kapanewon x tahun,Data sumber temporal; gunakan subset EDA 2020-2023,YA - DENGAN FILTER PERIODE
+settlement_kapanewon_eda.csv,"1 baris = 1 kapanewon x tahun, 2020-2023",Input EDA temporal,YA
+integrated_rainfall_station.csv,1 baris = 1 id_data x periode,Curah hujan + metadata stasiun,YA - DENGAN CEK SPASIAL
+station_spatial_detail.csv,1 baris = 1 kombinasi id_data/stasiun terpetakan,Kualitas spasial stasiun,YA
+integrated_risk_settlement_bridge.csv,1 baris = 1 risk_record_id,Traceability risiko -> kalurahan,YA - BUKAN GRAIN AGREGAT
+integrated_risk_kapanewon_bridge.csv,1 baris = 1 risk_record_id,Traceability risiko -> kapanewon,YA - BUKAN GRAIN AGREGAT
+risk_kapanewon_eda.csv,1 baris = 1 kapanewon,Ringkasan deskriptif risiko per kapanewon,YA
+risk_kapanewon_class_distribution.csv,1 baris = 1 kapanewon x kelas risiko,Distribusi kelas risiko,YA

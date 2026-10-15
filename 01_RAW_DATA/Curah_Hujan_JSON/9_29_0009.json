@@ -1,0 +1,454 @@
+{
+    "status": "success",
+    "message": "Data detail retrieved successfully",
+    "data": {
+        "count": 13,
+        "instansi": "Badan Meteorologi Klimatologi dan Geofisika Stasiun Klimatologi DIY",
+        "kategori": "Meteorologi Klimatologi dan Geofisika",
+        "pemutahiran": "2 minggu yang lalu",
+        "result": [
+            {
+                "id_data": "9.29.0009",
+                "nama_data": "Jumlah Curah Hujan di Pos Hujan BPP Banguntapan menurut bulan",
+                "data_type": "indikator",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan berdasarkan bulan. Curah hujan (mm) adalah ketinggian air hujan yang terkumpul dalam penakar hujan pada tempat yang datar, tidak menyerap, tidak meresap dan tidak mengalir. Pengamatan curah hujan menggunakan alat penakar hujan observatorium/ombrometer yang merupakan alat ukur cuaca manual dan diukur dengan menggunakan gelas ukur dengan satuan milimeter. Curah hujan diukur setiap pukul 07.00 pagi hari waktu setempat, dan hasilnya dicatat sesuai tanggal saat pengamatan dilakukan. Angka yang tertera merupakan perhitungan otomatis oleh sistem.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "1.696,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "2.172,50",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.001",
+                "nama_data": "Januari",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Januari.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "505,70",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "270,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.002",
+                "nama_data": "Februari",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Februari.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "324,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "167,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.003",
+                "nama_data": "Maret",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Maret.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "209,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "429,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.004",
+                "nama_data": "April",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan April.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "128,00",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "100,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.005",
+                "nama_data": "Mei",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Mei.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "11,10",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "329,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.006",
+                "nama_data": "Juni",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Juni.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "28,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "20,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.007",
+                "nama_data": "Juli",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Juli.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "9,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "26,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.008",
+                "nama_data": "Agustus",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Agustus.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "0,00",
+                        "status": "Tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "103,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.009",
+                "nama_data": "September",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan September.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "25,20",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "4,00",
+                        "status": "tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.010",
+                "nama_data": "Oktober",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Oktober.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "8,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "260,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.011",
+                "nama_data": "November",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan November.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "260,00",
+                        "status": "Tetap"
+                    }
+                ]
+            },
+            {
+                "id_data": "9.29.0009.012",
+                "nama_data": "Desember",
+                "data_type": "variabel",
+                "data_unit": "mm",
+                "definisi": "Jumlah curah hujan di Pos Hujan BPP Banguntapan pada bulan Desember.",
+                "value": [
+                    {
+                        "year": "2021",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2022",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2023",
+                        "value": " n/a ",
+                        "status": "tidakada"
+                    },
+                    {
+                        "year": "2024",
+                        "value": "446,50",
+                        "status": "tetap"
+                    },
+                    {
+                        "year": "2025",
+                        "value": "204,50",
+                        "status": "tetap"
+                    }
+                ]
+            }
+        ]
+    }
+}

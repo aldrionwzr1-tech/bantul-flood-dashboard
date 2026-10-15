@@ -91,12 +91,25 @@ print("\nSOURCE_READY:", SOURCE_READY)
 if not SOURCE_READY:
     raise FileNotFoundError("Satu atau lebih file sumber geospasial tidak ditemukan.")
 
-# 03. READ SOURCE + RAW GEOMETRY FORENSIC
+# 03. READ SOURCE + RAW GEOMETRY FORENSIC (API_PRIMARY WFS DENGAN FALLBACK EXCEL)
 
-data_kalurahan = pd.read_excel(FILE_KALURAHAN, engine="xlrd")
-data_kapanewon = pd.read_excel(FILE_KAPANEWON, engine="xlrd")
-data_risiko = pd.read_excel(FILE_RISIKO, engine="xlrd")
-data_stasiun = pd.read_excel(FILE_STASIUN, engine="xlrd")
+wfs_geo_loaded = False
+try:
+    from geoportal_wfs_collector import GeoportalWFSClient
+
+    wfs_client = GeoportalWFSClient(project_root=PROJECT_ROOT)
+    data_kalurahan = wfs_client.load_as_dataframe("settlement_kalurahan")
+    data_kapanewon = wfs_client.load_as_dataframe("settlement_kapanewon")
+    data_risiko = wfs_client.load_as_dataframe("risk")
+    data_stasiun = wfs_client.load_as_dataframe("stations")
+    wfs_geo_loaded = True
+    print("✓ Data geospasial dimuat dari API/WFS Geoportal Bantul (API_PRIMARY).")
+except Exception as e:
+    print(f"ℹ WFS terkendala ({e}), memuat dari file Excel lokal (FALLBACK_EXCEL).")
+    data_kalurahan = pd.read_excel(FILE_KALURAHAN, engine="xlrd")
+    data_kapanewon = pd.read_excel(FILE_KAPANEWON, engine="xlrd")
+    data_risiko = pd.read_excel(FILE_RISIKO, engine="xlrd")
+    data_stasiun = pd.read_excel(FILE_STASIUN, engine="xlrd")
 
 
 def find_geometry_column(df):

@@ -1,0 +1,274 @@
+---
+# =============================================================================
+# ANSIBLE PLAYBOOK: BANTUL FLOOD INTELLIGENCE — DEPLOYMENT PRODUKSI
+# Diskominfo Kabupaten Bantul
+# Versi   : 1.0.0
+# Target  : Ubuntu 22.04 LTS | Nginx | PHP 8.3-FPM | Laravel 13
+# Jalankan: ansible-playbook -i inventory/hosts.ini deploy.yml --ask-become-pass
+# =============================================================================
+
+- name: "Bantul Flood Intelligence — Deployment Produksi"
+  hosts: flood_server
+  become: true
+  become_method: sudo
+  vars:
+    app_dir: /var/www/bantul-flood-dashboard
+    app_user: www-data
+    app_group: www-data
+    php_version: "8.3"
+    php_fpm_service: "php8.3-fpm"
+    nginx_site_name: flood.bantulkab.go.id
+    nginx_conf_src: "{{ app_dir }}/deployment/nginx-bantul-flood.conf"
+    nginx_conf_dst: "/etc/nginx/sites-available/{{ nginx_site_name }}"
+    nginx_enabled: "/etc/nginx/sites-enabled/{{ nginx_site_name }}"
+    api_url: "https://{{ nginx_site_name }}/api/dashboard"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # PRE-TASKS: Validasi prerequisites
+  # ─────────────────────────────────────────────────────────────────────────
+  pre_tasks:
+    - name: "Verifikasi OS adalah Ubuntu 22.04"
+      ansible.builtin.assert:
+        that: ansible_distribution == "Ubuntu" and ansible_distribution_version == "22.04"
+        fail_msg: "Playbook ini dirancang untuk Ubuntu 22.04 LTS"
+        success_msg: "OS terverifikasi: Ubuntu 22.04 LTS"
+
+    - name: "Periksa PHP {{ php_version }} tersedia"
+      ansible.builtin.command: "php{{ php_version }} --version"
+      register: php_check
+      changed_when: false
+      failed_when: php_check.rc != 0
+
+    - name: "Periksa direktori aplikasi ada"
+      ansible.builtin.stat:
+        path: "{{ app_dir }}"
+      register: app_dir_stat
+
+    - name: "Gagal jika direktori aplikasi tidak ada"
+      ansible.builtin.fail:
+        msg: "Direktori {{ app_dir }} tidak ditemukan! Deploy kode sumber terlebih dahulu."
+      when: not app_dir_stat.stat.exists
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # TASKS
+  # ─────────────────────────────────────────────────────────────────────────
+  tasks:
+
+    # ── TASK 1: NGINX KONFIGURASI ─────────────────────────────────────────
+    - name: "[1/7] Salin konfigurasi Nginx ke sites-available"
+      ansible.builtin.copy:
+        src: "{{ nginx_conf_src }}"
+        dest: "{{ nginx_conf_dst }}"
+        owner: root
+        group: root
+        mode: "0644"
+        remote_src: true
+        backup: true
+      notify: Reload Nginx
+
+    - name: "[1/7] Buat symlink sites-enabled"
+      ansible.builtin.file:
+        src: "{{ nginx_conf_dst }}"
+        dest: "{{ nginx_enabled }}"
+        state: link
+        force: true
+
+    - name: "[1/7] Hapus konfigurasi default Nginx (jika ada)"
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: "[1/7] Validasi konfigurasi Nginx"
+      ansible.builtin.command: nginx -t
+      register: nginx_test
+      changed_when: false
+      failed_when: nginx_test.rc != 0
+
+    # ── TASK 2: HAK AKSES DIREKTORI ───────────────────────────────────────
+    - name: "[2/7] Set kepemilikan seluruh direktori aplikasi"
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_group }}"
+        recurse: true
+
+    - name: "[2/7] Set permission 775 pada storage/"
+      ansible.builtin.file:
+        path: "{{ app_dir }}/storage"
+        state: directory
+        mode: "0775"
+        recurse: true
+
+    - name: "[2/7] Set permission 775 pada bootstrap/cache/"
+      ansible.builtin.file:
+        path: "{{ app_dir }}/bootstrap/cache"
+        state: directory
+        mode: "0775"
+        recurse: true
+
+    - name: "[2/7] Set permission 600 pada .env (keamanan)"
+      ansible.builtin.file:
+        path: "{{ app_dir }}/.env"
+        mode: "0600"
+        owner: "{{ app_user }}"
+        group: "{{ app_group }}"
+
+    - name: "[2/7] Pastikan direktori log tersedia dan dapat ditulis"
+      ansible.builtin.file:
+        path: "{{ app_dir }}/storage/logs"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_group }}"
+        mode: "0775"
+
+    # ── TASK 3: CRON JOB LARAVEL SCHEDULER ───────────────────────────────
+    - name: "[3/7] Pasang cron job Laravel Scheduler (setiap menit)"
+      ansible.builtin.cron:
+        name: "Bantul Flood Intelligence — Laravel Scheduler"
+        user: "{{ app_user }}"
+        minute: "*"
+        hour: "*"
+        day: "*"
+        month: "*"
+        weekday: "*"
+        job: "cd {{ app_dir }} && php{{ php_version }} artisan schedule:run >> /dev/null 2>&1"
+        state: present
+
+    # ── TASK 4: COMPOSER PRODUCTION INSTALL ───────────────────────────────
+    - name: "[4/7] Composer install (tanpa dev dependencies)"
+      community.general.composer:
+        command: install
+        working_dir: "{{ app_dir }}"
+        no_dev: true
+        optimize_autoloader: true
+      become_user: "{{ app_user }}"
+
+    # ── TASK 5: NPM BUILD (Vite assets) ───────────────────────────────────
+    - name: "[5/7] NPM install (production)"
+      community.general.npm:
+        path: "{{ app_dir }}"
+        production: true
+        state: present
+      become_user: "{{ app_user }}"
+
+    - name: "[5/7] Build frontend assets (Vite)"
+      ansible.builtin.command:
+        cmd: npm run build
+        chdir: "{{ app_dir }}"
+      become_user: "{{ app_user }}"
+      register: npm_build
+      changed_when: npm_build.rc == 0
+
+    # ── TASK 6: LARAVEL CACHE OPTIMIZATION ───────────────────────────────
+    - name: "[6/7] Bersihkan semua cache lama"
+      ansible.builtin.command:
+        cmd: "php{{ php_version }} artisan {{ item }} --quiet"
+        chdir: "{{ app_dir }}"
+      become_user: "{{ app_user }}"
+      loop:
+        - cache:clear
+        - config:clear
+        - route:clear
+        - view:clear
+      changed_when: true
+
+    - name: "[6/7] Bangun cache produksi baru"
+      ansible.builtin.command:
+        cmd: "php{{ php_version }} artisan {{ item }}"
+        chdir: "{{ app_dir }}"
+      become_user: "{{ app_user }}"
+      loop:
+        - config:cache
+        - route:cache
+        - view:cache
+      register: cache_results
+      changed_when: true
+
+    - name: "[6/7] Tampilkan hasil caching"
+      ansible.builtin.debug:
+        msg: "{{ item.stdout | default('OK') }}"
+      loop: "{{ cache_results.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # ── TASK 7: RESTART SERVICES ──────────────────────────────────────────
+    - name: "[7/7] Reload Nginx"
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded
+        enabled: true
+
+    - name: "[7/7] Restart PHP-FPM {{ php_version }}"
+      ansible.builtin.systemd:
+        name: "{{ php_fpm_service }}"
+        state: restarted
+        enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # POST-TASKS: Verifikasi deployment
+  # ─────────────────────────────────────────────────────────────────────────
+  post_tasks:
+    - name: "Verifikasi: cek status layanan Nginx"
+      ansible.builtin.systemd:
+        name: nginx
+      register: nginx_status
+
+    - name: "Verifikasi: cek status PHP-FPM"
+      ansible.builtin.systemd:
+        name: "{{ php_fpm_service }}"
+      register: fpm_status
+
+    - name: "Verifikasi: uji endpoint API (HTTP code)"
+      ansible.builtin.uri:
+        url: "{{ api_url }}"
+        method: GET
+        headers:
+          Accept-Encoding: "gzip, br"
+        status_code: [200]
+        timeout: 15
+        return_content: false
+      register: api_test
+      ignore_errors: true
+
+    - name: "Verifikasi: cek header Content-Encoding gzip"
+      ansible.builtin.debug:
+        msg: "Content-Encoding: {{ api_test.content_encoding | default('tidak terdeteksi') }}"
+      when: api_test is defined and not api_test.failed
+
+    - name: "Verifikasi: file cache Laravel terbentuk"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: cache_files
+      loop:
+        - "{{ app_dir }}/bootstrap/cache/config.php"
+        - "{{ app_dir }}/bootstrap/cache/routes-v7.php"
+
+    - name: "Tampilkan status file cache"
+      ansible.builtin.debug:
+        msg: "{{ item.stat.path }} — {{ 'EXISTS ✓' if item.stat.exists else 'MISSING ✗' }}"
+      loop: "{{ cache_files.results }}"
+      loop_control:
+        label: "{{ item.item | basename }}"
+
+    - name: "Tampilkan ringkasan deployment"
+      ansible.builtin.debug:
+        msg:
+          - "═══════════════════════════════════════════════════════"
+          - "  DEPLOYMENT SELESAI — Bantul Flood Intelligence"
+          - "═══════════════════════════════════════════════════════"
+          - "  URL  : https://{{ nginx_site_name }}"
+          - "  API  : {{ api_url }}"
+          - "  Nginx: {{ nginx_status.status.ActiveState }}"
+          - "  FPM  : {{ fpm_status.status.ActiveState }}"
+          - "  Gzip : {{ api_test.content_encoding | default('tidak terdeteksi') }}"
+          - "═══════════════════════════════════════════════════════"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # HANDLERS
+  # ─────────────────────────────────────────────────────────────────────────
+  handlers:
+    - name: Reload Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded

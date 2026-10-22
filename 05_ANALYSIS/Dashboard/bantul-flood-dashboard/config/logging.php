@@ -135,6 +135,18 @@ return [
             'path' => storage_path('logs/laravel.log'),
         ],
 
+        // ─────────────────────────────────────────────────────────────────────
+        // Channel khusus sinkronisasi Satu Data Bantul
+        // File: storage/logs/satu_data_sync.log (rotasi harian, retensi 30 hari)
+        // ─────────────────────────────────────────────────────────────────────
+        'satu_data_sync' => [
+            'driver'              => 'daily',
+            'path'                => storage_path('logs/satu_data_sync.log'),
+            'level'               => 'debug',
+            'max_files'           => (int) env('SATU_DATA_SYNC_LOG_DAYS', 30),
+            'replace_placeholders'=> true,
+        ],
+
     ],
 
 ];

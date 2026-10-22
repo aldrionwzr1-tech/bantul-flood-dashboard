@@ -40,4 +40,17 @@ return [
             ],
         ],
     ],
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Konfigurasi Notifikasi Kegagalan Sinkronisasi (SyncAlertService)
+    // Set variabel environment di .env — JANGAN hardcode credential di sini
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // Channel 1: Telegram Bot
+    'alert_telegram_bot_token' => env('BANTUL_ALERT_TELEGRAM_BOT_TOKEN', ''),
+    'alert_telegram_chat_id'   => env('BANTUL_ALERT_TELEGRAM_CHAT_ID', ''),
+
+    // Channel 2: Slack / Generic Webhook (Incoming Webhook URL)
+    'alert_webhook_url'        => env('BANTUL_ALERT_WEBHOOK_URL', ''),
+
 ];

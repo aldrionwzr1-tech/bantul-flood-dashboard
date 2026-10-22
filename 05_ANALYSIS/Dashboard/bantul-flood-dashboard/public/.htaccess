@@ -23,3 +23,27 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# =============================================================================
+# KOMPRESI HTTP (GZIP / DEFLATE) UNTUK PRODUKSI
+# Mengompresi payload /api/dashboard (2,58 MB) menjadi ~360 KB (reduksi 86%)
+# =============================================================================
+<IfModule mod_deflate.c>
+    # Aktifkan filter kompresi
+    SetOutputFilter DEFLATE
+
+    # Kompresi untuk JSON dan GeoJSON API
+    AddOutputFilterByType DEFLATE application/json
+    AddOutputFilterByType DEFLATE application/geo+json
+    AddOutputFilterByType DEFLATE application/javascript
+    AddOutputFilterByType DEFLATE text/javascript
+    AddOutputFilterByType DEFLATE text/css
+    AddOutputFilterByType DEFLATE text/html
+    AddOutputFilterByType DEFLATE text/plain
+    AddOutputFilterByType DEFLATE text/xml
+    AddOutputFilterByType DEFLATE image/svg+xml
+
+    # Hindari kompresi ganda untuk file yang sudah terkompresi
+    SetEnvIfNoCase Request_URI \.(?:gif|jpe?g|png|webp|zip|gz|bz2)$ no-gzip dont-vary
+    Header append Vary Accept-Encoding env=!dont-vary
+</IfModule>

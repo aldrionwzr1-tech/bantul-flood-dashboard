@@ -2,7 +2,7 @@
 # =============================================================================
 # ANSIBLE PLAYBOOK: BANTUL FLOOD INTELLIGENCE — DEPLOYMENT PRODUKSI
 # Diskominfo Kabupaten Bantul
-# Versi   : 1.0.0
+# Versi   : 1.1.0
 # Target  : Ubuntu 22.04 LTS | Nginx | PHP 8.3-FPM | Laravel 13
 # Jalankan: ansible-playbook -i inventory/hosts.ini deploy.yml --ask-become-pass
 # =============================================================================
@@ -21,7 +21,9 @@
     nginx_conf_src: "{{ app_dir }}/deployment/nginx-bantul-flood.conf"
     nginx_conf_dst: "/etc/nginx/sites-available/{{ nginx_site_name }}"
     nginx_enabled: "/etc/nginx/sites-enabled/{{ nginx_site_name }}"
-    api_url: "https://{{ nginx_site_name }}/api/dashboard"
+    # api_health_url dapat di-override via -e "api_health_url=https://..." dari CLI
+    api_health_url: "https://{{ nginx_site_name }}/api/dashboard"
+    run_migration: false  # set true via -e "run_migration=true" dengan konfirmasi operator
 
   # ─────────────────────────────────────────────────────────────────────────
   # PRE-TASKS: Validasi prerequisites
@@ -39,6 +41,24 @@
       changed_when: false
       failed_when: php_check.rc != 0
 
+    - name: "Periksa Node.js tersedia"
+      ansible.builtin.command: "node --version"
+      register: node_check
+      changed_when: false
+      failed_when: node_check.rc != 0
+
+    - name: "Periksa npm tersedia"
+      ansible.builtin.command: "npm --version"
+      register: npm_check
+      changed_when: false
+      failed_when: npm_check.rc != 0
+
+    - name: "Periksa Composer tersedia"
+      ansible.builtin.command: "composer --version"
+      register: composer_check
+      changed_when: false
+      failed_when: composer_check.rc != 0
+
     - name: "Periksa direktori aplikasi ada"
       ansible.builtin.stat:
         path: "{{ app_dir }}"
@@ -49,13 +69,39 @@
         msg: "Direktori {{ app_dir }} tidak ditemukan! Deploy kode sumber terlebih dahulu."
       when: not app_dir_stat.stat.exists
 
+    - name: "Periksa file .env produksi ada"
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/.env"
+      register: env_stat
+
+    - name: "Gagal jika .env tidak ada"
+      ansible.builtin.fail:
+        msg: ".env tidak ditemukan di {{ app_dir }}/.env — salin dari deployment/.env.production.example dan isi nilainya."
+      when: not env_stat.stat.exists
+
+    - name: "Periksa APP_DEBUG=false di .env"
+      ansible.builtin.command:
+        cmd: grep -E "^APP_DEBUG=false" "{{ app_dir }}/.env"
+      register: debug_check
+      changed_when: false
+      failed_when: debug_check.rc != 0
+      no_log: false
+
+    - name: "Periksa APP_ENV=production di .env"
+      ansible.builtin.command:
+        cmd: grep -E "^APP_ENV=production" "{{ app_dir }}/.env"
+      register: env_check
+      changed_when: false
+      failed_when: env_check.rc != 0
+      no_log: false
+
   # ─────────────────────────────────────────────────────────────────────────
   # TASKS
   # ─────────────────────────────────────────────────────────────────────────
   tasks:
 
     # ── TASK 1: NGINX KONFIGURASI ─────────────────────────────────────────
-    - name: "[1/7] Salin konfigurasi Nginx ke sites-available"
+    - name: "[1/7] Salin konfigurasi Nginx ke sites-available (backup otomatis)"
       ansible.builtin.copy:
         src: "{{ nginx_conf_src }}"
         dest: "{{ nginx_conf_dst }}"
@@ -136,7 +182,7 @@
         state: present
 
     # ── TASK 4: COMPOSER PRODUCTION INSTALL ───────────────────────────────
-    - name: "[4/7] Composer install (tanpa dev dependencies)"
+    - name: "[4/7] Composer install (tanpa dev dependencies, optimasi autoloader)"
       community.general.composer:
         command: install
         working_dir: "{{ app_dir }}"
@@ -144,15 +190,16 @@
         optimize_autoloader: true
       become_user: "{{ app_user }}"
 
-    # ── TASK 5: NPM BUILD (Vite assets) ───────────────────────────────────
-    - name: "[5/7] NPM install (production)"
-      community.general.npm:
-        path: "{{ app_dir }}"
-        production: true
-        state: present
+    # ── TASK 5: NPM CI + BUILD VITE ───────────────────────────────────────
+    - name: "[5/7] npm ci — install deterministik dari package-lock.json"
+      ansible.builtin.command:
+        cmd: npm ci --omit=dev
+        chdir: "{{ app_dir }}"
       become_user: "{{ app_user }}"
+      register: npm_ci_result
+      changed_when: npm_ci_result.rc == 0
 
-    - name: "[5/7] Build frontend assets (Vite)"
+    - name: "[5/7] Build frontend assets (Vite produksi)"
       ansible.builtin.command:
         cmd: npm run build
         chdir: "{{ app_dir }}"
@@ -173,6 +220,15 @@
         - view:clear
       changed_when: true
 
+    - name: "[6/7] Jalankan migrasi database (aman — hanya jika run_migration=true)"
+      ansible.builtin.command:
+        cmd: "php{{ php_version }} artisan migrate --force --no-interaction"
+        chdir: "{{ app_dir }}"
+      become_user: "{{ app_user }}"
+      when: run_migration | bool
+      register: migrate_result
+      changed_when: migrate_result.rc == 0
+
     - name: "[6/7] Bangun cache produksi baru"
       ansible.builtin.command:
         cmd: "php{{ php_version }} artisan {{ item }}"
@@ -187,7 +243,7 @@
 
     - name: "[6/7] Tampilkan hasil caching"
       ansible.builtin.debug:
-        msg: "{{ item.stdout | default('OK') }}"
+        msg: "{{ item.item }} — {{ item.stdout | default('OK') }}"
       loop: "{{ cache_results.results }}"
       loop_control:
         label: "{{ item.item }}"
@@ -219,9 +275,9 @@
         name: "{{ php_fpm_service }}"
       register: fpm_status
 
-    - name: "Verifikasi: uji endpoint API (HTTP code)"
+    - name: "Verifikasi: uji endpoint API /api/dashboard (dengan toleransi)"
       ansible.builtin.uri:
-        url: "{{ api_url }}"
+        url: "{{ api_health_url }}"
         method: GET
         headers:
           Accept-Encoding: "gzip, br"
@@ -231,10 +287,12 @@
       register: api_test
       ignore_errors: true
 
-    - name: "Verifikasi: cek header Content-Encoding gzip"
+    - name: "Verifikasi: tampilkan hasil health check API"
       ansible.builtin.debug:
-        msg: "Content-Encoding: {{ api_test.content_encoding | default('tidak terdeteksi') }}"
-      when: api_test is defined and not api_test.failed
+        msg: >
+          API {{ api_health_url }} —
+          Status: {{ api_test.status | default('TIDAK TERJANGKAU') }},
+          Content-Encoding: {{ api_test.content_encoding | default('tidak terdeteksi') }}
 
     - name: "Verifikasi: file cache Laravel terbentuk"
       ansible.builtin.stat:
@@ -251,6 +309,17 @@
       loop_control:
         label: "{{ item.item | basename }}"
 
+    - name: "Verifikasi: permission .env adalah 600"
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/.env"
+      register: env_perm_stat
+
+    - name: "Periksa mode .env"
+      ansible.builtin.assert:
+        that: env_perm_stat.stat.mode == "0600"
+        fail_msg: ".env permission BUKAN 600 — risiko keamanan!"
+        success_msg: ".env permission 600 ✓"
+
     - name: "Tampilkan ringkasan deployment"
       ansible.builtin.debug:
         msg:
@@ -258,10 +327,11 @@
           - "  DEPLOYMENT SELESAI — Bantul Flood Intelligence"
           - "═══════════════════════════════════════════════════════"
           - "  URL  : https://{{ nginx_site_name }}"
-          - "  API  : {{ api_url }}"
+          - "  API  : {{ api_health_url }}"
           - "  Nginx: {{ nginx_status.status.ActiveState }}"
           - "  FPM  : {{ fpm_status.status.ActiveState }}"
           - "  Gzip : {{ api_test.content_encoding | default('tidak terdeteksi') }}"
+          - "  Migrasi dijalankan: {{ run_migration | bool }}"
           - "═══════════════════════════════════════════════════════"
 
   # ─────────────────────────────────────────────────────────────────────────

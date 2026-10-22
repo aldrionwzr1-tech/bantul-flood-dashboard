@@ -208,6 +208,8 @@ const meta = ref({});
 const geospatial = ref({});
 const limitations = ref({});
 const stage6Quality = ref([]);
+const mapLayersLoading = ref(false);
+const mapLayersError = ref(null);
 
 // Charts & Maps Instances
 const charts = new Map();
@@ -1474,7 +1476,7 @@ const settlementAnalysisStats = computed(() => {
         currentHa = Number(valid2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
         const matched2023 = longKap.filter(r => String(r.tahun) === '2023' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
         prevHa = Number(matched2023.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
-        provisionalNote = 'Tervalidasi Penuh 100% (17 Kapanewon)';
+        provisionalNote = `Data Berjalan ${valid2024.length}/17 Kapanewon${valid2024.length === 17 ? ' (Tervalidasi Penuh)' : ' (Belum Lengkap)'}`;
       }
     }
   } else if (selectedKalurahan.value !== 'all') {
@@ -1561,8 +1563,10 @@ const heroMetricsSettlement = computed(() => {
     },
     {
       label: 'Kelengkapan Data 2024',
-      value: '17 / 17',
-      note: 'Tervalidasi Penuh 100% (17 Kapanewon)'
+      value: `${settlementTableSummary.value.validCount2024} / 17`,
+      note: settlementTableSummary.value.validCount2024 >= 17
+        ? 'Tervalidasi Penuh 100% (17 Kapanewon)'
+        : `Data Berjalan — ${settlementTableSummary.value.validCount2024} dari 17 Kapanewon`
     }
   ];
 });
@@ -2760,35 +2764,68 @@ function syncLayersVisibility() {
 }
 
 const layerGeoJsonCache = {};
+const inFlightLayerPromises = {};
 
 async function loadLayerData(layerKey) {
   if (layerGeoJsonCache[layerKey]) {
     return layerGeoJsonCache[layerKey];
   }
+  // Hindari request duplikat berulang jika request ke layer ini sedang berjalan (in-flight)
+  if (inFlightLayerPromises[layerKey]) {
+    return inFlightLayerPromises[layerKey];
+  }
+  // Gunakan cache in-memory jika sudah tersedia dari payload awal
   if (layerKey === 'stations' && geospatial.value?.stations?.features?.length) {
     layerGeoJsonCache[layerKey] = geospatial.value.stations;
     return geospatial.value.stations;
   }
-  try {
-    const res = await fetch(`/api/geospatial/layers/${layerKey}`);
-    if (res.ok) {
-      const data = await res.json();
-      layerGeoJsonCache[layerKey] = data;
-      return data;
-    }
-  } catch (err) {
-    console.warn(`[Gagal fetch layer ${layerKey}]`, err);
-  }
   if (layerKey === 'settlement' && geospatial.value?.kalurahan?.features?.length) {
+    layerGeoJsonCache[layerKey] = geospatial.value.kalurahan;
     return geospatial.value.kalurahan;
   }
-  return null;
+
+  // Ambil data layer secara independen (lazy-load) dari endpoint layer yang tersedia dengan proteksi in-flight
+  inFlightLayerPromises[layerKey] = (async () => {
+    try {
+      const res = await fetch(`/api/geospatial/layers/${layerKey}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      layerGeoJsonCache[layerKey] = data;
+      // Sinkronkan ke state reaktif geospatial jika sebelumnya belum tersedia
+      if (layerKey === 'settlement' && !geospatial.value?.kalurahan?.features?.length) {
+        geospatial.value = { ...geospatial.value, kalurahan: data };
+      }
+      if (layerKey === 'stations' && !geospatial.value?.stations?.features?.length) {
+        geospatial.value = { ...geospatial.value, stations: data };
+      }
+      return data;
+    } catch (err) {
+      console.warn(`[Gagal fetch layer ${layerKey}]`, err);
+      // Fallback in-memory
+      if (layerKey === 'settlement' && geospatial.value?.kalurahan?.features?.length) {
+        return geospatial.value.kalurahan;
+      }
+      if (layerKey === 'stations' && geospatial.value?.stations?.features?.length) {
+        return geospatial.value.stations;
+      }
+      return null;
+    } finally {
+      delete inFlightLayerPromises[layerKey];
+    }
+  })();
+
+  return inFlightLayerPromises[layerKey];
 }
 
 async function renderMap() {
   await nextTick();
   const container = document.getElementById('district-map');
   if (!container) return;
+
+  mapLayersLoading.value = true;
+  mapLayersError.value = null;
 
   try {
     if (mainMap) {
@@ -3050,6 +3087,9 @@ async function renderMap() {
     }
   } catch (err) {
     console.error('[Leaflet mainMap Error]', err);
+    mapLayersError.value = 'Gagal memuat sebagian data spasial peta: ' + (err?.message || 'Error');
+  } finally {
+    mapLayersLoading.value = false;
   }
 }
 
@@ -3238,7 +3278,10 @@ async function renderStationMiniMap() {
       mapStationMiniLayer = null;
     }
 
-    const stationsGeo = geospatial.value.stations;
+    let stationsGeo = geospatial.value.stations;
+    if (!stationsGeo?.features?.length) {
+      stationsGeo = await loadLayerData('stations');
+    }
     if (stationsGeo) {
       mapStationMiniLayer = L.geoJSON(stationsGeo, {
         pointToLayer: (feature, latlng) => {
@@ -3422,7 +3465,10 @@ async function renderRelationMap() {
       relationMap?.invalidateSize();
     }, 150);
 
-    const geoData = geospatial.value?.kalurahan;
+    let geoData = geospatial.value?.kalurahan;
+    if (!geoData?.features?.length) {
+      geoData = await loadLayerData('settlement');
+    }
     if (geoData?.features?.length) {
       relationGeoJsonLayer = L.geoJSON(geoData, {
         style: (feature) => getRelationFeatureStyle(feature, false),
@@ -5214,6 +5260,18 @@ onBeforeUnmount(() => {
 
             <div class="map-canvas-container">
               <div id="district-map"></div>
+
+              <!-- Indikator Loading Layer Spasial -->
+              <div v-if="mapLayersLoading" class="map-layer-loading-badge" aria-live="polite">
+                <span class="spinner-sm"></span>
+                <span>Memuat layer spasial peta...</span>
+              </div>
+
+              <!-- Indikator Error Layer Spasial -->
+              <div v-if="mapLayersError" class="map-layer-error-badge" role="alert">
+                <span>{{ mapLayersError }}</span>
+                <button class="btn-retry-sm" @click="renderMap">Muat Ulang Peta</button>
+              </div>
 
               <div class="map-floating-controls">
                 <button class="map-control-btn" title="Perbesar" aria-label="Zoom in" @click="zoomInMap">+</button>
@@ -9131,5 +9189,74 @@ onBeforeUnmount(() => {
 
 .table-scroll-container::-webkit-scrollbar-thumb:hover {
   background: #3B82F6;
+}
+
+/* Indikator Loading & Error Layer Peta */
+.map-layer-loading-badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #93C5FD;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.map-layer-loading-badge .spinner-sm {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(147, 197, 253, 0.3);
+  border-top-color: #60A5FA;
+  border-radius: 50%;
+  animation: map-spin 0.75s linear infinite;
+}
+
+@keyframes map-spin {
+  to { transform: rotate(360deg); }
+}
+
+.map-layer-error-badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 1000;
+  background: rgba(127, 29, 29, 0.92);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #FEE2E2;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.map-layer-error-badge .btn-retry-sm {
+  background: #EF4444;
+  color: #FFFFFF;
+  border: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.map-layer-error-badge .btn-retry-sm:hover {
+  background: #DC2626;
 }
 </style>

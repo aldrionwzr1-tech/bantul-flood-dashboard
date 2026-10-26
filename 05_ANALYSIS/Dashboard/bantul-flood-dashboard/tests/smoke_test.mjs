@@ -544,6 +544,399 @@ export function createMockDashboardState(payload = {}) {
     return result;
   });
 
+  function getKalurahanRiskMeta(name) {
+    const norm = normKey(name);
+    const matching = (sources.value.riskIndicators ?? []).filter(r => normKey(r.desa) === norm);
+
+    if (!matching.length) {
+      return {
+        color: '#94A3B8',
+        kat: 'Data Belum Tersedia',
+        rawTrisk: 0,
+        rawSkorTrisk: 0,
+        badgeClass: 'badge-risk-neutral',
+        triskText: '—',
+        skorText: '—',
+        hasRisk: false
+      };
+    }
+
+    const triskArr = matching.map(r => Number(r.trisk)).filter(n => !Number.isNaN(n));
+    const skorArr = matching.map(r => Number(r.skor_trisk)).filter(n => !Number.isNaN(n));
+    const rawTrisk = triskArr.length > 0 ? Math.max(...triskArr) : 0;
+    const rawSkorTrisk = skorArr.length > 0 ? Math.max(...skorArr) : 0;
+
+    let kat = 'Rendah';
+    let color = '#10B981';
+    let badgeClass = 'badge-risk-low';
+
+    if (rawSkorTrisk >= 3 || rawTrisk >= 5) {
+      kat = 'Tinggi';
+      color = '#E53935';
+      badgeClass = 'badge-risk-high';
+    } else if (rawSkorTrisk === 2 || rawTrisk === 4) {
+      kat = 'Sedang';
+      color = '#FB8C00';
+      badgeClass = 'badge-risk-medium';
+    }
+
+    const uniqueSkor = Array.from(new Set(skorArr)).sort((a, b) => a - b);
+    const skorText = uniqueSkor.length === 1 ? String(uniqueSkor[0]) : `${rawSkorTrisk} (${uniqueSkor.join('–')})`;
+    const uniqueTrisk = Array.from(new Set(triskArr)).sort((a, b) => a - b);
+    const triskText = uniqueTrisk.length === 1 ? String(uniqueTrisk[0]) : `${rawTrisk} (${uniqueTrisk.join('–')})`;
+
+    return { color, kat, rawTrisk, rawSkorTrisk, badgeClass, triskText, skorText, hasRisk: true };
+  }
+
+  const regionInsightData = computed(() => {
+    const riskIndicators = sources.value.riskIndicators ?? [];
+    const riskRecords = sources.value.riskRecords ?? [];
+    const rainEstimates = sources.value.areaRainfallEstimates ?? [];
+    const settlementKal = sources.value.settlementKalurahanLong ?? [];
+    const settlementKap = sources.value.settlementKapanewonLong ?? [];
+    const dimWilayah = sources.value.dimWilayah ?? [];
+
+    let isKalurahan = true;
+    let targetKalurahan = '';
+    let targetKapanewon = '';
+    let isDefaultFallback = false;
+
+    if (selectedKalurahan.value !== 'all') {
+      isKalurahan = true;
+      targetKalurahan = selectedKalurahan.value;
+      const dim = dimWilayah.find(d => normKey(d.desa) === normKey(targetKalurahan));
+      targetKapanewon = dim?.kecamatan?.trim() || (selectedKapanewon.value !== 'all' ? selectedKapanewon.value : '');
+    } else if (selectedKapanewon.value !== 'all') {
+      isKalurahan = false;
+      targetKapanewon = selectedKapanewon.value;
+    } else {
+      isKalurahan = true;
+      targetKalurahan = 'Ngestiharjo';
+      targetKapanewon = 'Kasihan';
+      isDefaultFallback = true;
+    }
+
+    const regionName = isKalurahan ? `Kalurahan ${targetKalurahan}` : `Kapanewon ${targetKapanewon}`;
+    const regionParent = isKalurahan && targetKapanewon ? `Kapanewon ${targetKapanewon}` : 'Kabupaten Bantul';
+
+    const normTarget = isKalurahan ? normKey(targetKalurahan) : normKey(targetKapanewon);
+    const matchingIndicators = riskIndicators.filter(r => isKalurahan ? normKey(r.desa) === normTarget : normKey(r.kecamatan) === normTarget);
+    const matchingRecords = riskRecords.filter(r => isKalurahan ? normKey(r.desa) === normTarget : normKey(r.kecamatan) === normTarget);
+
+    const hasRiskData = matchingIndicators.length > 0;
+    let triskVal = 'Data tidak tersedia';
+    let skorTriskVal = 'Data tidak tersedia';
+    let kategoriRisiko = 'Data tidak tersedia';
+    let badgeClass = 'badge-risk-neutral';
+
+    let rawTriskNum = 0;
+    let rawSkorTriskNum = 0;
+
+    if (hasRiskData) {
+      const triskArr = matchingIndicators.map(r => Number(r.trisk)).filter(n => !Number.isNaN(n));
+      const skorTriskArr = matchingIndicators.map(r => Number(r.skor_trisk)).filter(n => !Number.isNaN(n));
+      rawTriskNum = triskArr.length > 0 ? Math.max(...triskArr) : 0;
+      rawSkorTriskNum = skorTriskArr.length > 0 ? Math.max(...skorTriskArr) : 0;
+
+      const uniqueTrisk = Array.from(new Set(triskArr)).sort((a, b) => a - b);
+      triskVal = uniqueTrisk.length === 1 ? String(uniqueTrisk[0]) : `${rawTriskNum} (rentang ${uniqueTrisk.join('–')})`;
+
+      const uniqueSkorTrisk = Array.from(new Set(skorTriskArr)).sort((a, b) => a - b);
+      skorTriskVal = uniqueSkorTrisk.length === 1 ? String(uniqueSkorTrisk[0]) : `${rawSkorTriskNum} (rentang ${uniqueSkorTrisk.join('–')})`;
+
+      if (rawSkorTriskNum >= 3 || rawTriskNum >= 5) {
+        kategoriRisiko = 'Tinggi';
+        badgeClass = 'badge-risk-high';
+      } else if (rawSkorTriskNum === 2 || rawTriskNum === 4) {
+        kategoriRisiko = 'Sedang';
+        badgeClass = 'badge-risk-medium';
+      } else {
+        kategoriRisiko = 'Rendah';
+        badgeClass = 'badge-risk-low';
+      }
+    }
+
+    // Rainfall
+    let rainfallMm = 'Data tidak tersedia';
+    let rainfallDisplay = 'Data tidak tersedia';
+    let rainfallSubText = '';
+
+    const targetLevel = isKalurahan ? 'KALURAHAN' : 'KAPANEWON';
+    const targetRainRegion = isKalurahan ? targetKalurahan : targetKapanewon;
+    const targetRainNorm = normKey(targetRainRegion);
+
+    const matchedRainRows = rainEstimates.filter(r => (r.tingkat_wilayah || '').toUpperCase() === targetLevel && normKey(r.wilayah) === targetRainNorm);
+
+    if (matchedRainRows.length > 0) {
+      let rainRow = null;
+      if (selectedYear.value !== 'all') {
+        rainRow = matchedRainRows.find(r => String(r.tahun) === selectedYear.value) || null;
+      } else {
+        rainRow = matchedRainRows.find(r => String(r.tahun) === '2023') || matchedRainRows[matchedRainRows.length - 1] || null;
+      }
+
+      if (rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '') {
+        const rawNum = Number(rainRow.curah_hujan_estimasi_mm);
+        rainfallMm = formatNumber(rawNum, 1);
+        rainfallDisplay = `${rainfallMm} mm`;
+        rainfallSubText = `Tahun ${rainRow.tahun} · Estimasi IDW Spasial`;
+      } else {
+        rainfallMm = 'Data tidak tersedia';
+        rainfallDisplay = 'Data tidak tersedia';
+        rainfallSubText = selectedYear.value !== 'all' ? `Tahun ${selectedYear.value} · Data belum tersedia pada sumber` : 'Data estimasi curah hujan belum tersedia';
+      }
+    } else {
+      rainfallMm = 'Data tidak tersedia';
+      rainfallDisplay = 'Data tidak tersedia';
+      rainfallSubText = selectedYear.value !== 'all' ? `Tahun ${selectedYear.value} · Data belum tersedia pada sumber` : 'Data estimasi curah hujan tidak tersedia';
+    }
+
+    // Settlement
+    let settlementHa = 'Data tidak tersedia';
+    let settlementDisplay = 'Data tidak tersedia';
+    let settlementSubText = '';
+
+    const isYearSelected = selectedYear.value !== 'all';
+    const targetSetYear = isYearSelected ? selectedYear.value : '2023';
+
+    if (isKalurahan) {
+      const kalNorm = normKey(targetKalurahan);
+      const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
+      const parentKap = dim ? normKey(dim.kecamatan) : '';
+      const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+
+      if (isYearSelected && targetSetYear === '2024' && isPendingKap) {
+        settlementHa = 'Data belum tersedia';
+        settlementDisplay = 'Data belum tersedia';
+        settlementSubText = `Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP (${dim?.kecamatan || 'Kapanewon'})`;
+      } else if (isYearSelected && Number(targetSetYear) > 2024) {
+        settlementHa = 'Data belum tersedia';
+        settlementDisplay = 'Data belum tersedia';
+        settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+      } else {
+        const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
+        const matchRow = kalRows.find(r => String(r.tahun) === targetSetYear);
+        if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+          const rawNum = Number(matchRow.luas_permukiman_raw);
+          settlementHa = formatNumber(rawNum, 2);
+          settlementDisplay = `${settlementHa} ha`;
+          settlementSubText = `Tahun ${matchRow.tahun} · Data Resmi Permukiman`;
+        } else {
+          settlementHa = 'Data belum tersedia';
+          settlementDisplay = 'Data belum tersedia';
+          settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+        }
+      }
+    } else {
+      const kapNorm = normKey(targetKapanewon);
+      const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
+
+      if (isYearSelected && targetSetYear === '2024' && isPendingKap) {
+        settlementHa = 'Data belum tersedia';
+        settlementDisplay = 'Data belum tersedia';
+        settlementSubText = 'Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP';
+      } else if (isYearSelected && Number(targetSetYear) > 2024) {
+        settlementHa = 'Data belum tersedia';
+        settlementDisplay = 'Data belum tersedia';
+        settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+      } else {
+        const kapRows = settlementKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
+        const matchRow = kapRows.find(r => String(r.tahun) === targetSetYear);
+        if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+          const rawNum = Number(matchRow.luas_permukiman_raw);
+          settlementHa = formatNumber(rawNum, 2);
+          settlementDisplay = `${settlementHa} ha`;
+          settlementSubText = `Tahun ${matchRow.tahun} · Rekapitulasi Kapanewon`;
+        } else {
+          settlementHa = 'Data belum tersedia';
+          settlementDisplay = 'Data belum tersedia';
+          settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+        }
+      }
+    }
+
+    // Relation Status
+    let relationStatus = 'Data Belum Tersedia';
+    let relationBadgeClass = 'badge-risk-neutral';
+
+    if (isKalurahan) {
+      if (matchingRecords.length > 0) {
+        const hasUnmatched = matchingRecords.some(r => r.status_match_kalurahan === 'UNMATCHED');
+        if (hasUnmatched) {
+          relationStatus = 'Relasi Belum Tervalidasi';
+          relationBadgeClass = 'badge-risk-medium';
+        } else {
+          relationStatus = 'Pasangan Wilayah Cocok';
+          relationBadgeClass = 'badge-risk-low';
+        }
+      } else {
+        relationStatus = 'Data Belum Tersedia';
+        relationBadgeClass = 'badge-risk-neutral';
+      }
+    } else {
+      if (matchingRecords.length > 0) {
+        const unmatchedInKap = matchingRecords.filter(r => r.status_match_kalurahan === 'UNMATCHED').length;
+        if (unmatchedInKap === 0) {
+          relationStatus = 'Pasangan Wilayah Cocok';
+          relationBadgeClass = 'badge-risk-low';
+        } else {
+          relationStatus = 'Relasi Sebagian Belum Tervalidasi';
+          relationBadgeClass = 'badge-risk-medium';
+        }
+      } else {
+        relationStatus = 'Data Belum Tersedia';
+        relationBadgeClass = 'badge-risk-neutral';
+      }
+    }
+
+    // 4 Dimensi Narasi
+    let faktaData = '';
+    if (hasRiskData) {
+      faktaData = `Wilayah ${regionName} (${regionParent}) memiliki skor TRISK ${triskVal} dengan kategori ${kategoriRisiko}. ` +
+        `Curah hujan tahunan tercatat sebesar ${rainfallDisplay} (${rainfallSubText}). ` +
+        `Luas kawasan permukiman di zona rawan banjir sebesar ${settlementDisplay} (${settlementSubText}). Status relasi data wilayah: ${relationStatus}.`;
+    } else {
+      faktaData = `Data indikator risiko banjir tidak tersedia untuk wilayah ${regionName} (${regionParent}). ` +
+        (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia' ? `Curah hujan wilayah tercatat ${rainfallDisplay} (${rainfallSubText}). ` : '') +
+        (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia' ? `Luas kawasan permukiman rawan tercatat ${settlementDisplay} (${settlementSubText}). ` : '') +
+        `Status relasi data wilayah: ${relationStatus}.`;
+    }
+
+    const interpretasi = hasRiskData
+      ? `Berdasarkan aturan penilaian BPBD: Skor TRISK dibentuk dari formula baku TRISK = ta_ban + iker_ban. Hubungan antar-indikator: Data curah hujan dan permukiman rawan merupakan konteks pemantauan terpisah, bukan hubungan sebab-akibat langsung terhadap skor risiko statis.`
+      : `Interpretasi tingkat risiko banjir belum dapat diverifikasi untuk wilayah ini karena tidak ditemukan record poligon zona risiko.`;
+
+    const rekomendasi = hasRiskData
+      ? `Wilayah ${regionName} perlu mendapatkan perhatian prioritas pada pemantauan saluran drainase, penataan ruang kawasan permukiman rawan, serta kesiapsiagaan jalur mitigasi warga.`
+      : `Disarankan melakukan koordinasi sinkronisasi toponimi administratif bersama BPBD Kabupaten Bantul.`;
+
+    const batasanData = `1. Indikator TRISK bersumber dari snapshot pemetaan spasial statis BPBD Kabupaten Bantul.\n2. Curah hujan merupakan estimasi interpolasi spasial IDW Power-2 berbasis 9 stasiun pemantau aktif.\n3. Data luas permukiman rawan mengacu pada layer WFS Geoportal Kabupaten Bantul.`;
+
+    const narasiAnalisis = `[Fakta Data Wilayah]\n${faktaData}\n\n[Interpretasi Penilaian Baku]\n${interpretasi}\n\n[Rekomendasi Tindakan]\n${rekomendasi}\n\n[Batasan Data]\n${batasanData}`;
+
+    return {
+      isKalurahan,
+      targetKalurahan,
+      targetKapanewon,
+      regionName,
+      regionParent,
+      hasRiskData,
+      triskVal,
+      skorTriskVal,
+      kategoriRisiko,
+      badgeClass,
+      rainfallDisplay,
+      rainfallSubText,
+      settlementDisplay,
+      settlementSubText,
+      relationStatus,
+      relationBadgeClass,
+      narasiAnalisis,
+      faktaData,
+      interpretasi,
+      rekomendasi,
+      batasanData
+    };
+  });
+
+  const integratedTableList = computed(() => {
+    const dim = sources.value.dimWilayah ?? [];
+    const rainEstimates = sources.value.areaRainfallEstimates ?? [];
+    const settlementKal = sources.value.settlementKalurahanLong ?? [];
+    const riskRecords = sources.value.riskRecords ?? [];
+
+    const isYearSelected = selectedYear.value !== 'all';
+    const targetYear = isYearSelected ? selectedYear.value : '2023';
+
+    let list = dim.map(row => {
+      const kalName = (row?.desa || row?.wilayah_kalurahan || '').trim();
+      const kapName = (row?.kecamatan || row?.kapanewon || '').trim();
+      const meta = getKalurahanRiskMeta(kalName);
+
+      const kalRainRows = rainEstimates.filter(r =>
+        (r.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' &&
+        normKey(r.wilayah) === normKey(kalName)
+      );
+      let rainRow = null;
+      if (isYearSelected) {
+        rainRow = kalRainRows.find(r => String(r.tahun) === targetYear) || null;
+      } else {
+        rainRow = kalRainRows.find(r => String(r.tahun) === '2023') || kalRainRows[kalRainRows.length - 1] || null;
+      }
+
+      const hasRain = !!(rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '');
+      const rainfallVal = hasRain ? `${formatNumber(Number(rainRow.curah_hujan_estimasi_mm), 1)} mm` : 'Data belum tersedia';
+      const rainfallTahun = hasRain ? String(rainRow.tahun) : targetYear;
+      const rainfallType = hasRain ? 'Estimasi IDW' : 'Belum Tersedia';
+
+      const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === normKey(kalName));
+      const parentKap = normKey(kapName);
+      const isPendingKap2024 = isYearSelected && targetYear === '2024' && ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+
+      let matchRow = null;
+      if (isYearSelected) {
+        if (!isPendingKap2024 && Number(targetYear) <= 2024) {
+          matchRow = kalRows.find(r => String(r.tahun) === targetYear) || null;
+        }
+      } else {
+        matchRow = kalRows.find(r => String(r.tahun) === '2023') || kalRows[0] || null;
+      }
+
+      const hasSettle = !!(matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '');
+      const settlementVal = hasSettle ? `${formatNumber(matchRow.luas_permukiman_raw, 2)} ha` : 'Data belum tersedia';
+      const settlementTahun = hasSettle ? String(matchRow.tahun) : targetYear;
+      const settlementStatus = hasSettle ? 'Lengkap' : (isPendingKap2024 ? 'Survei Berjalan' : 'Belum Tersedia');
+
+      const matchRecs = riskRecords.filter(r => normKey(r.desa) === normKey(kalName));
+      let relasiStatus = 'Data Belum Tersedia';
+      let relasiBadgeClass = 'badge-risk-neutral';
+
+      if (matchRecs.length > 0) {
+        const hasUnmatched = matchRecs.some(r => r.status_match_kalurahan === 'UNMATCHED');
+        if (hasUnmatched) {
+          relasiStatus = 'Relasi Belum Tervalidasi';
+          relasiBadgeClass = 'badge-risk-medium';
+        } else {
+          relasiStatus = 'Pasangan Wilayah Cocok';
+          relasiBadgeClass = 'badge-risk-low';
+        }
+      } else {
+        relasiStatus = 'Data Belum Tersedia';
+        relasiBadgeClass = 'badge-risk-neutral';
+      }
+
+      return {
+        kalurahan: kalName,
+        kapanewon: kapName,
+        hasRisk: meta.hasRisk,
+        triskText: meta.triskText,
+        skorText: meta.skorText,
+        kat: meta.kat,
+        badgeClass: meta.badgeClass,
+        hasRain,
+        rainfallVal,
+        rainfallTahun,
+        rainfallType,
+        hasSettle,
+        settlementVal,
+        settlementTahun,
+        settlementStatus,
+        relasiStatus,
+        relasiBadgeClass
+      };
+    });
+
+    if (selectedKalurahan.value !== 'all') {
+      const targetNorm = normKey(selectedKalurahan.value);
+      list = list.filter(r => normKey(r.kalurahan) === targetNorm);
+    } else if (selectedKapanewon.value !== 'all') {
+      const targetKapNorm = normKey(selectedKapanewon.value);
+      list = list.filter(r => normKey(r.kapanewon) === targetKapNorm);
+    }
+
+    return list;
+  });
+
   return {
     selectedKapanewon,
     selectedKalurahan,
@@ -576,7 +969,10 @@ export function createMockDashboardState(payload = {}) {
     filteredRiskTableList,
     kapanewonList,
     availableKalurahanList,
-    stationList
+    stationList,
+    getKalurahanRiskMeta,
+    regionInsightData,
+    integratedTableList
   };
 }
 
@@ -830,9 +1226,137 @@ async function runSmokeTests() {
       throw new Error(`Expected "Data 2024 belum tersedia pada sumber", got "${kpi.settlementHa}"`);
     }
     console.log(`    ✓ Missing 2024 Kalurahan (Dlingo) correctly reports: "${kpi.settlementHa}" without zero-fallback`);
-    console.log('\n=== ALL SMOKE TEST SCENARIOS PASSED WITH ZERO REGRESSIONS ===\n');
   } catch (err) {
     console.error(`    ✗ [FAIL] Scenario 7 Zero-Fallback - ${err.message}`);
+    process.exitCode = 1;
+  }
+
+  // Test 8: Tahap 3B — Relation & Multi-Sector Data Integration Integrity
+  console.log('\n--> Scenario 8: Tahap 3B — Relation & Multi-Sector Data Integration Integrity');
+  try {
+    const testState = createMockDashboardState(realPayload);
+
+    // 8.1 Data Lengkap (Ngestiharjo - Kasihan)
+    testState.selectedKapanewon.value = 'all';
+    testState.selectedKalurahan.value = 'all';
+    testState.selectedYear.value = 'all';
+    const tableAll = testState.integratedTableList.value;
+
+    if (!Array.isArray(tableAll) || tableAll.length !== 75) {
+      throw new Error(`Integrated table expected 75 kalurahan rows, got ${tableAll?.length}`);
+    }
+
+    const ngestiharjoRow = tableAll.find(r => r.kalurahan === 'Ngestiharjo');
+    if (!ngestiharjoRow) {
+      throw new Error('Ngestiharjo row not found in integrated table');
+    }
+    if (!ngestiharjoRow.hasRisk || !ngestiharjoRow.skorText || ngestiharjoRow.skorText === '—' || !ngestiharjoRow.kat) {
+      throw new Error(`Invalid risk display for Ngestiharjo: kat=${ngestiharjoRow.kat}, skor=${ngestiharjoRow.skorText}`);
+    }
+    if (!ngestiharjoRow.hasRain || !ngestiharjoRow.rainfallVal.includes('mm') || ngestiharjoRow.rainfallType !== 'Estimasi IDW') {
+      throw new Error(`Invalid rainfall display for Ngestiharjo: ${JSON.stringify(ngestiharjoRow)}`);
+    }
+    if (!ngestiharjoRow.hasSettle || !ngestiharjoRow.settlementVal.includes('ha') || ngestiharjoRow.settlementStatus !== 'Lengkap') {
+      throw new Error(`Invalid settlement display for Ngestiharjo: ${JSON.stringify(ngestiharjoRow)}`);
+    }
+    if (ngestiharjoRow.relasiStatus !== 'Pasangan Wilayah Cocok' || ngestiharjoRow.relasiBadgeClass !== 'badge-risk-low') {
+      throw new Error(`Expected "Pasangan Wilayah Cocok" for Ngestiharjo, got "${ngestiharjoRow.relasiStatus}"`);
+    }
+    console.log('    ✓ 8.1 Data Lengkap (Ngestiharjo): Skor TRISK numerik terpadu, curah hujan estimasi IDW, permukiman lengkap, dan status relasi cocok.');
+
+    // 8.2 Data Kosong atau Relasi Belum Tervalidasi (Unmatched Toponymy)
+    const karangTengahRow = tableAll.find(r => r.kalurahan.toLowerCase().includes('karang tengah'));
+    if (!karangTengahRow || karangTengahRow.relasiStatus !== 'Relasi Belum Tervalidasi' || karangTengahRow.relasiBadgeClass !== 'badge-risk-medium') {
+      throw new Error(`Expected "Relasi Belum Tervalidasi" for Karang Tengah, got "${karangTengahRow?.relasiStatus}"`);
+    }
+    const kebonAgungRow = tableAll.find(r => r.kalurahan.toLowerCase().includes('kebon agung'));
+    if (!kebonAgungRow || kebonAgungRow.relasiStatus !== 'Relasi Belum Tervalidasi') {
+      throw new Error(`Expected "Relasi Belum Tervalidasi" for Kebon Agung, got "${kebonAgungRow?.relasiStatus}"`);
+    }
+    const sumberAgungRow = tableAll.find(r => r.kalurahan.toLowerCase().includes('sumber agung'));
+    if (!sumberAgungRow || sumberAgungRow.relasiStatus !== 'Relasi Belum Tervalidasi') {
+      throw new Error(`Expected "Relasi Belum Tervalidasi" for Sumber Agung, got "${sumberAgungRow?.relasiStatus}"`);
+    }
+
+    // Uji payload kosong untuk memastikan status 'Data Belum Tersedia'
+    const emptyStateRelation = createMockDashboardState({});
+    const emptyRelationInsight = emptyStateRelation.regionInsightData.value;
+    if (emptyRelationInsight.relationStatus !== 'Data Belum Tersedia') {
+      throw new Error(`Expected "Data Belum Tersedia" on empty payload, got "${emptyRelationInsight.relationStatus}"`);
+    }
+    console.log('    ✓ 8.2 Status Relasi Aktual: 3 Kalurahan variasi toponimi berstatus "Relasi Belum Tervalidasi", data kosong berstatus "Data Belum Tersedia".');
+
+    // 8.3 Tahun dengan Permukiman Tidak Lengkap (2024 Pending Kapanewon)
+    testState.selectedYear.value = '2024';
+    const table2024 = testState.integratedTableList.value;
+    const dlingo2024 = table2024.find(r => r.kalurahan === 'Dlingo');
+    if (!dlingo2024) throw new Error('Dlingo row not found in 2024 table');
+    if (dlingo2024.settlementStatus !== 'Survei Berjalan' || dlingo2024.settlementVal !== 'Data belum tersedia') {
+      throw new Error(`Expected "Survei Berjalan" for 2024 Dlingo, got status="${dlingo2024.settlementStatus}", val="${dlingo2024.settlementVal}"`);
+    }
+    const kasihan2024 = table2024.find(r => r.kalurahan === 'Ngestiharjo');
+    if (kasihan2024.settlementStatus !== 'Lengkap' || !kasihan2024.hasSettle) {
+      throw new Error(`Expected "Lengkap" for 2024 Ngestiharjo, got status="${kasihan2024.settlementStatus}"`);
+    }
+    console.log('    ✓ 8.3 Tahun 2024: Kapanewon pending (Dlingo) berstatus "Survei Berjalan" tanpa zero-fallback, wilayah lengkap tetap menampilkan luasan valid.');
+
+    // 8.4 Perubahan Filter Wilayah (Kapanewon & Kalurahan)
+    testState.selectedYear.value = 'all';
+    testState.selectedKapanewon.value = 'Kasihan';
+    testState.selectedKalurahan.value = 'all';
+    const tableKasihan = testState.integratedTableList.value;
+    if (tableKasihan.length !== 4) {
+      throw new Error(`Expected 4 kalurahan for Kasihan, got ${tableKasihan.length}`);
+    }
+    if (!tableKasihan.every(r => r.kapanewon === 'Kasihan')) {
+      throw new Error('Not all rows in tableKasihan belong to Kasihan');
+    }
+
+    testState.selectedKalurahan.value = 'Ngestiharjo';
+    const tableNgestiharjo = testState.integratedTableList.value;
+    if (tableNgestiharjo.length !== 1 || tableNgestiharjo[0].kalurahan !== 'Ngestiharjo') {
+      throw new Error(`Expected 1 row for Ngestiharjo, got ${tableNgestiharjo.length}`);
+    }
+    console.log('    ✓ 8.4 Filter Wilayah: Filter Kapanewon (Kasihan -> 4 baris) dan Kalurahan (Ngestiharjo -> 1 baris) membatasi tabel secara presisi.');
+
+    // 8.5 Konsistensi Angka Tabel dengan Detail Wilayah dan Narasi 4 Dimensi
+    const insight = testState.regionInsightData.value;
+    const singleRow = tableNgestiharjo[0];
+
+    if (singleRow.rainfallVal !== insight.rainfallDisplay) {
+      throw new Error(`Rainfall mismatch: table=${singleRow.rainfallVal}, insight=${insight.rainfallDisplay}`);
+    }
+    if (singleRow.settlementVal !== insight.settlementDisplay) {
+      throw new Error(`Settlement mismatch: table=${singleRow.settlementVal}, insight=${insight.settlementDisplay}`);
+    }
+    if (singleRow.triskText !== insight.triskVal) {
+      throw new Error(`TRISK score mismatch: table=${singleRow.triskText}, insight=${insight.triskVal}`);
+    }
+    if (singleRow.skorText !== insight.skorTriskVal) {
+      throw new Error(`TRISK class mismatch: table=${singleRow.skorText}, insight=${insight.skorTriskVal}`);
+    }
+    if (singleRow.kat !== insight.kategoriRisiko) {
+      throw new Error(`Risk category mismatch: table=${singleRow.kat}, insight=${insight.kategoriRisiko}`);
+    }
+
+    // Periksa narasi 4 dimensi
+    if (!insight.faktaData || !insight.faktaData.includes(singleRow.kalurahan) || !insight.faktaData.includes(singleRow.triskText)) {
+      throw new Error('faktaData does not contain kalurahan name or TRISK score');
+    }
+    if (!insight.interpretasi || !insight.interpretasi.includes('TRISK = ta_ban + iker_ban') || !insight.interpretasi.includes('bukan hubungan sebab-akibat')) {
+      throw new Error('interpretasi missing TRISK formula or non-causal disclaimer');
+    }
+    if (!insight.rekomendasi || insight.rekomendasi.length < 20) {
+      throw new Error('rekomendasi missing or too short');
+    }
+    if (!insight.batasanData || !insight.batasanData.includes('IDW') || !insight.batasanData.includes('WFS')) {
+      throw new Error('batasanData missing IDW or WFS limitations');
+    }
+
+    console.log('    ✓ 8.5 Konsistensi Data: Angka tabel identik 100% dengan insight wilayah, narasi memisahkan fakta data, interpretasi, rekomendasi, dan batasan data tanpa klaim kausal.');
+    console.log('\n=== ALL SMOKE TEST SCENARIOS PASSED WITH ZERO REGRESSIONS ===\n');
+  } catch (err) {
+    console.error(`    ✗ [FAIL] Scenario 8 Relation Integrity - ${err.message}`);
     process.exitCode = 1;
   }
 }

@@ -83,17 +83,16 @@ const selectedKalurahan = ref('all');
 const selectedYear = ref('all');
 const selectedAnalysisType = ref('all'); // 'all' | 'rainfall' | 'settlement'
 const selectedGrain = ref('kalurahan'); // 'kalurahan' | 'kapanewon'
-const selectedRiskClasses = ref(['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah']);
+const selectedRiskClasses = ref(['Tinggi', 'Sedang', 'Rendah']);
 const isRiskDropdownOpen = ref(false);
-const tempSelectedRiskClasses = ref(['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah']);
+const tempSelectedRiskClasses = ref(['Tinggi', 'Sedang', 'Rendah']);
 const riskDropdownRef = ref(null);
 const activeRiskFeaturesCount = ref(249);
 
 const availableRiskCategories = [
   { id: 'Tinggi', label: 'Tinggi', scoreDesc: 'Skor ≥ 3 / TRISK 5–6', dotClass: 'dot-high', color: '#E53935', count: 107 },
   { id: 'Sedang', label: 'Sedang', scoreDesc: 'Skor 2 / TRISK 4', dotClass: 'dot-medium', color: '#FB8C00', count: 15 },
-  { id: 'Rendah', label: 'Rendah', scoreDesc: 'Skor 1 / TRISK 3', dotClass: 'dot-low', color: '#FDD835', count: 127 },
-  { id: 'Sangat Rendah', label: 'Sangat Rendah', scoreDesc: 'TRISK ≤ 2', dotClass: 'dot-verylow', color: '#43A047', count: 0 }
+  { id: 'Rendah', label: 'Rendah', scoreDesc: 'Skor 1 / TRISK 2–3', dotClass: 'dot-low', color: '#FDD835', count: 127 }
 ];
 
 const riskCategoryCounts = computed(() => {
@@ -106,21 +105,20 @@ const riskCategoryCounts = computed(() => {
     const kapNorm = normKey(selectedKapanewon.value);
     filtered = records.filter(r => normKey(r.kecamatan) === kapNorm);
   }
-  const counts = { 'Tinggi': 0, 'Sedang': 0, 'Rendah': 0, 'Sangat Rendah': 0 };
+  const counts = { 'Tinggi': 0, 'Sedang': 0, 'Rendah': 0 };
   filtered.forEach(r => {
     const trisk = Number(r.trisk);
     const skor = Number(r.skor_trisk);
     if (skor >= 3 || trisk >= 5) counts['Tinggi']++;
     else if (skor === 2 || trisk === 4) counts['Sedang']++;
-    else if (trisk === 3 || skor === 1) counts['Rendah']++;
-    else counts['Sangat Rendah']++;
+    else counts['Rendah']++;
   });
   return counts;
 });
 
 const riskFilterSummary = computed(() => {
   const len = selectedRiskClasses.value.length;
-  if (len === 4) return 'Semua Kelas (4)';
+  if (len === 3) return 'Semua Kelas (3)';
   if (len === 0) return '0 Kelas Dipilih';
   if (len === 1) return `1 Kelas: ${selectedRiskClasses.value[0]}`;
   return `${len} Kelas Dipilih`;
@@ -150,12 +148,12 @@ function toggleTempRiskClass(className) {
 }
 
 function selectAllTempRiskClasses() {
-  tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
+  tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
 }
 
 function resetRiskClassesFilter() {
-  tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
-  selectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
+  tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
+  selectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
   isRiskDropdownOpen.value = false;
   applyFilters();
 }
@@ -393,10 +391,19 @@ const activeChips = computed(() => {
     const typeLabel = selectedAnalysisType.value === 'rainfall' ? 'Curah Hujan' : 'Permukiman';
     chips.push({ id: 'type', label: `Fokus: ${typeLabel}` });
   }
-  if (selectedRiskClasses.value.length < 4) {
+  if (selectedRiskClasses.value.length < 3) {
     chips.push({ id: 'riskClasses', label: `Kelas: ${selectedRiskClasses.value.join(', ')}` });
   }
   return chips;
+});
+
+const isGlobalFilterActive = computed(() => {
+  return selectedKapanewon.value !== 'all' ||
+    selectedKalurahan.value !== 'all' ||
+    selectedYear.value !== 'all' ||
+    selectedAnalysisType.value !== 'all' ||
+    selectedGrain.value !== 'kalurahan' ||
+    selectedRiskClasses.value.length < 3;
 });
 
 function removeChip(id) {
@@ -415,8 +422,8 @@ function removeChip(id) {
     selectedAnalysisType.value = 'all';
   }
   if (id === 'riskClasses') {
-    selectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
-    tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
+    selectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
+    tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
   }
   applyGlobalFilters();
 }
@@ -476,8 +483,8 @@ function resetGlobalFilters() {
   selectedRainfallYear.value = 'all';
   selectedAnalysisType.value = 'all';
   selectedGrain.value = 'kalurahan';
-  selectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
-  tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'];
+  selectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
+  tempSelectedRiskClasses.value = ['Tinggi', 'Sedang', 'Rendah'];
   selectedStation.value = 'all';
   resetMapHome();
   applyGlobalFilters();
@@ -520,14 +527,13 @@ const kpiData = computed(() => {
     filteredRisk = records.filter(r => normKey(r.kecamatan) === kapNorm);
   }
 
-  if (selectedRiskClasses.value.length < 4) {
+  if (selectedRiskClasses.value.length < 3) {
     filteredRisk = filteredRisk.filter(r => {
       const trisk = Number(r.trisk);
       const skor = Number(r.skor_trisk);
-      let kat = 'Sangat Rendah';
+      let kat = 'Rendah';
       if (skor >= 3 || trisk >= 5) kat = 'Tinggi';
       else if (skor === 2 || trisk === 4) kat = 'Sedang';
-      else if (trisk === 3 || skor === 1) kat = 'Rendah';
       return selectedRiskClasses.value.includes(kat);
     });
   }
@@ -984,7 +990,7 @@ const heroMetricsRisk = computed(() => {
 // RAINFALL INTELLIGENCE STATE & METHODS
 // -----------------------------------------------------------------------------
 const selectedRainfallYear = ref('all'); // 'all', '2021', '2022', '2023', '2024', '2025'
-const selectedRainfallPeriodType = ref('BULANAN'); // 'BULANAN', 'TAHUNAN', 'all'
+const selectedRainfallPeriodType = ref('BULANAN'); // 'BULANAN' | 'TAHUNAN'
 const selectedRainfallMonth = ref('all'); // 'all', 1..12
 const searchStationQuery = ref('');
 const comparedStations = ref([]);
@@ -1106,7 +1112,7 @@ const rainfallAnalysisStats = computed(() => {
     if (selectedRainfallYear.value !== 'all' && Number(r.tahun) !== Number(selectedRainfallYear.value)) {
       return false;
     }
-    if (selectedRainfallPeriodType.value !== 'all' && r.jenis_periode !== selectedRainfallPeriodType.value) {
+    if (r.jenis_periode !== selectedRainfallPeriodType.value) {
       return false;
     }
     if (selectedRainfallPeriodType.value === 'BULANAN' && selectedRainfallMonth.value !== 'all') {
@@ -1275,10 +1281,10 @@ const rainfallAnalysisStats = computed(() => {
 
   // Insight B: Periode dengan curah hujan tertinggi
   let topPeriodInsight = { title: 'Tahun 2022', value: '3.098,28 mm/thn', note: 'Puncak curah hujan tahunan dalam kurun waktu 5 tahun (2021–2025).' };
-  if (selectedRainfallPeriodType.value === 'TAHUNAN' || selectedRainfallYear.value === 'all') {
+  if (selectedRainfallPeriodType.value === 'TAHUNAN') {
     const yearSums = {};
     const yearCounts = {};
-    filtered.filter(r => r.jenis_periode === 'BULANAN').forEach(r => {
+    filtered.forEach(r => {
       const y = r.tahun;
       const v = Number(r.curah_hujan_mm);
       if (!isNaN(v)) {
@@ -1297,8 +1303,33 @@ const rainfallAnalysisStats = computed(() => {
     });
     topPeriodInsight = {
       title: `Tahun ${peakY || '2022'}`,
-      value: `${peakYMean.toFixed(1)} mm/bln`,
-      note: 'Rata-rata bulanan tertinggi antarstasiun dalam arsip terfilter.'
+      value: `${formatNumber(peakYMean, 1)} mm/thn`,
+      note: 'Puncak akumulasi tahunan rata-rata stasiun pada periode terfilter.'
+    };
+  } else if (selectedRainfallYear.value === 'all') {
+    const yearSums = {};
+    const yearCounts = {};
+    filtered.forEach(r => {
+      const y = r.tahun;
+      const v = Number(r.curah_hujan_mm);
+      if (!isNaN(v)) {
+        yearSums[y] = (yearSums[y] || 0) + v;
+        yearCounts[y] = (yearCounts[y] || 0) + 1;
+      }
+    });
+    let peakY = null;
+    let peakYMean = 0;
+    Object.keys(yearSums).forEach(y => {
+      const avg = yearSums[y] / (yearCounts[y] || 1);
+      if (avg > peakYMean) {
+        peakYMean = avg;
+        peakY = y;
+      }
+    });
+    topPeriodInsight = {
+      title: `Tahun ${peakY || '2022'}`,
+      value: `${formatNumber(peakYMean, 1)} mm/bln`,
+      note: 'Rata-rata observasi bulanan tertinggi antarstasiun dalam kurun 2021–2025.'
     };
   } else {
     const monthSums = {};
@@ -1324,7 +1355,7 @@ const rainfallAnalysisStats = computed(() => {
     });
     topPeriodInsight = {
       title: `${monthNames[peakM - 1]} ${selectedRainfallYear.value}`,
-      value: `${peakMMean.toFixed(1)} mm`,
+      value: `${formatNumber(peakMMean, 1)} mm/bln`,
       note: `Bulan terbasah pada tahun ${selectedRainfallYear.value} untuk stasiun terfilter.`
     };
   }
@@ -1798,11 +1829,21 @@ function onInsightKalurahanChange() {
   }
 }
 
+function onRelationYearChange() {
+  if (selectedYear.value !== 'all' && ['2021', '2022', '2023', '2024', '2025'].includes(selectedYear.value)) {
+    selectedRainfallYear.value = selectedYear.value;
+  } else {
+    selectedRainfallYear.value = 'all';
+  }
+}
+
 function resetGlobalFilter() {
   insightSelectedKapanewon.value = 'all';
   insightSelectedKalurahan.value = 'all';
   selectedKapanewon.value = 'all';
   selectedKalurahan.value = 'all';
+  selectedYear.value = 'all';
+  selectedRainfallYear.value = 'all';
   expandedFokusCard.value = { risk: false, rain: false, settlement: false };
   resetRelationMapView();
 }
@@ -1990,18 +2031,29 @@ const regionInsightData = computed(() => {
   if (matchedRainRows.length > 0) {
     let rainRow = null;
     if (selectedYear.value !== 'all') {
-      rainRow = matchedRainRows.find(r => String(r.tahun) === selectedYear.value);
-    }
-    if (!rainRow) {
-      rainRow = matchedRainRows.find(r => String(r.tahun) === '2023') || matchedRainRows[matchedRainRows.length - 1];
+      rainRow = matchedRainRows.find(r => String(r.tahun) === selectedYear.value) || null;
+    } else {
+      rainRow = matchedRainRows.find(r => String(r.tahun) === '2023') || matchedRainRows[matchedRainRows.length - 1] || null;
     }
 
     if (rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '') {
       const rawNum = Number(rainRow.curah_hujan_estimasi_mm);
-      rainfallMm = formatNumber(rawNum, 2);
+      rainfallMm = formatNumber(rawNum, 1);
       rainfallDisplay = `${rainfallMm} mm`;
       rainfallSubText = `Tahun ${rainRow.tahun} · Estimasi IDW Spasial`;
+    } else {
+      rainfallMm = 'Data tidak tersedia';
+      rainfallDisplay = 'Data tidak tersedia';
+      rainfallSubText = selectedYear.value !== 'all'
+        ? `Tahun ${selectedYear.value} · Data belum tersedia pada sumber`
+        : 'Data estimasi curah hujan belum tersedia';
     }
+  } else {
+    rainfallMm = 'Data tidak tersedia';
+    rainfallDisplay = 'Data tidak tersedia';
+    rainfallSubText = selectedYear.value !== 'all'
+      ? `Tahun ${selectedYear.value} · Data belum tersedia pada sumber`
+      : 'Data estimasi curah hujan tidak tersedia';
   }
 
   // Settlement
@@ -2022,6 +2074,10 @@ const regionInsightData = computed(() => {
       settlementHa = 'Data belum tersedia';
       settlementDisplay = 'Data belum tersedia';
       settlementSubText = `Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP (${dim?.kecamatan || 'Kapanewon'})`;
+    } else if (isYearSelected && Number(targetSetYear) > 2024) {
+      settlementHa = 'Data belum tersedia';
+      settlementDisplay = 'Data belum tersedia';
+      settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
     } else {
       const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
       const matchRow = kalRows.find(r => String(r.tahun) === targetSetYear);
@@ -2044,6 +2100,10 @@ const regionInsightData = computed(() => {
       settlementHa = 'Data belum tersedia';
       settlementDisplay = 'Data belum tersedia';
       settlementSubText = 'Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP';
+    } else if (isYearSelected && Number(targetSetYear) > 2024) {
+      settlementHa = 'Data belum tersedia';
+      settlementDisplay = 'Data belum tersedia';
+      settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
     } else {
       const kapRows = settlementKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
       const matchRow = kapRows.find(r => String(r.tahun) === targetSetYear);
@@ -2061,41 +2121,42 @@ const regionInsightData = computed(() => {
   }
 
   // Relation Status
-  let relationStatus = 'Data tidak tersedia';
-  let relationBadgeClass = 'badge-risk-verylow';
+  let relationStatus = 'Data Belum Tersedia';
+  let relationBadgeClass = 'badge-risk-neutral';
   let relationDescription = '';
 
   if (isKalurahan) {
-    const matchRec = matchingRecords[0];
-    if (matchRec) {
-      relationStatus = matchRec.status_match_kalurahan || 'MATCHED';
-      if (relationStatus === 'MATCHED') {
-        relationBadgeClass = 'badge-risk-low';
-        relationDescription = 'Terhubung valid (MATCHED) ke master wilayah spasial dan tabel analitik.';
-      } else {
+    if (matchingRecords.length > 0) {
+      const hasUnmatched = matchingRecords.some(r => r.status_match_kalurahan === 'UNMATCHED');
+      if (hasUnmatched) {
+        relationStatus = 'Relasi Belum Tervalidasi';
         relationBadgeClass = 'badge-risk-medium';
-        relationDescription = 'Data risiko tercatat namun memiliki variasi penamaan pada master wilayah.';
+        relationDescription = 'Data risiko tercatat namun memiliki variasi toponimi nama wilayah pada master wilayah.';
+      } else {
+        relationStatus = 'Pasangan Wilayah Cocok';
+        relationBadgeClass = 'badge-risk-low';
+        relationDescription = 'Terhubung valid (MATCHED) antara layer risiko spasial dan master wilayah.';
       }
     } else {
-      relationStatus = 'Belum Tervalidasi';
-      relationBadgeClass = 'badge-risk-high';
-      relationDescription = 'Wilayah belum memiliki keterhubungan record risiko banjir.';
+      relationStatus = 'Data Belum Tersedia';
+      relationBadgeClass = 'badge-risk-neutral';
+      relationDescription = 'Wilayah belum memiliki keterhubungan record risiko banjir pada layer WFS BPBD.';
     }
   } else {
-    const unmatchedInKap = matchingRecords.filter(r => r.status_match_kalurahan === 'UNMATCHED').length;
     if (matchingRecords.length > 0) {
+      const unmatchedInKap = matchingRecords.filter(r => r.status_match_kalurahan === 'UNMATCHED').length;
       if (unmatchedInKap === 0) {
-        relationStatus = 'MATCHED';
+        relationStatus = 'Pasangan Wilayah Cocok';
         relationBadgeClass = 'badge-risk-low';
         relationDescription = `Seluruh record risiko (${matchingRecords.length} record) terhubung valid ke master wilayah.`;
       } else {
-        relationStatus = 'PARSIAL MATCHED';
+        relationStatus = 'Relasi Sebagian Belum Tervalidasi';
         relationBadgeClass = 'badge-risk-medium';
-        relationDescription = `${matchingRecords.length - unmatchedInKap} record valid, ${unmatchedInKap} record berstatus UNMATCHED.`;
+        relationDescription = `${matchingRecords.length - unmatchedInKap} record valid, ${unmatchedInKap} record memiliki variasi penulisan toponimi.`;
       }
     } else {
-      relationStatus = 'Data tidak tersedia';
-      relationBadgeClass = 'badge-risk-verylow';
+      relationStatus = 'Data Belum Tersedia';
+      relationBadgeClass = 'badge-risk-neutral';
       relationDescription = 'Tidak ada record risiko terdata untuk Kapanewon ini.';
     }
   }
@@ -2142,11 +2203,11 @@ const regionInsightData = computed(() => {
   if (rawSkorTkapNum <= 2 || rawTkapNum <= 4) {
     fokusItems.push('peningkatan kapasitas adaptasi dan ketahanan wilayah');
   }
-  if (settlementDisplay === 'Data tidak tersedia') {
+  if (settlementDisplay === 'Data tidak tersedia' || settlementDisplay === 'Data belum tersedia') {
     fokusItems.push('verifikasi kelengkapan integrasi data permukiman rawan');
   }
-  if (relationStatus === 'UNMATCHED') {
-    fokusItems.push('sinkronisasi dan standardisasi data spasial wilayah');
+  if (relationStatus === 'Relasi Belum Tervalidasi' || relationStatus === 'UNMATCHED') {
+    fokusItems.push('sinkronisasi dan standardisasi toponimi data spasial wilayah');
   }
   if (fokusItems.length === 0) {
     fokusItems.push('pemeliharaan ketahanan tata kelola lingkungan dan pemantauan hidrologi');
@@ -2161,30 +2222,29 @@ const regionInsightData = computed(() => {
       ? `mencakup ${matchingIndicators.length} zonasi risiko mikro dengan skor TRISK ${triskVal} (skenario tertinggi: ${rawTriskNum}, kategori ${kategoriRisiko})`
       : `memiliki skor TRISK ${triskVal} dengan kategori ${kategoriRisiko}`;
 
-    const rainDetail = rainfallDisplay !== 'Data tidak tersedia'
-      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power 2 berbasis 9 stasiun pemantau)`
-      : 'data pencatatan curah hujan tidak tersedia';
+    const rainDetail = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
+      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power-2 berbasis 9 stasiun pemantau)`
+      : `data pencatatan curah hujan tidak tersedia${selectedYear.value !== 'all' ? ` untuk tahun ${selectedYear.value}` : ''}`;
 
-    const settleDetail = settlementDisplay !== 'Data tidak tersedia'
+    const settleDetail = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
       ? `luas kawasan permukiman di zona rawan banjir sebesar ${settlementDisplay} (${settlementSubText}, sumber: layer WFS Geoportal Kabupaten Bantul)`
-      : 'data luas permukiman rawan tidak tersedia';
+      : `data luas permukiman rawan tidak tersedia${selectedYear.value !== 'all' ? ` untuk tahun ${selectedYear.value}` : ''}`;
 
-    faktaData = `[Fakta Data Wilayah]\n` +
-      `Wilayah ${regionName} (${regionParent}) ${zonasiNote}. ` +
+    faktaData = `Wilayah ${regionName} (${regionParent}) ${zonasiNote}. ` +
       `Rincian indikator pembentuk risiko mencatat: ` +
       `Faktor Tata Air Banjir dengan nilai aktual komposit (skorta_ban) ${skorTaVal} dan skor kelas (ta_ban) ${taVal}; ` +
       `Indeks Penggunaan Tanah dengan nilai aktual (ipt) ${iptVal} dan skor kelas (skor_ipt) ${skorIptVal}; ` +
       `Indeks Kerentanan Banjir dengan nilai aktual komposit (iker_ban) ${ikerVal} dan skor kelas (skoriker) ${skorIkerVal}; ` +
       `serta Tingkat Kapasitas dengan nilai aktual (tkap) ${tkapVal} dan skor kelas (skor_tkap) ${skorTkapVal}. ` +
-      `Sebagai konteks pemantauan kawasan, tercatat ${rainDetail}, serta ${settleDetail}.`;
+      `Sebagai konteks pemantauan kawasan, tercatat ${rainDetail}, serta ${settleDetail}. Status relasi data wilayah: ${relationStatus}.`;
   } else {
-    faktaData = `[Fakta Data Wilayah]\n` +
-      `Data indikator risiko banjir tidak tersedia untuk wilayah ${regionName} (${regionParent}). ` +
-      (rainfallDisplay !== 'Data tidak tersedia' ? `Curah hujan wilayah tercatat ${rainfallDisplay} (${rainfallSubText}). ` : '') +
-      (settlementDisplay !== 'Data tidak tersedia' ? `Luas kawasan permukiman rawan tercatat ${settlementDisplay} (${settlementSubText}).` : '');
+    faktaData = `Data indikator risiko banjir tidak tersedia untuk wilayah ${regionName} (${regionParent}). ` +
+      (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia' ? `Curah hujan wilayah tercatat ${rainfallDisplay} (${rainfallSubText}). ` : '') +
+      (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia' ? `Luas kawasan permukiman rawan tercatat ${settlementDisplay} (${settlementSubText}). ` : '') +
+      `Status relasi data wilayah: ${relationStatus}.`;
   }
 
-  // 2. INTERPRETASI BERDASARKAN PENILAIAN TERVERIFIKASI
+  // 2. INTERPRETASI PENILAIAN BAKU
   let interpretasi = '';
   if (hasRiskData) {
     const artiTa = getArtiTataAir(rawTaNum);
@@ -2192,31 +2252,31 @@ const regionInsightData = computed(() => {
     const artiIker = getArtiKerentanan(rawSkorIkerNum);
     const artiTkap = getArtiKapasitas(rawSkorTkapNum);
 
-    interpretasi = `[Interpretasi Berdasarkan Penilaian Terverifikasi]\n` +
-      `Berdasarkan aturan penilaian yang telah diverifikasi pada dokumen sumber BPBD:\n` +
+    interpretasi = `Berdasarkan aturan penilaian yang telah diverifikasi pada dokumen sumber BPBD:\n` +
       `1. Skor Tata Air (${taVal}) menunjukkan ${artiTa}, dibentuk dari penjumlahan skor bahaya banjir dan skor penggunaan tanah.\n` +
       `2. Skor Penggunaan Tanah (${skorIptVal}) menunjukkan ${artiIpt}. Rincian bobot tutupan lahan per sektor berstatus: interpretasi rumus bobot belum terverifikasi pada dokumen sumber.\n` +
       `3. Skor Kerentanan (${skorIkerVal}) menunjukkan ${artiIker}.\n` +
-      `4. Skor Kapasitas (${skorTkapVal}) menunjukkan ${artiTkap}. Pada dataset sumber ini variabel kapasitas dicatat sebagai konteks kesiapan wilayah, namun secara numerik belum mengurangi skor akhir TRISK.\n` +
-      `Hubungan antarindikator: Skor TRISK wilayah ini terbentuk secara eksak dari penjumlahan faktor bahaya tata air dan kerentanan lingkungan (TRISK = Tata Air + Kerentanan). Data curah hujan dan luas kawasan permukiman rawan memberikan konteks tambahan pemantauan paparan hidrometeorologi, bukan hubungan sebab-akibat langsung terhadap skor risiko statis.`;
+      `4. Skor Kapasitas (${skorTkapVal}) menunjukkan ${artiTkap}. Variabel kapasitas dicatat sebagai konteks kesiapan daerah, namun secara numerik belum mengurangi skor akhir TRISK.\n` +
+      `5. Hubungan Antar-Indikator: Skor TRISK wilayah ini terbentuk secara eksak dari penjumlahan faktor bahaya tata air dan kerentanan lingkungan (TRISK = Tata Air + Kerentanan). Data curah hujan dan luas kawasan permukiman rawan memberikan konteks tambahan pemantauan paparan hidrometeorologi, bukan hubungan sebab-akibat langsung terhadap skor risiko statis.`;
   } else {
-    interpretasi = `[Interpretasi Berdasarkan Penilaian Terverifikasi]\n` +
-      `Interpretasi tingkat risiko banjir belum dapat diverifikasi untuk wilayah ini karena tidak ditemukan record poligon zona risiko pada layer WFS geonode:trisk_banjir.`;
+    interpretasi = `Interpretasi tingkat risiko banjir belum dapat diverifikasi untuk wilayah ini karena tidak ditemukan record poligon zona risiko pada layer WFS geonode:trisk_banjir.`;
   }
 
-  // 3. KESIMPULAN & REKOMENDASI
+  // 3. REKOMENDASI TINDAKAN
   let rekomendasi = '';
   if (hasRiskData) {
-    rekomendasi = `[Kesimpulan, Rekomendasi & Batasan Data]\n` +
-      `Wilayah ${regionName} perlu mendapatkan perhatian prioritas pada aspek ${fokusBerdasarkanData}. ` +
-      `Rekomendasi teknis diarahkan pada pemantauan debit limpasan air permukaan, penataan ruang kawasan permukiman rawan, serta kesiapsiagaan jalur mitigasi warga. ` +
-      `Batasan data: Indikator TRISK bersumber dari snapshot pemetaan spasial statis BPBD tanpa dimensi tahun, curah hujan merupakan estimasi spasial IDW 9 stasiun pemantau, dan data permukiman mengacu pada observasi resmi periode 2020–2023.`;
+    rekomendasi = `Wilayah ${regionName} perlu mendapatkan perhatian prioritas pada aspek ${fokusBerdasarkanData}. ` +
+      `Rekomendasi teknis diarahkan pada pemantauan saluran drainase dan alur limpasan air permukaan, penataan ruang kawasan permukiman rawan, serta sosialisasi kesiapsiagaan jalur mitigasi warga.`;
   } else {
-    rekomendasi = `[Kesimpulan, Rekomendasi & Batasan Data]\n` +
-      `Disarankan melakukan verifikasi pemetaan wilayah dan sinkronisasi toponimi administratif bersama BPBD Kabupaten Bantul untuk melengkapi atribut risiko kalurahan ini.`;
+    rekomendasi = `Disarankan melakukan koordinasi sinkronisasi toponimi administratif dan verifikasi pemetaan wilayah bersama BPBD Kabupaten Bantul untuk melengkapi atribut risiko kalurahan ini.`;
   }
 
-  const narasiAnalisis = `${faktaData}\n\n${interpretasi}\n\n${rekomendasi}`;
+  // 4. BATASAN DATA
+  const batasanData = `1. Indikator TRISK bersumber dari snapshot pemetaan spasial statis BPBD Kabupaten Bantul tanpa dimensi deret waktu (statis).\n` +
+    `2. Nilai curah hujan merupakan estimasi interpolasi spasial Inverse Distance Weighting (IDW Power-2) berbasis 9 stasiun pemantau aktif, bukan observasi sensor langsung di lokasi kalurahan.\n` +
+    `3. Data luas kawasan permukiman rawan mengacu pada layer WFS Geoportal Kabupaten Bantul (arsip 2020–2023 dan data berjalan 2024, di mana Kapanewon Dlingo, Piyungan, Pleret, dan Sedayu berstatus survei berjalan).`;
+
+  const narasiAnalisis = `[Fakta Data Wilayah]\n${faktaData}\n\n[Interpretasi Penilaian Baku]\n${interpretasi}\n\n[Rekomendasi Tindakan]\n${rekomendasi}\n\n[Batasan Data]\n${batasanData}`;
 
   // ---- Extended fokus fields ----
   // Rainfall meta
@@ -2228,23 +2288,24 @@ const regionInsightData = computed(() => {
   });
   let activeRainRow = null;
   if (selectedYear.value !== 'all') {
-    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === selectedYear.value);
-  }
-  if (!activeRainRow) {
+    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === selectedYear.value) || null;
+  } else {
     activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === '2023') || matchedRainRowsAll[matchedRainRowsAll.length - 1] || null;
   }
-  const rainfallTahun = activeRainRow && rainfallDisplay !== 'Data tidak tersedia' ? String(activeRainRow.tahun) : '—';
+  const rainfallTahun = (activeRainRow && rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
+    ? String(activeRainRow.tahun)
+    : (selectedYear.value !== 'all' ? selectedYear.value : '—');
   const rainfallSatuan = 'mm (milimeter)';
   const rainfallSumber = 'Estimasi Spasial IDW – 9 Stasiun BMKG/DPUPKP';
   const rainfallMetode = 'Interpolasi IDW Power-2 dari 9 pos pemantau aktif. Bukan observasi langsung di lokasi.';
-  const rainfallStatusData = rainfallDisplay !== 'Data tidak tersedia' ? 'Tersedia' : 'Tidak tersedia';
+  const rainfallStatusData = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia') ? 'Tersedia' : 'Tidak tersedia';
 
   // Settlement meta
-  let settlementTahun = '—';
+  let settlementTahun = selectedYear.value !== 'all' ? selectedYear.value : '2023';
   let settlementSumber = 'Layer WFS Geoportal Kabupaten Bantul';
   let settlementSatuan = 'Hektar (ha)';
   let settlementRelDesc = relationDescription;
-  if (settlementDisplay !== 'Data tidak tersedia') {
+  if (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia') {
     if (isKalurahan) {
       const kalRowsForMeta = (sources.value.settlementKalurahanLong ?? []).filter(r =>
         normKey(r.wilayah || r.namobj || r.desa) === normKey(targetKalurahan)
@@ -2260,7 +2321,9 @@ const regionInsightData = computed(() => {
       settlementSumber = 'Rekapitulasi Kawasan Rawan – Layer WFS Geoportal';
     }
   }
-  const settlementStatusData = settlementDisplay !== 'Data tidak tersedia' ? 'Tersedia' : 'Tidak tersedia';
+  const settlementStatusData = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
+    ? 'Tersedia'
+    : (isYearSelected && targetSetYear === '2024' ? 'Survei Berjalan' : 'Tidak tersedia');
 
   // Risk indicator interpretations (verified)
   const artiTaFull = (() => {
@@ -2297,12 +2360,12 @@ const regionInsightData = computed(() => {
     ? `TRISK ${triskVal} (kategori ${kategoriRisiko}) menunjukkan wilayah ini memerlukan perhatian berdasarkan penilaian komposit tata air dan kerentanan lingkungan.`
     : 'Data indikator risiko banjir tidak ditemukan pada layer geonode:trisk_banjir untuk wilayah ini.';
 
-  const alasanCurahHujan = rainfallDisplay !== 'Data tidak tersedia'
-    ? `Estimasi curah hujan ${rainfallDisplay} (Tahun ${rainfallTahun}) merupakan hasil interpolasi IDW dan perlu diperhatikan dalam konteks pemantauan hidrometeorologi wilayah.`
+  const alasanCurahHujan = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
+    ? `Estimasi curah hujan ${rainfallDisplay} (Tahun ${rainfallTahun}) merupakan hasil interpolasi IDW dan dicatat sebagai konteks pemantauan hidrometeorologi wilayah.`
     : 'Data estimasi curah hujan tidak tersedia untuk wilayah atau periode yang dipilih.';
 
-  const alasanPermukiman = settlementDisplay !== 'Data tidak tersedia'
-    ? `Luas permukiman ${settlementDisplay} (Tahun ${settlementTahun}) terdata dalam dataset kawasan rawan dan dicatat sebagai indikator paparan permukiman.`
+  const alasanPermukiman = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
+    ? `Luas permukiman ${settlementDisplay} (Tahun ${settlementTahun}) terdata dalam dataset kawasan rawan dan dicatat sebagai indikator paparan kawasan warga.`
     : 'Data luas kawasan permukiman rawan tidak tersedia pada dataset tabular untuk wilayah ini.';
 
   // Rekomendasi proporsional
@@ -2315,13 +2378,13 @@ const regionInsightData = computed(() => {
       )
     : 'Verifikasi pemetaan wilayah bersama BPBD untuk melengkapi atribut risiko kalurahan ini.';
 
-  const rekomendasiCurahHujan = rainfallDisplay !== 'Data tidak tersedia'
+  const rekomendasiCurahHujan = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
     ? 'Gunakan nilai estimasi ini sebagai konteks pemantauan; lengkapi dengan data observasi langsung stasiun terdekat bila tersedia.'
     : 'Tambahkan data observasi curah hujan dari stasiun terdekat atau perluas cakupan interpolasi IDW.';
 
-  const rekomendasiPermukiman = settlementDisplay !== 'Data tidak tersedia'
+  const rekomendasiPermukiman = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
     ? 'Perbarui data permukiman secara periodik melalui survei lapangan atau sinkronisasi data WFS Geoportal terbaru.'
-    : 'Lakukan integrasi data permukiman rawan dari Geoportal atau survey lapangan untuk melengkapi dataset wilayah ini.';
+    : 'Lakukan integrasi data permukiman rawan dari Geoportal atau survei lapangan dinas teknis untuk melengkapi dataset wilayah ini.';
 
   const fokusPerhatian = {
     indikatorRisiko: {
@@ -2351,9 +2414,9 @@ const regionInsightData = computed(() => {
       namaIndikator: 'Curah Hujan Tahunan (Estimasi IDW)',
       nilaiAktual: rainfallDisplay,
       skor: '—',
-      makna: rainfallDisplay !== 'Data tidak tersedia'
+      makna: (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
         ? 'Nilai ini merupakan estimasi spasial hasil interpolasi IDW Power-2 dari 9 stasiun pemantau aktif, bukan observasi langsung di lokasi kalurahan.'
-        : 'Data estimasi curah hujan tidak tersedia untuk wilayah ini. Belum ada record IDW yang cocok pada dataset.',
+        : 'Data estimasi curah hujan tidak tersedia untuk wilayah ini. Belum ada record IDW yang cocok pada dataset untuk periode yang dipilih.',
       alasan: alasanCurahHujan,
       tahun: rainfallTahun,
       sumber: rainfallSumber,
@@ -2361,16 +2424,16 @@ const regionInsightData = computed(() => {
       statusData: rainfallStatusData,
       metode: rainfallMetode,
       rekomendasi: rekomendasiCurahHujan,
-      hasData: rainfallDisplay !== 'Data tidak tersedia'
+      hasData: (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
     },
     permukimanRawan: {
       title: 'Fokus Kawasan Permukiman Rawan',
       namaIndikator: 'Luas Permukiman di Zona Rawan Banjir',
       nilaiAktual: settlementDisplay,
       skor: '—',
-      makna: settlementDisplay !== 'Data tidak tersedia'
+      makna: (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
         ? 'Angka ini mencerminkan luas kawasan permukiman yang berada dalam poligon zona rawan banjir berdasarkan layer WFS Geoportal. Statusnya adalah data tabular spasial, bukan hasil analisis sebab-akibat.'
-        : 'Data luas permukiman rawan tidak tersedia pada dataset tabular untuk wilayah ini.',
+        : 'Data luas permukiman rawan tidak tersedia pada dataset tabular untuk wilayah ini pada periode yang dipilih.',
       alasan: alasanPermukiman,
       tahun: settlementTahun,
       sumber: settlementSumber,
@@ -2379,7 +2442,7 @@ const regionInsightData = computed(() => {
       statusRelasi: relationStatus,
       deskRelasi: settlementRelDesc,
       rekomendasi: rekomendasiPermukiman,
-      hasData: settlementDisplay !== 'Data tidak tersedia'
+      hasData: (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
     }
   };
 
@@ -2416,6 +2479,10 @@ const regionInsightData = computed(() => {
     relationBadgeClass,
     relationDescription,
     narasiAnalisis,
+    faktaData,
+    interpretasi,
+    rekomendasi,
+    batasanData,
     fokusPerhatian
   };
 });
@@ -2427,7 +2494,11 @@ const integratedTableList = computed(() => {
   const dim = sources.value.dimWilayah ?? [];
   const rainEstimates = sources.value.areaRainfallEstimates ?? [];
   const settlementKal = sources.value.settlementKalurahanLong ?? [];
+  const riskRecords = sources.value.riskRecords ?? [];
   const validGeoNames = new Set((geospatial.value.kalurahan?.features ?? []).map(f => normKey(f.properties?.wilayah || f.properties?.namobj)));
+
+  const isYearSelected = selectedYear.value !== 'all';
+  const targetYear = isYearSelected ? selectedYear.value : '2023';
 
   let list = dim.map(row => {
     const kalName = (row?.desa || row?.wilayah_kalurahan || '').trim();
@@ -2439,34 +2510,87 @@ const integratedTableList = computed(() => {
       (r.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' &&
       normKey(r.wilayah) === normKey(kalName)
     );
-    const rainRow = kalRainRows.find(r => String(r.tahun) === '2023') || kalRainRows[kalRainRows.length - 1] || null;
-    const rainText = (rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '')
+    let rainRow = null;
+    if (isYearSelected) {
+      rainRow = kalRainRows.find(r => String(r.tahun) === targetYear) || null;
+    } else {
+      rainRow = kalRainRows.find(r => String(r.tahun) === '2023') || kalRainRows[kalRainRows.length - 1] || null;
+    }
+
+    const hasRain = !!(rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '');
+    const rainfallVal = hasRain
       ? `${formatNumber(Number(rainRow.curah_hujan_estimasi_mm), 1)} mm`
-      : 'Data tidak tersedia';
+      : 'Data belum tersedia';
+    const rainfallTahun = hasRain ? String(rainRow.tahun) : targetYear;
+    const rainfallType = hasRain ? 'Estimasi IDW' : 'Belum Tersedia';
 
     // Permukiman rawan
     const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === normKey(kalName));
-    const matchRow = kalRows.find(r => String(r.tahun) === '2023') || kalRows[0];
-    const settleText = (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '')
-      ? `${formatNumber(matchRow.luas_permukiman_raw, 2)} ha`
-      : 'Data tidak tersedia';
+    const parentKap = normKey(kapName);
+    const isPendingKap2024 = isYearSelected && targetYear === '2024' && ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
 
-    // Status Geometri / Relasi
+    let matchRow = null;
+    if (isYearSelected) {
+      if (!isPendingKap2024 && Number(targetYear) <= 2024) {
+        matchRow = kalRows.find(r => String(r.tahun) === targetYear) || null;
+      }
+    } else {
+      matchRow = kalRows.find(r => String(r.tahun) === '2023') || kalRows[0] || null;
+    }
+
+    const hasSettle = !!(matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '');
+    const settlementVal = hasSettle
+      ? `${formatNumber(matchRow.luas_permukiman_raw, 2)} ha`
+      : 'Data belum tersedia';
+    const settlementTahun = hasSettle ? String(matchRow.tahun) : targetYear;
+    const settlementStatus = hasSettle
+      ? 'Lengkap'
+      : (isPendingKap2024 ? 'Survei Berjalan' : 'Belum Tersedia');
+
+    // Status Relasi berdasarkan kondisi aktual pencocokan wilayah pada layer risiko
+    const matchRecs = riskRecords.filter(r => normKey(r.desa) === normKey(kalName));
+    let relasiStatus = 'Data Belum Tersedia';
+    let relasiBadgeClass = 'badge-risk-neutral';
+    let relasiIcon = AlertCircle;
+
+    if (matchRecs.length > 0) {
+      const hasUnmatched = matchRecs.some(r => r.status_match_kalurahan === 'UNMATCHED');
+      if (hasUnmatched) {
+        relasiStatus = 'Relasi Belum Tervalidasi';
+        relasiBadgeClass = 'badge-risk-medium';
+        relasiIcon = AlertTriangle;
+      } else {
+        relasiStatus = 'Pasangan Wilayah Cocok';
+        relasiBadgeClass = 'badge-risk-low';
+        relasiIcon = CheckCircle2;
+      }
+    } else {
+      relasiStatus = 'Data Belum Tersedia';
+      relasiBadgeClass = 'badge-risk-neutral';
+      relasiIcon = AlertCircle;
+    }
+
     const hasGeo = validGeoNames.has(normKey(kalName));
-    const relasiStatus = hasGeo ? 'Tervalidasi (Spasial)' : 'Tabular Saja';
-    const relasiBadgeClass = hasGeo ? 'badge-risk-verylow' : 'badge-risk-medium';
 
     return {
       kalurahan: kalName,
       kapanewon: kapName,
+      hasRisk: meta.hasRisk,
       triskText: meta.triskText,
       skorText: meta.skorText,
       kat: meta.kat,
       badgeClass: meta.badgeClass,
-      rainfall: rainText,
-      settlement: settleText,
+      hasRain,
+      rainfallVal,
+      rainfallTahun,
+      rainfallType,
+      hasSettle,
+      settlementVal,
+      settlementTahun,
+      settlementStatus,
       relasiStatus,
       relasiBadgeClass,
+      relasiIcon,
       hasGeo
     };
   });
@@ -2506,14 +2630,13 @@ const riskBreakdown = computed(() => {
     filtered = records.filter(r => normKey(r.kecamatan) === kapNorm);
   }
 
-  if (selectedRiskClasses.value.length < 4) {
+  if (selectedRiskClasses.value.length < 3) {
     filtered = filtered.filter(r => {
       const trisk = Number(r.trisk);
       const skor = Number(r.skor_trisk);
-      let kat = 'Sangat Rendah';
+      let kat = 'Rendah';
       if (skor >= 3 || trisk >= 5) kat = 'Tinggi';
       else if (skor === 2 || trisk === 4) kat = 'Sedang';
-      else if (trisk === 3 || skor === 1) kat = 'Rendah';
       return selectedRiskClasses.value.includes(kat);
     });
   }
@@ -2521,8 +2644,7 @@ const riskBreakdown = computed(() => {
   const counts = {
     tinggi: 0,
     sedang: 0,
-    rendah: 0,
-    sangatRendah: 0
+    rendah: 0
   };
 
   filtered.forEach(r => {
@@ -2530,8 +2652,7 @@ const riskBreakdown = computed(() => {
     const skor = Number(r.skor_trisk);
     if (skor >= 3 || trisk >= 5) counts.tinggi += 1;
     else if (skor === 2 || trisk === 4) counts.sedang += 1;
-    else if (trisk === 3) counts.rendah += 1;
-    else counts.sangatRendah += 1;
+    else counts.rendah += 1;
   });
 
   const total = filtered.length;
@@ -2544,8 +2665,7 @@ const riskBreakdown = computed(() => {
     percentages: {
       tinggi: total > 0 ? ((counts.tinggi / total) * 100).toFixed(1) : '0,0',
       sedang: total > 0 ? ((counts.sedang / total) * 100).toFixed(1) : '0,0',
-      rendah: total > 0 ? ((counts.rendah / total) * 100).toFixed(1) : '0,0',
-      sangatRendah: total > 0 ? ((counts.sangatRendah / total) * 100).toFixed(1) : '0,0'
+      rendah: total > 0 ? ((counts.rendah / total) * 100).toFixed(1) : '0,0'
     }
   };
 });
@@ -2672,7 +2792,7 @@ const filteredRiskTableList = computed(() => {
     result = result.filter(r => r.riskClass === 'Rendah');
   }
 
-  if (selectedRiskClasses.value.length < 4) {
+  if (selectedRiskClasses.value.length < 3) {
     result = result.filter(r => selectedRiskClasses.value.includes(r.riskClass));
   }
 
@@ -3203,10 +3323,9 @@ function updateRiskMapLayer() {
     const p = layer.feature?.properties ?? {};
     const trisk = Number(p.trisk);
     const skor = Number(p.skor_trisk);
-    let kat = 'Sangat Rendah';
+    let kat = 'Rendah';
     if (skor >= 3 || trisk >= 5) kat = 'Tinggi';
     else if (skor === 2 || trisk === 4) kat = 'Sedang';
-    else if (trisk === 3 || skor === 1) kat = 'Rendah';
 
     const classMatch = activeClasses.includes(kat);
 
@@ -3446,7 +3565,9 @@ function getKalurahanRiskMeta(name) {
       rawTrisk: 0,
       rawSkorTrisk: 0,
       badgeClass: 'badge-risk-neutral',
-      triskText: 'Data Belum Tersedia'
+      triskText: '—',
+      skorText: '—',
+      hasRisk: false
     };
   }
 
@@ -3470,9 +3591,11 @@ function getKalurahanRiskMeta(name) {
   }
 
   const uniqueSkor = Array.from(new Set(skorArr)).sort((a, b) => a - b);
-  const triskText = uniqueSkor.length === 1 ? `Skor ${uniqueSkor[0]}` : `Skor ${rawSkorTrisk} (rentang ${uniqueSkor.join('–')})`;
+  const skorText = uniqueSkor.length === 1 ? String(uniqueSkor[0]) : `${rawSkorTrisk} (${uniqueSkor.join('–')})`;
+  const uniqueTrisk = Array.from(new Set(triskArr)).sort((a, b) => a - b);
+  const triskText = uniqueTrisk.length === 1 ? String(uniqueTrisk[0]) : `${rawTrisk} (${uniqueTrisk.join('–')})`;
 
-  return { color, kat, rawTrisk, rawSkorTrisk, badgeClass, triskText };
+  return { color, kat, rawTrisk, rawSkorTrisk, badgeClass, triskText, skorText, hasRisk: true };
 }
 
 function getRelationFeatureStyle(feature, isSelected = false) {
@@ -3697,10 +3820,10 @@ function renderDonutChart() {
   replaceChart('risk-donut-chart', {
     type: 'doughnut',
     data: {
-      labels: ['Tinggi', 'Sedang', 'Rendah', 'Sangat Rendah'],
+      labels: ['Tinggi', 'Sedang', 'Rendah'],
       datasets: [{
-        data: [bd.counts.tinggi, bd.counts.sedang, bd.counts.rendah, bd.counts.sangatRendah],
-        backgroundColor: ['#E53935', '#FB8C00', '#FDD835', '#43A047'],
+        data: [bd.counts.tinggi, bd.counts.sedang, bd.counts.rendah],
+        backgroundColor: ['#E53935', '#FB8C00', '#FDD835'],
         borderWidth: 2,
         borderColor: isDarkMode.value ? '#111D2E' : '#FFFFFF',
         hoverOffset: 4
@@ -3717,7 +3840,7 @@ function renderDonutChart() {
             label(ctx) {
               const label = ctx.label || '';
               const val = ctx.raw || 0;
-              const pct = bd.percentages[label === 'Tinggi' ? 'tinggi' : label === 'Sedang' ? 'sedang' : label === 'Rendah' ? 'rendah' : 'sangatRendah'];
+              const pct = bd.percentages[label === 'Tinggi' ? 'tinggi' : label === 'Sedang' ? 'sedang' : 'rendah'];
               return ` ${label}: ${val} record (${pct}%)`;
             }
           }
@@ -3730,15 +3853,46 @@ function renderDonutChart() {
 
 function renderRainfallTrendChart() {
   const annual = analytics.value.annual ?? [];
-  const labels = annual.map(r => r.tahun);
-  const data = annual.map(r => Number(r.rata_rata_mm));
+  const allRecords = sources.value.rainfallRecords ?? [];
+  const years = ['2021', '2022', '2023', '2024', '2025'];
+
+  let labels = years;
+  let data = [];
+  let datasetLabel = 'Rata-rata 9 Stasiun (mm/tahun)';
+
+  if (selectedStation.value && selectedStation.value !== 'all') {
+    datasetLabel = `Stasiun ${selectedStation.value} (mm/tahun)`;
+    data = years.map(yr => {
+      const rec = allRecords.find(r =>
+        r.nama_stasiun === selectedStation.value &&
+        Number(r.tahun) === Number(yr) &&
+        r.jenis_periode === 'TAHUNAN'
+      );
+      if (rec && rec.curah_hujan_mm != null) return Number(Number(rec.curah_hujan_mm).toFixed(1));
+      const monthlyRecs = allRecords.filter(r =>
+        r.nama_stasiun === selectedStation.value &&
+        Number(r.tahun) === Number(yr) &&
+        r.jenis_periode === 'BULANAN'
+      );
+      if (monthlyRecs.length > 0) {
+        const sum = monthlyRecs.reduce((a, b) => a + Number(b.curah_hujan_mm || 0), 0);
+        return Number(sum.toFixed(1));
+      }
+      return null;
+    });
+  } else {
+    data = years.map(yr => {
+      const match = annual.find(r => String(r.tahun) === String(yr));
+      return match ? Number(match.rata_rata_mm) : null;
+    });
+  }
 
   replaceChart('rainfall-trend-chart', {
     type: 'line',
     data: {
       labels,
       datasets: [{
-        label: 'Curah Hujan (mm)',
+        label: datasetLabel,
         data,
         borderColor: '#2563EB',
         backgroundColor: 'rgba(37, 99, 235, 0.1)',
@@ -3746,7 +3900,8 @@ function renderRainfallTrendChart() {
         pointBackgroundColor: '#2563EB',
         pointRadius: 4,
         tension: 0.3,
-        fill: true
+        fill: true,
+        spanGaps: true
       }]
     },
     options: {
@@ -3922,12 +4077,17 @@ function renderRainfallDetailCharts() {
   const palette = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316'];
 
   // 1. Chart: Tren Curah Hujan Berdasarkan Periode ('rainfall-trend-chart')
+  const isAnnual = selectedRainfallPeriodType.value === 'TAHUNAN';
   let trendDatasets = [];
   if (comparedStations.value.length > 0) {
     trendDatasets = comparedStations.value.map((stName, idx) => {
       const color = palette[idx % palette.length];
       const dataPoints = years.map(yr => {
-        const stationYearRecs = allRecords.filter(r => r.nama_stasiun === stName && Number(r.tahun) === Number(yr) && r.jenis_periode === 'BULANAN');
+        const stationYearRecs = allRecords.filter(r =>
+          r.nama_stasiun === stName &&
+          Number(r.tahun) === Number(yr) &&
+          r.jenis_periode === (isAnnual ? 'TAHUNAN' : 'BULANAN')
+        );
         if (stationYearRecs.length === 0) return null;
         const sum = stationYearRecs.reduce((a, b) => a + Number(b.curah_hujan_mm || 0), 0);
         return Number((sum / stationYearRecs.length).toFixed(1));
@@ -3945,13 +4105,16 @@ function renderRainfallDetailCharts() {
     });
   } else {
     const regionalData = years.map(yr => {
-      const yearRecs = allRecords.filter(r => Number(r.tahun) === Number(yr) && r.jenis_periode === 'BULANAN');
+      const yearRecs = allRecords.filter(r =>
+        Number(r.tahun) === Number(yr) &&
+        r.jenis_periode === (isAnnual ? 'TAHUNAN' : 'BULANAN')
+      );
       if (yearRecs.length === 0) return null;
       const sum = yearRecs.reduce((a, b) => a + Number(b.curah_hujan_mm || 0), 0);
       return Number((sum / yearRecs.length).toFixed(1));
     });
     trendDatasets = [{
-      label: 'Rata-rata Curah Hujan Bulanan (mm)',
+      label: isAnnual ? 'Akumulasi Curah Hujan Tahunan (mm/tahun)' : 'Rata-rata Curah Hujan Bulanan (mm/bulan)',
       data: regionalData,
       borderColor: '#2563EB',
       backgroundColor: isDarkMode.value ? 'rgba(37, 99, 235, 0.2)' : 'rgba(37, 99, 235, 0.1)',
@@ -4753,7 +4916,7 @@ onBeforeUnmount(() => {
               <!-- Reset Button -->
               <button
                 class="btn-reset-global"
-                :disabled="selectedKapanewon === 'all' && selectedKalurahan === 'all' && selectedYear === 'all'"
+                :disabled="!isGlobalFilterActive"
                 @click="resetGlobalFilters"
               >
                 <RotateCcw :size="13" />
@@ -4848,9 +5011,9 @@ onBeforeUnmount(() => {
                   <span class="insight-icon-pill"><CloudRain :size="15" /></span>
                   <span class="insight-card-title">Tahun Curah Hujan Tertinggi</span>
                 </div>
-                <div class="insight-metric-highlight">Tahun 2022 · 3.098,28 mm</div>
+                <div class="insight-metric-highlight">Tahun {{ annualStats.peakYear }} · {{ annualStats.peakVal }} mm</div>
                 <p class="insight-desc-sentence">
-                  Curah hujan tahunan mencapai puncaknya pada tahun 2022, jauh melampaui rata-rata tahunan lima tahunan (2.427,26 mm).
+                  Curah hujan tahunan mencapai puncaknya pada tahun {{ annualStats.peakYear }}, dengan rata-rata tahunan lima tahunan sebesar {{ annualStats.meanVal }} mm.
                 </p>
                 <span class="insight-source-tag">Sumber: Observasi 9 Stasiun (2021–2025)</span>
               </article>
@@ -4860,11 +5023,11 @@ onBeforeUnmount(() => {
                   <span class="insight-icon-pill"><Calendar :size="15" /></span>
                   <span class="insight-card-title">Puncak Musim Hujan</span>
                 </div>
-                <div class="insight-metric-highlight">Bulan Januari · 383,28 mm</div>
+                <div class="insight-metric-highlight">Bulan {{ monthlyPeakStats.peakMonth }} · {{ monthlyPeakStats.peakVal }} mm</div>
                 <p class="insight-desc-sentence">
-                  Pola bulanan konsisten menempatkan Januari sebagai bulan paling basah, sementara Agustus tercatat terendah (18,40 mm).
+                  Pola bulanan konsisten menempatkan {{ monthlyPeakStats.peakMonth }} sebagai bulan paling basah, sementara {{ monthlyPeakStats.minMonth }} tercatat terendah ({{ monthlyPeakStats.minVal }} mm).
                 </p>
-                <span class="insight-source-tag">Sumber: Rekapitulasi Bulanan Stage 5</span>
+                <span class="insight-source-tag">Sumber: Rekapitulasi Observasi Bulanan</span>
               </article>
 
               <article class="insight-card">
@@ -4872,9 +5035,9 @@ onBeforeUnmount(() => {
                   <span class="insight-icon-pill"><ShieldAlert :size="15" /></span>
                   <span class="insight-card-title">Konsentrasi Risiko Tertinggi</span>
                 </div>
-                <div class="insight-metric-highlight">Kapanewon Imogiri · 31 Record</div>
+                <div class="insight-metric-highlight">Kapanewon {{ riskAnalysisStats.topRecordKapanewon.name }} · {{ riskAnalysisStats.topRecordKapanewon.count }} Record</div>
                 <p class="insight-desc-sentence">
-                  Imogiri mencatat jumlah record risiko terbanyak dengan 17 titik berada di kelas Tinggi (TRISK 5–6) dan skor rata-rata 2,16.
+                  Kapanewon {{ riskAnalysisStats.topRecordKapanewon.name }} mencatat konsentrasi record risiko terbanyak dengan rata-rata skor indeks {{ riskAnalysisStats.topMeanKapanewon.meanScore }}.
                 </p>
                 <span class="insight-source-tag">Sumber: 249 Record Integrasi Spasial</span>
               </article>
@@ -5116,7 +5279,7 @@ onBeforeUnmount(() => {
               <div ref="riskDropdownRef" class="filter-group risk-filter-group">
                 <div class="filter-group-header-row">
                   <span class="filter-group-label">Kelas Risiko Banjir</span>
-                  <span v-if="selectedRiskClasses.length < 4" class="filter-status-pill">
+                  <span v-if="selectedRiskClasses.length < 3" class="filter-status-pill">
                     {{ selectedRiskClasses.length }} Terpilih
                   </span>
                 </div>
@@ -5126,7 +5289,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="risk-dropdown-trigger"
-                    :class="{ 'is-open': isRiskDropdownOpen, 'has-filter': selectedRiskClasses.length < 4 }"
+                    :class="{ 'is-open': isRiskDropdownOpen, 'has-filter': selectedRiskClasses.length < 3 }"
                     aria-haspopup="dialog"
                     :aria-expanded="isRiskDropdownOpen"
                     @click="toggleRiskDropdown"
@@ -5226,6 +5389,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="btn-reset-filter-beranda"
                   title="Kembalikan semua filter Beranda ke kondisi default"
+                  :disabled="!isGlobalFilterActive"
                   @click="resetGlobalFilters"
                 >
                   <RotateCcw :size="13" />
@@ -5291,13 +5455,6 @@ onBeforeUnmount(() => {
                         <span>Rendah</span>
                       </div>
                       <span class="donut-legend-item-val">{{ riskBreakdown.counts.rendah }} ({{ riskBreakdown.percentages.rendah }}%)</span>
-                    </div>
-                    <div class="donut-legend-item">
-                      <div class="donut-legend-item-left">
-                        <span class="risk-color-dot dot-verylow"></span>
-                        <span>Sgt Rendah</span>
-                      </div>
-                      <span class="donut-legend-item-val">{{ riskBreakdown.counts.sangatRendah }} ({{ riskBreakdown.percentages.sangatRendah }}%)</span>
                     </div>
                   </div>
                 </template>
@@ -5449,8 +5606,8 @@ onBeforeUnmount(() => {
                 <div v-if="activeLayers.risk" class="legend-group">
                   <div class="legend-group-header">
                     <span class="legend-group-title">⚠️ Risiko Banjir (WFS {{ activeRiskFeaturesCount }} Zona)</span>
-                    <span v-if="selectedRiskClasses.length < 4" class="legend-filter-badge">
-                      {{ selectedRiskClasses.length }}/4 Kelas Aktif
+                    <span v-if="selectedRiskClasses.length < 3" class="legend-filter-badge">
+                      {{ selectedRiskClasses.length }}/3 Kelas Aktif
                     </span>
                   </div>
                   <div class="legend-items-row">
@@ -5461,10 +5618,7 @@ onBeforeUnmount(() => {
                       <span class="legend-dot" style="background: #FB8C00"></span> Sedang (Skor 2 / TRISK 4)
                     </span>
                     <span class="legend-item" :class="{ 'is-dimmed': !selectedRiskClasses.includes('Rendah') }">
-                      <span class="legend-dot" style="background: #FDD835"></span> Rendah (Skor 1 / TRISK 3)
-                    </span>
-                    <span class="legend-item" :class="{ 'is-dimmed': !selectedRiskClasses.includes('Sangat Rendah') }">
-                      <span class="legend-dot" style="background: #43A047"></span> Sgt Rendah (TRISK &le; 2)
+                      <span class="legend-dot" style="background: #FDD835"></span> Rendah (Skor 1 / TRISK 2–3)
                     </span>
                   </div>
                 </div>
@@ -5542,7 +5696,9 @@ onBeforeUnmount(() => {
               <div class="chart-card-header">
                 <div class="chart-title-group">
                   <span class="chart-card-title">Tren Curah Hujan Tahunan</span>
-                  <span class="chart-card-sub">Data historis 2021–2025 (mm)</span>
+                  <span class="chart-card-sub">
+                    {{ selectedStation && selectedStation !== 'all' ? `Stasiun ${selectedStation}` : 'Rata-rata 9 Stasiun · Agregasi Kabupaten Bantul' }} &middot; 2021–2025 (mm)
+                  </span>
                 </div>
                 <div class="custom-select-wrap">
                   <select
@@ -5565,7 +5721,7 @@ onBeforeUnmount(() => {
                 <canvas id="rainfall-trend-chart" aria-label="Tren Curah Hujan"></canvas>
               </div>
               <div class="chart-card-foot">
-                <span>Sumber: Stasiun BMKG & DPUPKP</span>
+                <span>{{ selectedStation && selectedStation !== 'all' ? `Stasiun ${selectedStation} · BMKG/DPUPKP` : 'Agregasi Kabupaten Bantul · Observasi Stasiun Hidrometeorologi' }}</span>
                 <span>Satuan: Milimeter (mm)</span>
               </div>
             </article>
@@ -5996,11 +6152,14 @@ onBeforeUnmount(() => {
           <div v-if="!rainfallAnalysisStats.hasData" class="empty-data-alert card-container">
             <div style="display: flex; align-items: center; gap: 8px; color: #D97706; font-weight: 700; font-size: 16px;">
               <AlertTriangle :size="22" />
-              <span>Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
+              <span>Data Observasi Stasiun Tidak Tersedia untuk Wilayah Terpilih</span>
             </div>
-            <p class="empty-data-sub">
+            <p class="empty-data-sub" style="margin-top: 6px; line-height: 1.6;">
               {{ rainfallAnalysisStats.reason || 'Hubungan stasiun curah hujan ke tingkat wilayah belum tervalidasi atau tidak memiliki observasi pada periode terpilih.' }}
             </p>
+            <div v-if="rainfallAnalysisStats.isKalurahanUnvalidated" style="margin-top: 12px; padding: 10px 14px; background: rgba(59, 130, 246, 0.08); border-left: 3px solid #3B82F6; border-radius: 4px; font-size: 12px; color: var(--text-color);">
+              💡 <strong>Rekomendasi Analitik:</strong> Modul <em>Curah Hujan</em> menyajikan observasi titik stasiun fisik resmi (tingkat stasiun/Kapanewon). Untuk melihat <strong>estimasi curah hujan spasial tingkat Kalurahan</strong> berbasis interpolasi <strong>IDW Power-2</strong>, silakan buka menu <strong>Beranda</strong> (Layer Curah Hujan &amp; Kartu Detail Wilayah) atau menu <strong>Relasi &amp; Integrasi Data</strong>.
+            </div>
           </div>
 
           <template v-else>
@@ -6041,14 +6200,6 @@ onBeforeUnmount(() => {
                     @click="selectedRainfallPeriodType = 'TAHUNAN'"
                   >
                     Tahunan (Akumulasi)
-                  </button>
-                  <button
-                    type="button"
-                    class="filter-pill-btn"
-                    :class="{ 'is-active': selectedRainfallPeriodType === 'all' }"
-                    @click="selectedRainfallPeriodType = 'all'"
-                  >
-                    Semua Jenis
                   </button>
                 </div>
               </div>
@@ -6106,8 +6257,8 @@ onBeforeUnmount(() => {
                 <span class="kpi-icon-badge blue"><CloudRain :size="15" /></span>
                 <span class="kpi-card-label">Rata-rata Curah Hujan</span>
               </div>
-              <div class="kpi-card-val">{{ formatNumber(rainfallAnalysisStats.overallMean, 1) }} <span class="unit">mm</span></div>
-              <div class="kpi-card-sub">Rata-rata observasi pada lingkup filter aktif</div>
+              <div class="kpi-card-val">{{ formatNumber(rainfallAnalysisStats.overallMean, 1) }} <span class="unit">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'mm/thn' : 'mm/bln' }}</span></div>
+              <div class="kpi-card-sub">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Rata-rata akumulasi tahunan stasiun terfilter' : 'Rata-rata observasi bulanan stasiun terfilter' }}</div>
             </article>
 
             <article class="rainfall-kpi-card">
@@ -6979,6 +7130,21 @@ onBeforeUnmount(() => {
               <div class="quality-filter-controls">
                 <div class="custom-select-wrap">
                   <select
+                    v-model="selectedYear"
+                    class="custom-select"
+                    aria-label="Filter Tahun Analisis"
+                    @change="onRelationYearChange"
+                  >
+                    <option value="all">Semua Tahun (Baseline 2023)</option>
+                    <option v-for="y in yearList" :key="y.value" :value="y.value">
+                      {{ y.label }}
+                    </option>
+                  </select>
+                  <ChevronDown :size="13" class="custom-select-chevron" />
+                </div>
+
+                <div class="custom-select-wrap">
+                  <select
                     v-model="insightSelectedKapanewon"
                     class="custom-select"
                     aria-label="Filter Kapanewon"
@@ -7012,7 +7178,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="btn-reset-filter"
-                  title="Kembalikan filter wilayah ke default"
+                  title="Kembalikan filter wilayah dan tahun ke default"
                   @click="resetGlobalFilter"
                 >
                   <RotateCcw :size="12" />
@@ -7129,17 +7295,51 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Narasi Analisis Otomatis -->
+            <!-- Narasi Analisis Otomatis (4 Dimensi Terstruktur) -->
             <div class="insight-narrative-card">
               <div class="narrative-header">
                 <div class="narrative-badge-wrap">
-                  <span class="narrative-badge"><FileText :size="13" /><span>Narasi Analisis Otomatis</span></span>
+                  <span class="narrative-badge"><FileText :size="13" /><span>Narasi Analisis Terstruktur</span></span>
                   <span class="narrative-tag">Formula Baku Peraturan &amp; Data Aktual</span>
                 </div>
               </div>
-              <blockquote class="narrative-quote">
-                “{{ regionInsightData.narasiAnalisis }}”
-              </blockquote>
+              <div class="narrative-sections-grid">
+                <!-- 1. Fakta Data Wilayah -->
+                <div class="narrative-section-block">
+                  <div class="narrative-sec-header">
+                    <Database :size="13" class="narrative-sec-icon" />
+                    <span class="narrative-sec-title">1. Fakta Data Wilayah</span>
+                  </div>
+                  <p class="narrative-sec-content">{{ regionInsightData.faktaData }}</p>
+                </div>
+
+                <!-- 2. Interpretasi Penilaian Baku -->
+                <div class="narrative-section-block">
+                  <div class="narrative-sec-header">
+                    <SlidersHorizontal :size="13" class="narrative-sec-icon" />
+                    <span class="narrative-sec-title">2. Interpretasi Penilaian Baku</span>
+                  </div>
+                  <p class="narrative-sec-content">{{ regionInsightData.interpretasi }}</p>
+                </div>
+
+                <!-- 3. Rekomendasi Tindakan -->
+                <div class="narrative-section-block">
+                  <div class="narrative-sec-header">
+                    <CheckCircle2 :size="13" class="narrative-sec-icon" />
+                    <span class="narrative-sec-title">3. Rekomendasi Tindakan</span>
+                  </div>
+                  <p class="narrative-sec-content">{{ regionInsightData.rekomendasi }}</p>
+                </div>
+
+                <!-- 4. Batasan Data -->
+                <div class="narrative-section-block">
+                  <div class="narrative-sec-header">
+                    <AlertTriangle :size="13" class="narrative-sec-icon" />
+                    <span class="narrative-sec-title">4. Batasan Data</span>
+                  </div>
+                  <p class="narrative-sec-content">{{ regionInsightData.batasanData }}</p>
+                </div>
+              </div>
             </div>
 
             <!-- Fokus Perhatian Wilayah Berdasarkan Data Aktual -->
@@ -7532,12 +7732,12 @@ onBeforeUnmount(() => {
               <table class="top10-table integrated-sector-table">
                 <thead>
                   <tr>
-                    <th>No</th>
-                    <th>Kalurahan &amp; Kapanewon</th>
-                    <th>TRISK &amp; Kategori</th>
-                    <th>Curah Hujan</th>
-                    <th>Permukiman Rawan</th>
-                    <th>Status Relasi</th>
+                    <th style="width: 44px; text-align: center;">No</th>
+                    <th style="min-width: 170px;">Kalurahan &amp; Kapanewon</th>
+                    <th style="min-width: 190px;">Risiko Banjir (TRISK)</th>
+                    <th style="min-width: 170px;">Curah Hujan Tahunan</th>
+                    <th style="min-width: 200px;">Permukiman Rawan Banjir</th>
+                    <th style="min-width: 180px;">Status Relasi Data</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -7554,19 +7754,63 @@ onBeforeUnmount(() => {
                     title="Klik untuk menelaah detail analitik dan insight wilayah ini"
                     @click="onSelectIntegratedRow(item)"
                   >
-                    <td class="top10-rank-num">{{ idx + 1 }}</td>
+                    <td class="top10-rank-num" style="text-align: center;">{{ idx + 1 }}</td>
                     <td>
                       <span class="top10-name-cell">{{ item.kalurahan }}</span>
                       <span class="top10-kap-sub">Kapanewon {{ item.kapanewon }}</span>
                     </td>
                     <td>
-                      <span class="badge-risk" :class="item.badgeClass">{{ item.kat }}</span>
-                      <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px;">Skor: {{ item.skorText }}</span>
+                      <div class="risk-metric-cell">
+                        <span class="badge-risk" :class="item.badgeClass">
+                          <span class="status-indicator-dot" aria-hidden="true"></span>
+                          {{ item.kat }}
+                        </span>
+                        <div v-if="item.hasRisk" class="risk-metric-score">
+                          <span class="metric-score-main">Skor TRISK: <strong>{{ item.triskText }}</strong></span>
+                          <span class="risk-class-tag">(Kelas {{ item.skorText }})</span>
+                        </div>
+                        <div v-else class="risk-metric-score text-muted">
+                          Data belum tersedia
+                        </div>
+                      </div>
                     </td>
-                    <td style="font-weight: 600;">{{ item.rainfall }}</td>
-                    <td style="font-weight: 600;">{{ item.settlement }}</td>
                     <td>
-                      <span class="badge-risk" :class="item.relasiBadgeClass">{{ item.relasiStatus }}</span>
+                      <div class="metric-cell-group">
+                        <div v-if="item.hasRain" class="metric-val-main">
+                          <span class="tabular-number">{{ item.rainfallVal }}</span>
+                        </div>
+                        <div v-else class="metric-val-main text-muted">
+                          Data belum tersedia
+                        </div>
+                        <div class="metric-meta-sub">
+                          <span>Tahun {{ item.rainfallTahun }}</span>
+                          <span class="meta-dot">·</span>
+                          <span class="metric-type-pill">{{ item.rainfallType }}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="metric-cell-group">
+                        <div v-if="item.hasSettle" class="metric-val-main">
+                          <span class="tabular-number">{{ item.settlementVal }}</span>
+                        </div>
+                        <div v-else class="metric-val-main text-muted">
+                          Data belum tersedia
+                        </div>
+                        <div class="metric-meta-sub">
+                          <span>Tahun {{ item.settlementTahun }}</span>
+                          <span class="meta-dot">·</span>
+                          <span class="status-completeness-tag" :class="item.hasSettle ? 'status-ok' : (item.settlementStatus === 'Survei Berjalan' ? 'status-survey' : 'status-empty')">
+                            {{ item.settlementStatus }}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="badge-relation-status" :class="item.relasiBadgeClass">
+                        <component :is="item.relasiIcon" :size="12" class="relation-icon" aria-hidden="true" />
+                        <span>{{ item.relasiStatus }}</span>
+                      </span>
                     </td>
                   </tr>
                 </tbody>
@@ -8838,6 +9082,50 @@ onBeforeUnmount(() => {
   white-space: pre-line;
 }
 
+.narrative-sections-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.narrative-section-block {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+.narrative-sec-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--blue-600);
+}
+
+.narrative-sec-icon {
+  flex-shrink: 0;
+}
+
+.narrative-sec-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-main);
+}
+
+.narrative-sec-content {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  margin: 0;
+  white-space: pre-line;
+}
+
 .fokus-perhatian-section {
   margin-top: 6px;
 }
@@ -9450,6 +9738,105 @@ onBeforeUnmount(() => {
   color: #94A3B8;
   display: block;
   margin-top: 1px;
+}
+
+/* Styling Kolom & Komponen Tabel Integrasi */
+.risk-metric-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.risk-metric-score {
+  font-size: 11px;
+  color: #94A3B8;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-metric-score strong {
+  color: #F8FAFC;
+}
+
+.risk-class-tag {
+  font-size: 10px;
+  color: #94A3B8;
+  margin-left: 4px;
+}
+
+.metric-cell-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.metric-val-main {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: #F8FAFC;
+}
+
+.tabular-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-meta-sub {
+  font-size: 10.5px;
+  color: #94A3B8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meta-dot {
+  opacity: 0.5;
+}
+
+.metric-type-pill {
+  background: rgba(59, 130, 246, 0.12);
+  color: #93C5FD;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-completeness-tag {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-completeness-tag.status-ok {
+  background: rgba(16, 185, 129, 0.12);
+  color: #6EE7B7;
+}
+
+.status-completeness-tag.status-survey {
+  background: rgba(251, 140, 0, 0.14);
+  color: #FDBA74;
+}
+
+.status-completeness-tag.status-empty {
+  background: rgba(148, 163, 184, 0.12);
+  color: #CBD5E1;
+}
+
+.badge-relation-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-relation-status .relation-icon {
+  flex-shrink: 0;
 }
 
 /* Scrollbar styling untuk container tabel */

@@ -22,6 +22,7 @@ import {
   Compass,
   Database,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Filter,
   GitFork,
@@ -37,6 +38,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   TrendingUp,
@@ -558,38 +560,52 @@ const kpiData = computed(() => {
   } else if (selectedYear.value === '2024') {
     if (selectedKalurahan.value !== 'all') {
       const kalNorm = normKey(selectedKalurahan.value);
-      const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-      const matchRow = kalRows.find(r => String(r.tahun) === '2024');
-      if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
-        settlementHa = formatNumber(Number(matchRow.luas_permukiman_raw || matchRow.luas || 0), 1);
-        settlementSub = `Kalurahan ${selectedKalurahan.value} (Tervalidasi 2024)`;
-      } else {
+      const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
+      const parentKap = dim ? normKey(dim.kecamatan) : '';
+      const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+
+      if (isPendingKap) {
         hasSettlementData = false;
-        settlementHa = 'Data belum tersedia';
+        settlementHa = 'Data 2024 belum tersedia pada sumber';
         settlementUnit = '';
-        settlementSub = `Kalurahan ${selectedKalurahan.value} (2024)`;
+        settlementSub = `Kapanewon ${dim?.kecamatan || 'induk'} menunggu survei lapangan dinas teknis DPUPKP`;
+      } else {
+        const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
+        const matchRow = kalRows.find(r => String(r.tahun) === '2024');
+        if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+          settlementHa = formatNumber(Number(matchRow.luas_permukiman_raw || matchRow.luas || 0), 1);
+          settlementSub = `Kalurahan ${selectedKalurahan.value} (Tervalidasi 2024)`;
+        } else {
+          hasSettlementData = false;
+          settlementHa = 'Data 2024 belum tersedia pada sumber';
+          settlementUnit = '';
+          settlementSub = `Kalurahan ${selectedKalurahan.value} (2024)`;
+        }
       }
     } else if (selectedKapanewon.value !== 'all') {
       const kapNorm = normKey(selectedKapanewon.value);
+      const isPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
       const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2024');
-      if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
+      if (!isPending && kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
         settlementHa = formatNumber(Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0), 1);
         settlementSub = `Kapanewon ${selectedKapanewon.value} (Tervalidasi 2024)`;
       } else {
         hasSettlementData = false;
-        settlementHa = 'Data belum tersedia';
+        settlementHa = 'Data 2024 belum tersedia pada sumber';
         settlementUnit = '';
-        settlementSub = `Kapanewon ${selectedKapanewon.value} (2024)`;
+        settlementSub = `Menunggu pemutakhiran survei lapangan dinas teknis DPUPKP`;
       }
     } else {
       const validRows2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
       if (validRows2024.length > 0) {
         const sumHa = validRows2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0);
         settlementHa = formatNumber(sumHa, 1);
-        settlementSub = 'Tahun 2024 · Tervalidasi Penuh 100% (17 Kapanewon)';
+        settlementSub = validRows2024.length === 17
+          ? 'Tahun 2024 · Tervalidasi Penuh 100% (17 Kapanewon)'
+          : `Tahun 2024 (Data berjalan: ${validRows2024.length} dari 17 Kapanewon terdata)`;
       } else {
         hasSettlementData = false;
-        settlementHa = 'Data belum tersedia';
+        settlementHa = 'Data 2024 belum tersedia pada sumber';
         settlementUnit = '';
         settlementSub = 'Tahun 2024';
       }
@@ -1428,6 +1444,23 @@ const settlementAnalysisStats = computed(() => {
     isProvisional = false;
     if (selectedKalurahan.value !== 'all') {
       const kalNorm = normKey(selectedKalurahan.value);
+      const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
+      const parentKap = dim ? normKey(dim.kecamatan) : '';
+      const isParentPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+
+      if (isParentPending) {
+        return {
+          hasData: false,
+          reason: `Data permukiman rawan Kalurahan ${selectedKalurahan.value} belum tersedia pada pembaruan tahun 2024 (Kapanewon ${dim?.kecamatan || 'induk'} menunggu survei lapangan dinas teknis DPUPKP).`,
+          currentHa: null,
+          prevHa: null,
+          changePct: null,
+          isProvisional: false,
+          provisionalNote: null,
+          filteredRows: []
+        };
+      }
+
       filteredRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
       const matchRow = filteredRows.find(r => String(r.tahun) === '2024');
       if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
@@ -1440,7 +1473,7 @@ const settlementAnalysisStats = computed(() => {
       } else {
         return {
           hasData: false,
-          reason: `Data permukiman rawan Kalurahan ${selectedKalurahan.value} belum tercatat pada pembaruan tahun 2024.`,
+          reason: `Data permukiman rawan Kalurahan ${selectedKalurahan.value} belum tersedia pada pembaruan tahun 2024.`,
           currentHa: null,
           prevHa: null,
           changePct: null,
@@ -1451,6 +1484,20 @@ const settlementAnalysisStats = computed(() => {
       }
     } else if (selectedKapanewon.value !== 'all') {
       const kapNorm = normKey(selectedKapanewon.value);
+      const isPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
+      if (isPending) {
+        return {
+          hasData: false,
+          reason: `Kapanewon ${selectedKapanewon.value} belum memiliki data permukiman rawan tahun 2024 (Menunggu survei lapangan dinas teknis DPUPKP).`,
+          currentHa: null,
+          prevHa: null,
+          changePct: null,
+          isProvisional: false,
+          provisionalNote: null,
+          filteredRows: []
+        };
+      }
+
       const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2024');
       if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
         currentHa = Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0);
@@ -1460,7 +1507,7 @@ const settlementAnalysisStats = computed(() => {
       } else {
         return {
           hasData: false,
-          reason: `Kapanewon ${selectedKapanewon.value} belum memiliki data permukiman rawan tahun 2024.`,
+          reason: `Kapanewon ${selectedKapanewon.value} belum memiliki data permukiman rawan tahun 2024 (Menunggu survei lapangan dinas teknis DPUPKP).`,
           currentHa: null,
           prevHa: null,
           changePct: null,
@@ -1470,19 +1517,20 @@ const settlementAnalysisStats = computed(() => {
         };
       }
     } else {
-      // Seluruh Kabupaten Bantul (17 Kapanewon Tervalidasi Penuh 100%)
+      // Seluruh Kabupaten Bantul (Data berjalan: 13 dari 17 Kapanewon)
       const valid2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
       if (valid2024.length > 0) {
         currentHa = Number(valid2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
-        const matched2023 = longKap.filter(r => String(r.tahun) === '2023' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
+        const validKapNames = valid2024.map(r => normKey(r.wilayah || r.namobj || r.kapanewon));
+        const matched2023 = longKap.filter(r => String(r.tahun) === '2023' && validKapNames.includes(normKey(r.wilayah || r.namobj || r.kapanewon)));
         prevHa = Number(matched2023.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
-        provisionalNote = `Data Berjalan ${valid2024.length}/17 Kapanewon${valid2024.length === 17 ? ' (Tervalidasi Penuh)' : ' (Belum Lengkap)'}`;
+        provisionalNote = `Data Berjalan (${valid2024.length} dari 17 Kapanewon terdata, Like-for-like vs 2023)`;
       }
     }
   } else if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
     filteredRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2024';
+    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2023';
     const matchRow = filteredRows.find(r => String(r.tahun) === targetYr);
     if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
       currentHa = Number(matchRow.luas_permukiman_raw || matchRow.luas || 0);
@@ -1491,7 +1539,7 @@ const settlementAnalysisStats = computed(() => {
     if (r20) prevHa = Number(r20.luas_permukiman_raw || r20.luas || 0);
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
-    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2024';
+    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2023';
     const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === targetYr);
     if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
       currentHa = Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0);
@@ -1518,7 +1566,7 @@ const settlementAnalysisStats = computed(() => {
       const first = settTrend[0];
       prevHa = Number(first?.total_nilai || 994.11);
     } else {
-      currentHa = 1172.57;
+      currentHa = 900.00;
       prevHa = 994.11;
     }
   }
@@ -1544,29 +1592,30 @@ const heroMetricsSettlement = computed(() => {
   const stats = settlementAnalysisStats.value;
   if (!stats.hasData) {
     return [
-      { label: 'Paparan Permukiman', value: 'Data tidak tersedia', note: stats.reason || 'Periode/wilayah di luar arsip' },
+      { label: 'Paparan Permukiman', value: 'Data belum tersedia', note: stats.reason || 'Data belum tersedia pada sumber' },
       { label: 'Tren Perubahan', value: '-', note: 'Data tidak tersedia' },
       { label: 'Integritas Geometri', value: '75 / 75', note: '100% Valid' }
     ];
   }
   const isYear2024 = selectedYear.value === '2024';
+  const isAllRegion = selectedKapanewon.value === 'all' && selectedKalurahan.value === 'all';
   return [
     {
-      label: selectedYear.value !== 'all' ? `Paparan ${selectedYear.value}` : 'Paparan 2024',
+      label: selectedYear.value !== 'all' ? `Paparan ${selectedYear.value}` : 'Paparan 2023',
       value: `${formatNumber(stats.currentHa, 1)} ha`,
-      note: stats.provisionalNote || activeRegionName.value
+      note: stats.provisionalNote || (isYear2024 && isAllRegion ? `${settlementTableSummary.value.validCount2024} dari 17 Kapanewon Terdata` : activeRegionName.value)
     },
     {
       label: 'Tren Perubahan',
       value: stats.changePct ? `${Number(stats.changePct) > 0 ? '+' : ''}${stats.changePct}%` : '-',
-      note: isYear2024 ? 'vs 2023 (17 Kapanewon)' : 'Dinamika Luas Rawan'
+      note: (isYear2024 && isAllRegion) ? 'Like-for-like 13 Kapanewon (vs 2023)' : (isYear2024 ? 'vs 2023' : 'Dinamika Luas Rawan')
     },
     {
       label: 'Kelengkapan Data 2024',
       value: `${settlementTableSummary.value.validCount2024} / 17`,
       note: settlementTableSummary.value.validCount2024 >= 17
         ? 'Tervalidasi Penuh 100% (17 Kapanewon)'
-        : `Data Berjalan — ${settlementTableSummary.value.validCount2024} dari 17 Kapanewon`
+        : `Data Berjalan — ${settlementTableSummary.value.validCount2024} dari 17 Kapanewon (${((settlementTableSummary.value.validCount2024 / 17) * 100).toFixed(1)}%)`
     }
   ];
 });
@@ -1669,15 +1718,22 @@ const settlementTableSummary = computed(() => {
 const heroMetricsStations = computed(() => {
   if (selectedKalurahan.value !== 'all') {
     return [
-      { label: 'Total Stasiun', value: 'Belum Tervalidasi', note: `Kalurahan ${selectedKalurahan.value}` },
+      { label: 'Total Stasiun', value: 'Belum Tervalidasi', note: `Kalurahan ${selectedKalurahan.value} (Tidak terikat poligon)` },
       { label: 'Curah Tertinggi', value: '-', note: 'Hubungan belum tervalidasi' },
       { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
     ];
   }
+  if (selectedKapanewon.value !== 'all') {
+    return [
+      { label: 'Total Stasiun', value: '9 Titik Jaringan', note: `Titik Pemantau Lintas Batas (${selectedKapanewon.value})` },
+      { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `Rata-rata: ${stationTopStats.value.topVal} mm (Telaah Nilai)` },
+      { label: 'Status Verifikasi', value: '8 Tuntas · 1 Sebagian', note: 'Sedayu 48/60 bln (2025 n/a)' }
+    ];
+  }
   return [
-    { label: 'Total Stasiun', value: `${kpiData.value.totalStations} Titik`, note: '100% Koordinat Valid' },
-    { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `${stationTopStats.value.topVal} mm/thn` },
-    { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
+    { label: 'Total Stasiun', value: `${kpiData.value.totalStations} Titik Resmi`, note: '100% Koordinat Spasial Valid' },
+    { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `Rata-rata: ${stationTopStats.value.topVal} mm (Telaah Nilai)` },
+    { label: 'Kelengkapan Periode', value: '8 Tuntas · 1 Sebagian', note: 'Sedayu 48/60 bln (2025 n/a)' }
   ];
 });
 
@@ -1953,25 +2009,54 @@ const regionInsightData = computed(() => {
   let settlementDisplay = 'Data tidak tersedia';
   let settlementSubText = '';
 
-  const targetSetYear = selectedYear.value !== 'all' ? selectedYear.value : '2023';
+  const isYearSelected = selectedYear.value !== 'all';
+  const targetSetYear = isYearSelected ? selectedYear.value : '2023';
 
   if (isKalurahan) {
-    const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === normKey(targetKalurahan));
-    const matchRow = kalRows.find(r => String(r.tahun) === targetSetYear) || kalRows.find(r => String(r.tahun) === '2023');
-    if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
-      const rawNum = Number(matchRow.luas_permukiman_raw);
-      settlementHa = formatNumber(rawNum, 2);
-      settlementDisplay = `${settlementHa} ha`;
-      settlementSubText = `Tahun ${matchRow.tahun} · Data Resmi Permukiman`;
+    const kalNorm = normKey(targetKalurahan);
+    const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
+    const parentKap = dim ? normKey(dim.kecamatan) : '';
+    const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+
+    if (isYearSelected && targetSetYear === '2024' && isPendingKap) {
+      settlementHa = 'Data belum tersedia';
+      settlementDisplay = 'Data belum tersedia';
+      settlementSubText = `Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP (${dim?.kecamatan || 'Kapanewon'})`;
+    } else {
+      const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
+      const matchRow = kalRows.find(r => String(r.tahun) === targetSetYear);
+      if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+        const rawNum = Number(matchRow.luas_permukiman_raw);
+        settlementHa = formatNumber(rawNum, 2);
+        settlementDisplay = `${settlementHa} ha`;
+        settlementSubText = `Tahun ${matchRow.tahun} · Data Resmi Permukiman`;
+      } else {
+        settlementHa = 'Data belum tersedia';
+        settlementDisplay = 'Data belum tersedia';
+        settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+      }
     }
   } else {
-    const kapRows = settlementKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === normKey(targetKapanewon));
-    const matchRow = kapRows.find(r => String(r.tahun) === targetSetYear) || kapRows.find(r => String(r.tahun) === '2023');
-    if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
-      const rawNum = Number(matchRow.luas_permukiman_raw);
-      settlementHa = formatNumber(rawNum, 2);
-      settlementDisplay = `${settlementHa} ha`;
-      settlementSubText = `Tahun ${matchRow.tahun} · Rekapitulasi Kapanewon`;
+    const kapNorm = normKey(targetKapanewon);
+    const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
+
+    if (isYearSelected && targetSetYear === '2024' && isPendingKap) {
+      settlementHa = 'Data belum tersedia';
+      settlementDisplay = 'Data belum tersedia';
+      settlementSubText = 'Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP';
+    } else {
+      const kapRows = settlementKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
+      const matchRow = kapRows.find(r => String(r.tahun) === targetSetYear);
+      if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+        const rawNum = Number(matchRow.luas_permukiman_raw);
+        settlementHa = formatNumber(rawNum, 2);
+        settlementDisplay = `${settlementHa} ha`;
+        settlementSubText = `Tahun ${matchRow.tahun} · Rekapitulasi Kapanewon`;
+      } else {
+        settlementHa = 'Data belum tersedia';
+        settlementDisplay = 'Data belum tersedia';
+        settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+      }
     }
   }
 
@@ -3305,12 +3390,38 @@ async function renderStationMiniMap() {
           const mean = stationStat ? formatNumber(stationStat.mean_mm, 2) : '-';
           const max = stationStat ? formatNumber(stationStat.max_mm, 2) : '-';
 
+          const isSedayu = (p.nama_stasiun || '').toLowerCase().includes('sedayu');
+          const periodBadge = isSedayu
+            ? '<strong style=\"color: #D97706;\">48 / 60 bln (2025 n/a)</strong>'
+            : '<strong style=\"color: #10B981;\">60 / 60 bln (Lengkap 5 Thn)</strong>';
+
+          const extremeNote = Number(stationStat?.max_mm || 0) > 2000
+            ? '<strong style=\"color: #EF4444;\">Perlu Telaah Agregat (&gt;2.000 mm)</strong>'
+            : '<strong style=\"color: #10B981;\">Observasi Bulanan Normal</strong>';
+
           layer.bindPopup(`
-            <div class="custom-popup-content">
-              <div class="popup-title">${p.nama_stasiun}</div>
-              <div class="popup-row"><span>Rata-rata:</span> <strong>${mean} mm</strong></div>
-              <div class="popup-row"><span>Maksimum:</span> <strong>${max} mm</strong></div>
-              <div class="popup-row"><span>Koordinat:</span> <strong>EPSG:4326 Valid</strong></div>
+            <div class=\"custom-popup-content\" style=\"min-width: 230px; font-size: 12px; line-height: 1.5;\">
+              <div class=\"popup-title\" style=\"font-weight: 700; font-size: 13.5px; margin-bottom: 6px; border-bottom: 1px solid #CBD5E1; padding-bottom: 4px;\">
+                ${p.nama_stasiun}
+              </div>
+              <div class=\"popup-row\" style=\"display: flex; justify-content: space-between; margin-bottom: 3px;\">
+                <span>Validasi Koordinat:</span> <strong style=\"color: #10B981;\">EPSG:4326 Valid</strong>
+              </div>
+              <div class=\"popup-row\" style=\"display: flex; justify-content: space-between; margin-bottom: 3px;\">
+                <span>Kelengkapan Periode:</span> ${periodBadge}
+              </div>
+              <div class=\"popup-row\" style=\"display: flex; justify-content: space-between; margin-bottom: 3px;\">
+                <span>Rata-rata Tercatat:</span> <strong>${mean} mm</strong>
+              </div>
+              <div class=\"popup-row\" style=\"display: flex; justify-content: space-between; margin-bottom: 3px;\">
+                <span>Maksimum Tercatat:</span> <strong>${max} mm</strong>
+              </div>
+              <div class=\"popup-row\" style=\"display: flex; justify-content: space-between; margin-bottom: 3px;\">
+                <span>Validasi Nilai:</span> ${extremeNote}
+              </div>
+              <div class=\"popup-note\" style=\"font-size: 10px; color: #64748B; margin-top: 6px; border-top: 1px dashed #CBD5E1; padding-top: 4px;\">
+                *Titik jaringan hidrometeorologi independen lintas batas wilayah.
+              </div>
             </div>
           `);
         }
@@ -3993,14 +4104,19 @@ function renderSettlementComboChart() {
 
   const longKal = sources.value.settlementKalurahanLong ?? [];
   const longKap = sources.value.settlementKapanewonLong ?? [];
-  let labels = ['2020', '2021', '2022', '2023', '2024'];
+  let labels = ['2020', '2021', '2022', '2023', '2024*'];
   let barData = [];
   let lineData = [];
+  const isCountyLevel = selectedKalurahan.value === 'all' && selectedKapanewon.value === 'all';
 
   if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
+    const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
+    const parentKap = dim ? normKey(dim.kecamatan) : '';
+    const isParentPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
     const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-    barData = labels.map(yr => {
+    barData = ['2020', '2021', '2022', '2023', '2024'].map(yr => {
+      if (yr === '2024' && isParentPending) return null;
       const match = kalRows.find(r => String(r.tahun) === yr);
       return (match && match.luas_permukiman_raw !== undefined && match.luas_permukiman_raw !== null && match.luas_permukiman_raw !== '')
         ? Number(Number(match.luas_permukiman_raw || match.luas || 0).toFixed(2))
@@ -4008,18 +4124,19 @@ function renderSettlementComboChart() {
     });
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
+    const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
     const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
-    barData = labels.map(yr => {
+    barData = ['2020', '2021', '2022', '2023', '2024'].map(yr => {
+      if (yr === '2024' && isPendingKap) return null;
       const match = kapRows.find(r => String(r.tahun) === yr);
-      if (match && match.luas_permukiman_raw !== undefined && match.luas_permukiman_raw !== null && match.luas_permukiman_raw !== '') {
-        return Number(Number(match.luas_permukiman_raw || match.luas || 0).toFixed(2));
-      }
-      return null;
+      return (match && match.luas_permukiman_raw !== undefined && match.luas_permukiman_raw !== null && match.luas_permukiman_raw !== '')
+        ? Number(Number(match.luas_permukiman_raw || match.luas || 0).toFixed(2))
+        : null;
     });
   } else {
-    // Seluruh Kabupaten Bantul (historis 2020-2024, 17 Kapanewon tervalidasi penuh 100%)
+    // Seluruh Kabupaten Bantul (historis 2020-2023 resmi 17 Kapanewon, 2024 data berjalan 13 Kapanewon)
     const valid2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
-    const sum2024 = valid2024.length > 0 ? Number(valid2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2)) : 1172.57;
+    const sum2024 = valid2024.length > 0 ? Number(valid2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2)) : null;
     barData = [994.11, 994.13, 956.42, 900.00, sum2024];
   }
 
@@ -4028,11 +4145,25 @@ function renderSettlementComboChart() {
     if (idx === 0 || val === null) return 0;
     const prev = barData[idx - 1];
     if (prev === null || prev === 0) return null;
+    // Pada tingkat kabupaten, 2024 (13 Kapanewon) dibandingkan secara like-for-like terhadap 2023
+    if (idx === 4 && isCountyLevel) {
+      const sum2023LFL = Number(settlementTableSummary.value.sum2023LikeForLike);
+      if (sum2023LFL > 0) {
+        return Number((((val - sum2023LFL) / sum2023LFL) * 100).toFixed(1));
+      }
+      return null;
+    }
     return Number((((val - prev) / prev) * 100).toFixed(1));
   });
 
-  const barBgColors = barData.map(() => '#3B82F6');
-  const barBorders = barData.map(() => '#2563EB');
+  const barBgColors = barData.map((_, idx) => {
+    if (idx === 4 && isCountyLevel) return '#F59E0B'; // Amber untuk data berjalan / sebagian terdata
+    return '#3B82F6';
+  });
+  const barBorders = barData.map((_, idx) => {
+    if (idx === 4 && isCountyLevel) return '#D97706';
+    return '#2563EB';
+  });
 
   replaceChart('settlement-combo-chart', {
     type: 'bar',
@@ -4074,9 +4205,19 @@ function renderSettlementComboChart() {
           callbacks: {
             afterLabel: (ctx) => {
               if (ctx.dataIndex === 4) {
-                return 'Status: Tervalidasi Penuh 100% (17 Kapanewon).';
+                if (isCountyLevel) {
+                  return [
+                    `Status: Data Berjalan (${settlementTableSummary.value.validCount2024} dari ${settlementTableSummary.value.totalCount} Kapanewon)`,
+                    `Like-for-like vs 2023: +${settlementTableSummary.value.pctLikeForLike}%`,
+                    '4 Kapanewon pending: Dlingo, Piyungan, Pleret, Sedayu'
+                  ];
+                }
+                if (barData[ctx.dataIndex] === null) {
+                  return 'Status: Data 2024 belum tersedia pada sumber (Menunggu survei lapangan DPUPKP)';
+                }
+                return 'Status: Tervalidasi 2024';
               }
-              return '';
+              return 'Status: Rekapitulasi Resmi (17 Kapanewon)';
             }
           }
         }
@@ -4602,7 +4743,7 @@ onBeforeUnmount(() => {
                     @change="onGlobalYearChange"
                   >
                     <option value="all">Semua Periode / Multi-Tahun</option>
-                    <option v-for="y in yearList" :key="y.value" :value="y.value">
+                    <option v-for="y in yearList" :key="y.value" :value="y.value" :disabled="!y.available">
                       {{ y.label }}
                     </option>
                   </select>
@@ -5078,8 +5219,16 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="filter-action-buttons">
-                <button type="button" class="btn-apply-filter" @click="applyFilters">
+                <button type="button" class="btn-apply-filter" title="Terapkan filter ke peta dan grafik" @click="applyFilters">
                   <Filter :size="13" /> Terapkan Filter
+                </button>
+                <button
+                  type="button"
+                  class="btn-reset-filter-beranda"
+                  title="Kembalikan semua filter Beranda ke kondisi default"
+                  @click="resetGlobalFilters"
+                >
+                  <RotateCcw :size="13" />
                 </button>
               </div>
 
@@ -6221,7 +6370,7 @@ onBeforeUnmount(() => {
           <PageHero
             eyebrow="MODUL KETERPAPARAN WILAYAH"
             title="Dinamika Permukiman Rawan Banjir"
-            description="Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode 2020–2023."
+            description="Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode 2020–2024 (Data resmi 2020–2023 &amp; data berjalan 2024)."
             :metrics="heroMetricsSettlement"
             :wallpaper-url="wallpaperUrl"
           />
@@ -6280,15 +6429,15 @@ onBeforeUnmount(() => {
               <article class="insight-card">
                 <div class="insight-card-top">
                   <span class="insight-icon-pill"><Clock :size="15" /></span>
-                  <span class="insight-card-title">Kelengkapan Data 2024</span>
+                  <span class="insight-card-title">Status Data 2024</span>
                 </div>
-                <div class="insight-metric-highlight" style="font-size: 14px; color: #059669;">
-                  17 / 17 Kapanewon (100%)
+                <div class="insight-metric-highlight" style="font-size: 14px; color: #D97706;">
+                  {{ settlementTableSummary.validCount2024 }} / 17 Kapanewon ({{ ((settlementTableSummary.validCount2024 / 17) * 100).toFixed(1) }}%)
                 </div>
                 <p class="insight-desc-sentence">
-                  Data permukiman rawan 2024 tuntas tervalidasi mencakup seluruh 17 Kapanewon (100%). Total keterpaparan resmi tercatat 1.172,57 ha.
+                  Data tahun 2024 berstatus data berjalan (terdata {{ settlementTableSummary.validCount2024 }} Kapanewon: {{ settlementTableSummary.sum2024 }} ha). 4 Kapanewon menunggu pemutakhiran lapangan dinas teknis.
                 </p>
-                <span class="insight-source-tag">Status: Tervalidasi Penuh 100% (17 Kapanewon)</span>
+                <span class="insight-source-tag">Status: Data Berjalan (13/17 Kapanewon)</span>
               </article>
             </div>
           </section>
@@ -6300,8 +6449,8 @@ onBeforeUnmount(() => {
                 <Database :size="16" />
                 <span>Status Verifikasi &amp; Pengawalan Satu Data Permukiman 2024</span>
               </span>
-              <span class="badge-recorded" style="font-size: 11px;">
-                Tervalidasi 100% Satu Data
+              <span class="badge-risk badge-risk-medium" style="font-size: 11px;">
+                Data Berjalan (13/17 Terdata)
               </span>
             </div>
 
@@ -6309,42 +6458,42 @@ onBeforeUnmount(() => {
               <!-- Kolom 1: Progress Kelengkapan -->
               <div class="governance-box">
                 <div class="governance-box-title">
-                  <CheckCircle2 :size="14" style="color: #059669;" />
-                  <span>Progres Kelengkapan Spasial</span>
+                  <Clock :size="14" style="color: #D97706;" />
+                  <span>Progres Kelengkapan Wilayah</span>
                 </div>
-                <div class="like-metric-highlight" style="color: #059669;">
-                  17 dari 17 Kapanewon (100%)
+                <div class="like-metric-highlight" style="color: #D97706;">
+                  {{ settlementTableSummary.validCount2024 }} dari 17 Kapanewon (76,5%)
                 </div>
                 <div class="geo-progress-bar-bg" style="height: 6px; margin: 8px 0;">
-                  <div class="geo-progress-bar-fill" style="width: 100%; background: #059669;"></div>
+                  <div class="geo-progress-bar-fill" :style="{ width: ((settlementTableSummary.validCount2024 / 17) * 100).toFixed(1) + '%', background: '#D97706' }"></div>
                 </div>
                 <p class="like-metric-sub">
-                  Seluruh 17 Kapanewon telah terekonsiliasi spasial &amp; tabular pada API WFS GeoServer Geoportal Bantul.
+                  13 Kapanewon terekonsiliasi spasial &amp; tabular pada API WFS GeoServer Geoportal Bantul.
                 </p>
               </div>
 
               <!-- Kolom 2: 4 Kapanewon Pending -->
               <div class="governance-box">
                 <div class="governance-box-title">
-                  <CheckCircle2 :size="14" style="color: #059669;" />
-                  <span>Pemutakhiran 4 Kapanewon Tervalidasi (Dlingo, Piyungan, Pleret, Sedayu)</span>
+                  <AlertCircle :size="14" style="color: #D97706;" />
+                  <span>4 Kapanewon Pending Pemutakhiran (Dlingo, Piyungan, Pleret, Sedayu)</span>
                 </div>
                 <div class="pending-chips-wrap">
-                  <span class="badge-recorded" style="padding: 4px 8px;" title="Tervalidasi 2024: 72,00 ha">
-                    Dlingo (72 ha)
+                  <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
+                    Dlingo (Pending)
                   </span>
-                  <span class="badge-recorded" style="padding: 4px 8px;" title="Tervalidasi 2024: 36,00 ha">
-                    Piyungan (36 ha)
+                  <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
+                    Piyungan (Pending)
                   </span>
-                  <span class="badge-recorded" style="padding: 4px 8px;" title="Tervalidasi 2024: 60,00 ha">
-                    Pleret (60 ha)
+                  <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
+                    Pleret (Pending)
                   </span>
-                  <span class="badge-recorded" style="padding: 4px 8px;" title="Tervalidasi 2024: 48,00 ha">
-                    Sedayu (48 ha)
+                  <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
+                    Sedayu (Pending)
                   </span>
                 </div>
                 <p class="like-metric-sub" style="margin-top: 8px;">
-                  Sesuai prinsip Satu Data Bantul, data 4 Kapanewon telah terekonsiliasi penuh dan melengkapi total paparan resmi 2024 tanpa nilai kosong.
+                  Sesuai prinsip Satu Data Bantul, data 4 Kapanewon tidak diisi estimasi buatan demi menjaga akuntabilitas data resmi pemda.
                 </p>
               </div>
 
@@ -6352,13 +6501,13 @@ onBeforeUnmount(() => {
               <div class="governance-box">
                 <div class="governance-box-title">
                   <TrendingUp :size="14" style="color: var(--blue-600);" />
-                  <span>Dinamika Luas Resmi Kabupaten (17 Kapanewon)</span>
+                  <span>Analisis Like-for-Like (13 Kapanewon)</span>
                 </div>
                 <div class="like-metric-highlight" style="color: #DC2626;">
                   {{ settlementTableSummary.sum2024 }} ha (+{{ settlementTableSummary.pctLikeForLike }}%)
                 </div>
                 <p class="like-metric-sub">
-                  Luas permukiman rawan total naik dari <strong>{{ settlementTableSummary.sum2023 }} ha</strong> (2023) menjadi <strong>{{ settlementTableSummary.sum2024 }} ha</strong> (2024). Peningkatan tertinggi terjadi di Srandakan (225,1 ha) dan Pundong (160,3 ha).
+                  Pada 13 Kapanewon yang sama, luas terdata naik dari <strong>{{ settlementTableSummary.sum2023LikeForLike }} ha</strong> (2023) menjadi <strong>{{ settlementTableSummary.sum2024 }} ha</strong> (2024). Tren resmi kabupaten tetap <strong>{{ settlementTableSummary.sum2023 }} ha</strong> (2023).
                 </p>
               </div>
             </div>
@@ -6371,7 +6520,7 @@ onBeforeUnmount(() => {
                 <canvas id="settlement-combo-chart" aria-label="Grafik Combo Permukiman"></canvas>
               </div>
               <div class="chart-card-foot">
-                <span>Sumber: Rekapitulasi Historis Resmi 2020–2024 (17 Kapanewon)</span>
+                <span>Sumber: Rekapitulasi 2020–2023 (17 Kapanewon Resmi) &amp; 2024 (13 Kapanewon Terdata)</span>
                 <span>Satuan: Hektar (ha) &amp; Persen (%)</span>
               </div>
             </article>
@@ -6473,11 +6622,11 @@ onBeforeUnmount(() => {
                       2023 (ha)
                       <span v-if="settlementTableSortKey === 'val2023'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
                     </th>
-                    <th style="text-align: right; cursor: pointer;" @click="setSettlementTableSort('val2024')">
-                      2024 (ha)
+                    <th style="text-align: right; cursor: pointer;" title="13 dari 17 Kapanewon terdata resmi" @click="setSettlementTableSort('val2024')">
+                      2024 (ha)*
                       <span v-if="settlementTableSortKey === 'val2024'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
                     </th>
-                    <th style="text-align: right; cursor: pointer;" @click="setSettlementTableSort('diff2024_2023')">
+                    <th style="text-align: right; cursor: pointer;" title="Perubahan luas tahun 2023 ke 2024" @click="setSettlementTableSort('diff2024_2023')">
                       Dinamika 23–24
                       <span v-if="settlementTableSortKey === 'diff2024_2023'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
                     </th>
@@ -6518,7 +6667,7 @@ onBeforeUnmount(() => {
                     </td>
                     <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
                       <span v-if="row.has2024" style="color: var(--blue-600);">{{ formatNumber(row.val2024, 2) }}</span>
-                      <span v-else style="color: var(--text-muted); font-style: italic; font-size: 11px;">Belum masuk</span>
+                      <span v-else class="badge-pending" title="Data 2024 belum tersedia pada sumber (Menunggu survei lapangan DPUPKP)">Belum masuk</span>
                     </td>
                     <td style="text-align: right; font-variant-numeric: tabular-nums;">
                       <template v-if="row.has2024 && row.diff2024_2023 !== null">
@@ -6528,36 +6677,36 @@ onBeforeUnmount(() => {
                         </span>
                       </template>
                       <template v-else>
-                        <span style="color: var(--text-muted);">-</span>
+                        <span style="color: var(--text-muted); font-size: 12px;" title="Tidak dihitung karena data 2024 belum tersedia">-</span>
                       </template>
                     </td>
                     <td style="text-align: center;">
-                      <span v-if="row.has2024" class="badge-recorded">Tercatat</span>
-                      <span v-else class="badge-pending">Menunggu Data</span>
+                      <span v-if="row.has2024" class="badge-recorded" title="Data resmi terekam pada pembaruan 2024">Tercatat</span>
+                      <span v-else class="badge-pending" title="Menunggu pemutakhiran survei lapangan DPUPKP">Pending</span>
                     </td>
                   </tr>
                 </tbody>
                 <tfoot>
                   <tr style="background: var(--bg-card-subtle); font-weight: 700; border-top: 2px solid var(--border-subtle);">
-                    <td colspan="2" style="text-align: left; padding: 10px 14px;">Total Kabupaten (17 Kapanewon)</td>
+                    <td colspan="2" style="text-align: left; padding: 10px 14px;">Total Luas Terdata (ha)</td>
                     <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2020 }}</td>
                     <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2021 }}</td>
                     <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2022 }}</td>
                     <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2023 }}</td>
-                    <td style="text-align: right; color: var(--blue-600); font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2024 }}</td>
-                    <td style="text-align: right; font-variant-numeric: tabular-nums; color: #EF4444;">
-                      +{{ settlementTableSummary.diffLikeForLike }} ha (+{{ settlementTableSummary.pctLikeForLike }}%)
+                    <td style="text-align: right; color: var(--blue-600); font-variant-numeric: tabular-nums;" title="Total dari 13 Kapanewon terdata">{{ settlementTableSummary.sum2024 }}*</td>
+                    <td style="text-align: right; font-variant-numeric: tabular-nums; color: #EF4444;" title="Dihitung secara Like-for-Like pada 13 Kapanewon yang sama">
+                      +{{ settlementTableSummary.diffLikeForLike }} ha (+{{ settlementTableSummary.pctLikeForLike }}%)*
                     </td>
-                    <td style="text-align: center; font-size: 11px; color: var(--text-muted);">
-                      17/17 Valid (100%)
+                    <td style="text-align: center; font-size: 11px; font-weight: 600; color: #D97706;">
+                      {{ settlementTableSummary.validCount2024 }}/{{ settlementTableSummary.totalCount }} ({{ ((settlementTableSummary.validCount2024 / settlementTableSummary.totalCount) * 100).toFixed(1) }}%)
                     </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
 
-            <p style="font-size: 11px; color: var(--text-muted); margin-top: 10px; line-height: 1.4;">
-              *Catatan Angka 2024: Mencakup seluruh 17 Kapanewon di Kabupaten Bantul (Tervalidasi Penuh 100%).
+            <p style="font-size: 11.5px; color: var(--text-muted); margin-top: 10px; line-height: 1.5;">
+              * <strong>Catatan Data 2024</strong>: Mencakup <strong>{{ settlementTableSummary.validCount2024 }} dari {{ settlementTableSummary.totalCount }} Kapanewon</strong> ({{ settlementTableSummary.sum2024 }} ha). Data 4 Kapanewon (Dlingo, Piyungan, Pleret, Sedayu) belum tersedia pada sumber resmi (menunggu pemutakhiran survei lapangan dinas teknis DPUPKP). Kolom Dinamika 23–24 pada baris total dihitung secara <em>like-for-like</em> pada 13 Kapanewon yang sama (2023: {{ settlementTableSummary.sum2023LikeForLike }} ha vs 2024: {{ settlementTableSummary.sum2024 }} ha) untuk mencegah distorsi analisis perbandingan tahunan.
             </p>
           </article>
 
@@ -6598,8 +6747,16 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else>
+          <!-- Notice jika Kapanewon dipilih (Jaringan stasiun lintas batas) -->
+          <div v-if="selectedKapanewon !== 'all'" class="station-coverage-badge-alert" style="margin-bottom: 20px; background: rgba(59, 130, 246, 0.08); border-left: 4px solid #3B82F6; padding: 12px 16px; border-radius: 6px; display: flex; align-items: flex-start; gap: 10px;">
+            <Info :size="16" style="color: var(--blue-600); flex-shrink: 0; margin-top: 2px;" />
+            <span style="font-size: 13px; line-height: 1.5; color: var(--text-default);">
+              Filter Kapanewon Aktif (<strong>{{ selectedKapanewon }}</strong>): Jaringan stasiun hidrometeorologi beroperasi secara lintas batas wilayah administrasi untuk memantau daerah aliran sungai (DAS). 9 titik stasiun pemantau berkoordinat resmi tetap ditampilkan secara utuh sebagai referensi jaringan kabupaten.
+            </span>
+          </div>
+
           <section class="insights-section">
-            <h3 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun & Anomali Data</span></h3>
+            <h3 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun &amp; Status Verifikasi</span></h3>
             <div class="insights-grid-two insights-grid">
               <article class="insight-card">
                 <div class="insight-card-top">
@@ -6616,21 +6773,96 @@ onBeforeUnmount(() => {
               <article class="insight-card">
                 <div class="insight-card-top">
                   <span class="insight-icon-pill"><AlertCircle :size="15" /></span>
-                  <span class="insight-card-title">Anomali Observasi Tercatat</span>
+                  <span class="insight-card-title">Status Kelengkapan Periode 2021–2025</span>
                 </div>
-                <div class="insight-metric-highlight">65 & 78 Bulan Observasi</div>
+                <div class="insight-metric-highlight">8 Tuntas (60 bln) · 1 Sebagian (Sedayu 48 bln)</div>
                 <p class="insight-desc-sentence">
-                  Jumlah observasi tercatat 65 bulan (8 stasiun) dan 78 bulan (Sedayu), melebihi 60 bulan periode 2021–2025. Memerlukan verifikasi rentang sumber.
+                  8 stasiun mencatat 60 bulan observasi lengkap (2021–2025). Stasiun Sedayu mencatat 48 bulan (2021–2024) dan menunggu pemutakhiran tahun 2025 (12 bulan n/a). Rekaman sumber mencakup indikator akumulasi tahunan yang memerlukan pemisahan dari pengamatan bulanan.
                 </p>
-                <span class="insight-source-tag">Status: Ditandai "Perlu Verifikasi"</span>
+                <span class="insight-source-tag">Status: 8 Tuntas · Sedayu Menunggu 2025</span>
               </article>
             </div>
           </section>
+
+          <!-- Status Verifikasi Data Stasiun Curah Hujan (4 Dimensi Terpisah) -->
+          <article class="card-container governance-card" style="margin-bottom: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+              <span class="panel-title" style="margin-bottom: 0;">
+                <ShieldCheck :size="16" />
+                <span>Panduan Verifikasi Data Stasiun Curah Hujan (4 Dimensi Terpisah)</span>
+              </span>
+              <span class="badge-risk badge-risk-medium" style="font-size: 11px;">
+                QC Status: Telaah 4 Dimensi
+              </span>
+            </div>
+
+            <div class="governance-grid" style="grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));">
+              <!-- Dimensi 1: Validasi Koordinat -->
+              <div class="governance-box">
+                <div class="governance-box-title">
+                  <MapPin :size="14" style="color: #10B981;" />
+                  <span>1. Validasi Koordinat Spasial</span>
+                </div>
+                <div class="like-metric-highlight" style="color: #10B981; font-size: 15px;">
+                  9 Titik Resmi (EPSG:4326)
+                </div>
+                <p class="like-metric-sub">
+                  Koordinat 9 stasiun terverifikasi resmi pada WFS Geoportal (geonode:poshujan_pt_5k). 13 pos Satu Data lainnya disajikan tabular murni tanpa mengarang koordinat spekulatif.
+                </p>
+              </div>
+
+              <!-- Dimensi 2: Kelengkapan Periode -->
+              <div class="governance-box">
+                <div class="governance-box-title">
+                  <Clock :size="14" style="color: #3B82F6;" />
+                  <span>2. Kelengkapan Periode (2021–2025)</span>
+                </div>
+                <div class="like-metric-highlight" style="color: #3B82F6; font-size: 15px;">
+                  8 Tuntas (60/60) · Sedayu (48/60)
+                </div>
+                <p class="like-metric-sub">
+                  8 stasiun memenuhi periode 60 bulan. Stasiun Sedayu memiliki 48 bulan tercatat (2021–2024); periode 2025 belum tercatat pada sumber resmi (12 bulan n/a).
+                </p>
+              </div>
+
+              <!-- Dimensi 3: Validitas Nilai Pengamatan -->
+              <div class="governance-box">
+                <div class="governance-box-title">
+                  <FileSpreadsheet :size="14" style="color: #D97706;" />
+                  <span>3. Validitas Nilai &amp; Ekstrem</span>
+                </div>
+                <div class="like-metric-highlight" style="color: #D97706; font-size: 15px;">
+                  Perlu Telaah Agregat
+                </div>
+                <p class="like-metric-sub">
+                  Nilai maksimum ekstrem (Gedongan 5.594 mm, Piyungan 4.055 mm) perlu ditinjau apakah akumulasi tahunan atau puncak hujan ekstrem sebelum dipisah secara permanen.
+                </p>
+              </div>
+
+              <!-- Dimensi 4: Relasi Wilayah -->
+              <div class="governance-box">
+                <div class="governance-box-title">
+                  <Compass :size="14" style="color: #8B5CF6;" />
+                  <span>4. Relasi Stasiun vs Wilayah</span>
+                </div>
+                <div class="like-metric-highlight" style="color: #8B5CF6; font-size: 15px;">
+                  Jaringan Lintas Batas
+                </div>
+                <p class="like-metric-sub">
+                  Stasiun adalah titik observasi hidrometeorologi independen. Filter Kalurahan dinonaktifkan untuk mencegah agregasi paksa yang menyesatkan.
+                </p>
+              </div>
+            </div>
+          </article>
 
           <!-- Peta Mini Berdampingan dengan Tabel (Tanpa Scroll Internal) -->
           <div class="two-col-grid">
             <article class="card-container">
               <span class="panel-title"><MapPinned :size="15" /><span>Peta Sebaran 9 Titik Stasiun Pemantau</span></span>
+              <div class="station-coverage-badge-alert">
+                <Info :size="14" style="color: var(--blue-600); flex-shrink: 0; margin-top: 2px;" />
+                <span>Menampilkan <strong>9 Stasiun</strong> dengan Koordinat Spasial Geoportal. <strong>13 Pos Pantau Tambahan</strong> disajikan secara Tabular Observasi demi menjaga akurasi spasial tanpa koordinat spekulatif.</span>
+              </div>
               <div class="station-mini-map-wrap">
                 <div id="station-mini-map"></div>
               </div>
@@ -6641,30 +6873,78 @@ onBeforeUnmount(() => {
             </article>
 
             <article class="card-container">
-              <span class="panel-title"><CloudRain :size="15" /><span>Tabel Parameter Pengamatan 9 Stasiun</span></span>
+              <div class="table-header-flex" style="margin-bottom: 12px;">
+                <div>
+                  <span class="panel-title">
+                    <CloudRain :size="15" />
+                    <span>Tabel Parameter Pengamatan 9 Stasiun</span>
+                  </span>
+                  <p class="table-subtitle-text" style="margin: 0; font-size: 11.5px; color: var(--text-muted);">
+                    Status koordinat, kelengkapan periode (target 60 bln), dan telaah nilai ekstrem disajikan terpisah.
+                  </p>
+                </div>
+              </div>
               <table class="top10-table">
                 <thead>
                   <tr>
                     <th>Stasiun</th>
-                    <th>Observasi</th>
+                    <th>Koordinat</th>
+                    <th>Periode</th>
                     <th style="text-align: right">Rata-rata (mm)</th>
                     <th style="text-align: right">Maksimum (mm)</th>
+                    <th style="text-align: center">Status Verifikasi</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-if="(analytics.stations ?? []).length === 0">
-                    <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 24px; font-size: 13px;">
+                    <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px; font-size: 13px;">
                       Data pengamatan 9 stasiun belum tersedia.
                     </td>
                   </tr>
                   <tr v-for="st in (analytics.stations ?? [])" :key="st.nama_stasiun">
                     <td><strong>{{ st.nama_stasiun }}</strong></td>
                     <td>
-                      <span>{{ st.jumlah_record }} bln</span>
-                      <span class="badge-risk badge-risk-medium" style="margin-left: 4px; font-size: 8.5px">Perlu Verifikasi</span>
+                      <span class="badge-core-station" title="Koordinat resmi terverifikasi dari WFS Geoportal Bantul (EPSG:4326)">
+                        Valid (WFS)
+                      </span>
                     </td>
-                    <td style="text-align: right; font-weight: 700">{{ formatNumber(st.mean_mm, 2) }}</td>
-                    <td style="text-align: right; color: var(--risk-high)">{{ formatNumber(st.max_mm, 2) }}</td>
+                    <td>
+                      <div v-if="(st.nama_stasiun || '').toLowerCase().includes('sedayu')">
+                        <span class="badge-risk badge-risk-medium" style="font-size: 10px;" title="Tercatat 48 bulan observasi (2021–2024). Tahun 2025 belum tercatat pada sumber resmi (12 bulan n/a).">
+                          48 / 60 bln
+                        </span>
+                        <span style="display: block; font-size: 9.5px; color: #D97706; margin-top: 2px;">2025 belum terdata</span>
+                      </div>
+                      <div v-else>
+                        <span class="badge-risk badge-risk-low" style="font-size: 10px;" title="Lengkap 60 bulan observasi bulanan (2021–2025). Tercatat 65 record pada sumber karena memuat 5 record indikator tahunan.">
+                          60 / 60 bln
+                        </span>
+                        <span style="display: block; font-size: 9.5px; color: var(--text-muted); margin-top: 2px;">Lengkap 5 Thn</span>
+                      </div>
+                    </td>
+                    <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
+                      {{ formatNumber(st.mean_mm, 2) }}
+                      <span style="display: block; font-size: 9px; color: var(--text-muted); font-weight: normal;" title="Rata-rata rekaman sumber mencakup observasi bulanan dan indikator tahunan">Perlu Telaah</span>
+                    </td>
+                    <td style="text-align: right; font-variant-numeric: tabular-nums;">
+                      <span :style="{ color: Number(st.max_mm) > 2000 ? '#EF4444' : 'var(--risk-high)', fontWeight: '700' }">
+                        {{ formatNumber(st.max_mm, 2) }}
+                      </span>
+                      <span v-if="Number(st.max_mm) > 2000" class="badge-risk badge-risk-high" style="display: block; margin-top: 2px; font-size: 8.5px; width: fit-content; margin-left: auto;" title="Nilai > 2.000 mm mencerminkan indikator akumulasi tahunan pada dataset sumber atau puncak hujan ekstrem. Perlu konfirmasi dinas teknis.">
+                        Telaah Ekstrem
+                      </span>
+                      <span v-else style="display: block; font-size: 9px; color: var(--text-muted);" title="Nilai pengamatan dalam rentang bulanan wajar">
+                        Normal
+                      </span>
+                    </td>
+                    <td style="text-align: center;">
+                      <span v-if="(st.nama_stasiun || '').toLowerCase().includes('sedayu')" class="badge-risk badge-risk-medium" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 48/60 bulan (2025 n/a). Statistik perlu telaah pemisahan agregat.">
+                        Sebagian (2025 n/a)
+                      </span>
+                      <span v-else class="badge-risk badge-risk-low" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 60/60 bulan lengkap. Statistik perlu telaah pemisahan agregat tahunan.">
+                        Koordinat Valid · Telaah Nilai
+                      </span>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -7437,10 +7717,10 @@ onBeforeUnmount(() => {
                   </tr>
                   <tr>
                     <td><strong>Kawasan Permukiman Rawan</strong></td>
-                    <td>2016–2024 (Tren Resmi Penuh)</td>
+                    <td>2020–2023 (Tren Resmi) · 2024 (Data Berjalan)</td>
                     <td>Hektare (ha)</td>
                     <td>Kalurahan &amp; Kapanewon</td>
-                    <td>75/75 Poligon (2024: Tervalidasi Penuh 100% (17 Kapanewon))</td>
+                    <td>75/75 Kalurahan Spasial (2024: 13/17 Kapanewon Terdata)</td>
                     <td><span class="badge-risk badge-risk-verylow">Lulus API WFS</span></td>
                   </tr>
                   <tr>
@@ -7683,7 +7963,7 @@ onBeforeUnmount(() => {
           <span>Dinas Komunikasi dan Informatika Kabupaten Bantul</span>
         </div>
         <div>
-          <span>Data Historis Terverifikasi · Informasi analitik pendukung kebijakan dan mitigasi bencana</span>
+          <span>Data Terakhir Diperbarui: <strong>{{ dataAsOfDate }}</strong> · Informasi analitik pendukung kebijakan dan mitigasi bencana</span>
         </div>
       </footer>
     </main>

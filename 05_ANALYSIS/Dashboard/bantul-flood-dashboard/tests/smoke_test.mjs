@@ -183,38 +183,52 @@ export function createMockDashboardState(payload = {}) {
     } else if (selectedYear.value === '2024') {
       if (selectedKalurahan.value !== 'all') {
         const kalNorm = normKey(selectedKalurahan.value);
-        const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-        const matchRow = kalRows.find(r => String(r.tahun) === '2024');
-        if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
-          settlementHa = formatNumber(Number(matchRow.luas_permukiman_raw || matchRow.luas || 0), 1);
-          settlementSub = `Kalurahan ${selectedKalurahan.value} (2024 · Pendataan belum lengkap)`;
-        } else {
+        const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
+        const parentKap = dim ? normKey(dim.kecamatan) : '';
+        const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+
+        if (isPendingKap) {
           hasSettlementData = false;
-          settlementHa = 'Data belum lengkap untuk tahun ini';
+          settlementHa = 'Data 2024 belum tersedia pada sumber';
           settlementUnit = '';
-          settlementSub = `Kalurahan ${selectedKalurahan.value} (2024)`;
+          settlementSub = `Kapanewon ${dim?.kecamatan || 'induk'} menunggu survei lapangan dinas teknis DPUPKP`;
+        } else {
+          const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
+          const matchRow = kalRows.find(r => String(r.tahun) === '2024');
+          if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+            settlementHa = formatNumber(Number(matchRow.luas_permukiman_raw || matchRow.luas || 0), 1);
+            settlementSub = `Kalurahan ${selectedKalurahan.value} (Tervalidasi 2024)`;
+          } else {
+            hasSettlementData = false;
+            settlementHa = 'Data 2024 belum tersedia pada sumber';
+            settlementUnit = '';
+            settlementSub = `Kalurahan ${selectedKalurahan.value} (2024)`;
+          }
         }
       } else if (selectedKapanewon.value !== 'all') {
         const kapNorm = normKey(selectedKapanewon.value);
+        const isPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
         const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2024');
-        if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
+        if (!isPending && kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
           settlementHa = formatNumber(Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0), 1);
-          settlementSub = `Kapanewon ${selectedKapanewon.value} (2024 · Parsial/13 Kapanewon)`;
+          settlementSub = `Kapanewon ${selectedKapanewon.value} (Tervalidasi 2024)`;
         } else {
           hasSettlementData = false;
-          settlementHa = 'Data belum lengkap untuk tahun ini';
+          settlementHa = 'Data 2024 belum tersedia pada sumber';
           settlementUnit = '';
-          settlementSub = `Kapanewon ${selectedKapanewon.value} (Belum tercatat di 2024)`;
+          settlementSub = `Menunggu pemutakhiran survei lapangan dinas teknis DPUPKP`;
         }
       } else {
         const validRows2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
         if (validRows2024.length > 0) {
           const sumHa = validRows2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0);
           settlementHa = formatNumber(sumHa, 1);
-          settlementSub = 'Tahun 2024 (Data belum lengkap: 13 dari 17 Kapanewon)';
+          settlementSub = validRows2024.length === 17
+            ? 'Tahun 2024 · Tervalidasi Penuh 100% (17 Kapanewon)'
+            : `Tahun 2024 (Data berjalan: ${validRows2024.length} dari 17 Kapanewon terdata)`;
         } else {
           hasSettlementData = false;
-          settlementHa = 'Data belum lengkap untuk tahun ini';
+          settlementHa = 'Data 2024 belum tersedia pada sumber';
           settlementUnit = '';
           settlementSub = 'Tahun 2024';
         }
@@ -372,11 +386,27 @@ export function createMockDashboardState(payload = {}) {
     { label: 'Integritas Geometri', value: '75 / 75', note: '100% Valid' }
   ]);
 
-  const heroMetricsStations = computed(() => [
-    { label: 'Total Stasiun', value: `${kpiData.value.totalStations} Titik`, note: '100% Koordinat Valid' },
-    { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `${stationTopStats.value.topVal} mm/thn` },
-    { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
-  ]);
+  const heroMetricsStations = computed(() => {
+    if (selectedKalurahan.value !== 'all') {
+      return [
+        { label: 'Total Stasiun', value: 'Belum Tervalidasi', note: `Kalurahan ${selectedKalurahan.value} (Tidak terikat poligon)` },
+        { label: 'Curah Tertinggi', value: '-', note: 'Hubungan belum tervalidasi' },
+        { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
+      ];
+    }
+    if (selectedKapanewon.value !== 'all') {
+      return [
+        { label: 'Total Stasiun', value: '9 Titik Jaringan', note: `Titik Pemantau Lintas Batas (${selectedKapanewon.value})` },
+        { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `Rata-rata: ${stationTopStats.value.topVal} mm (Telaah Nilai)` },
+        { label: 'Status Verifikasi', value: '8 Tuntas · 1 Sebagian', note: 'Sedayu 48/60 bln (2025 n/a)' }
+      ];
+    }
+    return [
+      { label: 'Total Stasiun', value: `${kpiData.value.totalStations} Titik Resmi`, note: '100% Koordinat Spasial Valid' },
+      { label: 'Curah Tertinggi', value: stationTopStats.value.topName, note: `Rata-rata: ${stationTopStats.value.topVal} mm (Telaah Nilai)` },
+      { label: 'Kelengkapan Periode', value: '8 Tuntas · 1 Sebagian', note: 'Sedayu 48/60 bln (2025 n/a)' }
+    ];
+  });
 
   const heroMetricsRelation = computed(() => [
     { label: 'Relasi Wilayah', value: '75 / 75 Kalurahan', note: 'Zonasi Spasial Terhubung' },
@@ -773,21 +803,33 @@ async function runSmokeTests() {
   }
 
   // Test 7: Zero-Fallback Prevention (Empty data is NOT masked as 0)
-  console.log('\n--> Scenario 7: Zero-Fallback Prevention (Missing 2024 Kapanewon)');
+  console.log('\n--> Scenario 7: Zero-Fallback Prevention (Missing 2024 Kapanewon & Kalurahan)');
   try {
     const testState = createMockDashboardState(realPayload);
     testState.selectedYear.value = '2024';
     testState.selectedKapanewon.value = 'Dlingo'; // Salah satu dari 4 kapanewon yang missing di 2024
     testState.onGlobalKapanewonChange();
 
-    const kpi = testState.kpiData.value;
+    let kpi = testState.kpiData.value;
     if (kpi.settlementHa === '0' || kpi.settlementHa === '0,0' || kpi.settlementHa === 0) {
       throw new Error(`Missing 2024 settlement for Dlingo was falsely masked as zero (0)!`);
     }
-    if (kpi.settlementHa !== 'Data belum lengkap untuk tahun ini') {
-      throw new Error(`Expected "Data belum lengkap untuk tahun ini", got "${kpi.settlementHa}"`);
+    if (kpi.settlementHa !== 'Data 2024 belum tersedia pada sumber') {
+      throw new Error(`Expected "Data 2024 belum tersedia pada sumber", got "${kpi.settlementHa}"`);
     }
     console.log(`    ✓ Missing 2024 Kapanewon (Dlingo) correctly reports: "${kpi.settlementHa}" without zero-fallback`);
+
+    // Uji juga Kalurahan dalam Kapanewon pending
+    testState.selectedKalurahan.value = 'Dlingo';
+    testState.onGlobalKalurahanChange();
+    kpi = testState.kpiData.value;
+    if (kpi.settlementHa === '0' || kpi.settlementHa === '0,0' || kpi.settlementHa === 0) {
+      throw new Error(`Missing 2024 settlement for Kalurahan Dlingo was falsely masked as zero (0)!`);
+    }
+    if (kpi.settlementHa !== 'Data 2024 belum tersedia pada sumber') {
+      throw new Error(`Expected "Data 2024 belum tersedia pada sumber", got "${kpi.settlementHa}"`);
+    }
+    console.log(`    ✓ Missing 2024 Kalurahan (Dlingo) correctly reports: "${kpi.settlementHa}" without zero-fallback`);
     console.log('\n=== ALL SMOKE TEST SCENARIOS PASSED WITH ZERO REGRESSIONS ===\n');
   } catch (err) {
     console.error(`    ✗ [FAIL] Scenario 7 Zero-Fallback - ${err.message}`);

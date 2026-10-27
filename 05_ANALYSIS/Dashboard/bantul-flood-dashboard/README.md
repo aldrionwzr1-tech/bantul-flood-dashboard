@@ -71,7 +71,7 @@ Aplikasi mengandalkan 4 service utama yang memisahkan tanggung jawab domain seca
 ## 4. Rangkaian Pengujian (Testing)
 
 ```powershell
-# Jalankan test suite PHPUnit (55 tests / 1.188 asersi)
+# Jalankan test suite PHPUnit (70 tests / 1.759 asersi)
 php artisan test
 
 # Jalankan pengujian reaktivitas antarmuka 8 halaman

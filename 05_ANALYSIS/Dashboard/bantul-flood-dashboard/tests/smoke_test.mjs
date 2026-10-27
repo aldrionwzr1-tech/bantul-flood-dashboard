@@ -6,9 +6,20 @@
  * 3. Reset filter state integrity
  * 4. Zero-fallback prevention (empty data is not masked as 0)
  * 5. Multi-page hero metrics & edge case safety
+ *
+ * Mode Offline (CI/CD):
+ *   Jika server Laravel tidak aktif, tes secara otomatis memuat fixture statis dari
+ *   tests/fixture_full.json yang direkam dari data produksi aktual. Semua 8 skenario
+ *   tetap dapat diverifikasi penuh tanpa memerlukan server yang sedang berjalan.
  */
 
 import { ref, computed } from 'vue';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 export function createMockDashboardState(payload = {}) {
   const sources = ref(payload.sources ?? {});
@@ -981,20 +992,41 @@ async function runSmokeTests() {
 
   console.log('--> Scenario 1: Real Payload (fetching from local dashboard API)');
   let realPayload = {};
+  let payloadSource = 'none';
+
   for (const url of ['http://127.0.0.1:8000/api/dashboard', 'http://127.0.0.1:8001/api/dashboard']) {
     try {
-      const res = await fetch(url);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
       if (res.ok) {
         realPayload = await res.json();
+        payloadSource = url;
         console.log(`    ✓ Real payload fetched successfully from ${url}.`);
         break;
       }
     } catch (e) {
-      // try next port
+      // try next port or fall through to static fixture
     }
   }
+
   if (!realPayload.sources) {
-    console.log('    ! Local serve not reachable, using empty fallback');
+    // --- Offline Fallback: load static fixture recorded from production API ---
+    // fixture_full.json stores the full API payload shape: { sources, analytics, geospatial, limitations }
+    const fixturePath = join(__dirname, 'fixture_full.json');
+    try {
+      const raw = readFileSync(fixturePath, 'utf8');
+      const fixture = JSON.parse(raw);
+      // fixture is already shaped as the full /api/dashboard payload
+      realPayload = fixture;
+      payloadSource = `static fixture (${fixturePath})`;
+      console.log(`    ✓ Loaded static fixture from ${fixturePath}.`);
+      console.log(`      dimWilayah: ${fixture.sources?.dimWilayah?.length}, riskRecords: ${fixture.sources?.riskRecords?.length}, settlementKalurahanLong: ${fixture.sources?.settlementKalurahanLong?.length}, analytics.settlement: ${fixture.analytics?.settlement?.length}`);
+    } catch (e) {
+      console.log(`    ! Fixture not found at ${fixturePath}: ${e.message}`);
+      console.log('    ! Falling back to empty payload \u2014 Scenarios 4, 5, 8 may not fully validate.');
+    }
   }
 
   const realState = createMockDashboardState(realPayload);

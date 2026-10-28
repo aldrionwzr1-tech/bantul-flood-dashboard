@@ -1648,14 +1648,14 @@ p {
 
 .filter-action-buttons {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: -4px;
-  margin-bottom: -4px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  margin-bottom: 2px;
 }
 
 .btn-apply-filter {
-  width: 100%;
+  flex: 1;
   padding: 8px 12px;
   border-radius: var(--radius-md);
   background: var(--blue-600);
@@ -1668,11 +1668,51 @@ p {
   gap: 6px;
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
   transition: all 0.18s ease;
+  cursor: pointer;
+  border: none;
 }
 
 .btn-apply-filter:hover {
   background: var(--blue-700);
   transform: translateY(-1px);
+}
+
+.btn-reset-filter-beranda {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.18s ease;
+}
+
+.btn-reset-filter-beranda:hover {
+  background: rgba(239, 68, 68, 0.1);
+  color: #EF4444;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.station-coverage-badge-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: rgba(37, 99, 235, 0.08);
+  border-left: 3px solid var(--blue-600);
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin: 6px 0 12px 0;
+  font-size: 11.5px;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+[data-theme="dark"] .station-coverage-badge-alert {
+  background: rgba(37, 99, 235, 0.15);
+  color: #E2E8F0;
 }
 
 .active-chips-wrap {
@@ -2300,10 +2340,10 @@ p {
   height: 100%;
 }
 
-/* Stepper Stage 1-6 (Data & Sumber) */
+/* Stepper Stage 1-7 (Data & Sumber) */
 .pipeline-stepper {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
   gap: 10px;
 }
 
@@ -2324,6 +2364,10 @@ p {
   text-transform: uppercase;
 }
 
+[data-theme="dark"] .stepper-badge {
+  color: var(--blue-400);
+}
+
 .stepper-name {
   font-size: 11.5px;
   font-weight: 700;
@@ -2336,6 +2380,131 @@ p {
   color: var(--text-muted);
   line-height: 1.35;
   margin-top: 2px;
+}
+
+/* Status Validasi & Quality Gate Cards (Data & Sumber) */
+.status-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.status-item-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  gap: 6px;
+  transition: all 0.18s ease;
+}
+
+.status-item-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.status-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-card-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.3;
+}
+
+.status-card-desc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin: 0;
+}
+
+/* Status Badges for Data Governance & Integration */
+.badge-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--blue-600);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .badge-status-pill {
+  background: rgba(96, 165, 250, 0.15);
+  color: var(--blue-400);
+  border-color: rgba(96, 165, 250, 0.3);
+}
+
+.badge-status-primary {
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--blue-600);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+[data-theme="dark"] .badge-status-primary {
+  background: rgba(96, 165, 250, 0.15);
+  color: #93C5FD;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.badge-status-validated {
+  background: rgba(16, 185, 129, 0.1);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+[data-theme="dark"] .badge-status-validated {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34D399;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.badge-status-standardized {
+  background: rgba(139, 92, 246, 0.1);
+  color: #7C3AED;
+  border: 1px solid rgba(139, 92, 246, 0.25);
+}
+
+[data-theme="dark"] .badge-status-standardized {
+  background: rgba(139, 92, 246, 0.18);
+  color: #C4B5FD;
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+.badge-status-bridge {
+  background: rgba(245, 158, 11, 0.1);
+  color: #D97706;
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+[data-theme="dark"] .badge-status-bridge {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FCD34D;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.badge-status-partial {
+  background: rgba(239, 68, 68, 0.08);
+  color: #DC2626;
+  border: 1px solid rgba(239, 68, 68, 0.22);
+}
+
+[data-theme="dark"] .badge-status-partial {
+  background: rgba(239, 68, 68, 0.15);
+  color: #F87171;
+  border-color: rgba(239, 68, 68, 0.35);
 }
 
 /* Glosarium Grid (Data & Sumber) */
@@ -2361,16 +2530,93 @@ p {
   color: var(--blue-600);
 }
 
+[data-theme="dark"] .glossary-term {
+  color: var(--blue-400);
+}
+
 .glossary-meaning {
   font-size: 11px;
   color: var(--text-muted);
   line-height: 1.4;
 }
 
+/* List Pertanyaan & Batasan Sistem (Tentang) */
+.limitation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.limitation-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  transition: all 0.18s ease;
+}
+
+.limitation-item:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.limitation-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--blue-600);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .limitation-idx {
+  background: rgba(96, 165, 250, 0.15);
+  color: var(--blue-400);
+}
+
+.limitation-item.is-negative {
+  border-left: 3px solid var(--risk-high);
+}
+
+.limitation-item.is-negative .limitation-idx {
+  background: var(--risk-high-bg);
+  color: var(--risk-high);
+}
+
+.limitation-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.limitation-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+.limitation-text p {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin: 0;
+}
+
 /* Diagram Alur Tentang */
 .data-flow-diagram {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 10px;
 }
 
@@ -2382,18 +2628,24 @@ p {
   background: var(--bg-card-subtle);
   border: 1px solid var(--border-subtle);
   gap: 6px;
+  transition: all 0.18s ease;
+}
+
+.flow-step-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
 }
 
 .flow-step-num {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--blue-600);
   color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -2406,7 +2658,43 @@ p {
 .flow-step-desc {
   font-size: 11px;
   color: var(--text-muted);
-  line-height: 1.35;
+  line-height: 1.4;
+}
+
+/* Kartu Info Spesifikasi & Kredit */
+.about-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.about-spec-item {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  gap: 4px;
+}
+
+.about-spec-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--blue-600);
+}
+
+[data-theme="dark"] .about-spec-label {
+  color: var(--blue-400);
+}
+
+.about-spec-value {
+  font-size: 11.5px;
+  color: var(--text-main);
+  line-height: 1.45;
 }
 
 /* =============================================================================

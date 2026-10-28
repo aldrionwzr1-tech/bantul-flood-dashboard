@@ -143,7 +143,7 @@ Sistem dilengkapi rangkaian pengujian otomatis end-to-end yang dapat dijalankan 
 ```powershell
 cd "d:\Proyek Magang Diskominfo\05_ANALYSIS\Dashboard\bantul-flood-dashboard"
 
-# Menjalankan 55 unit dan feature test Laravel
+# Menjalankan 70 unit dan feature test Laravel
 php artisan test
 
 # Menjalankan kompilasi frontend Vite
@@ -152,7 +152,7 @@ npm run build
 # Menjalankan regression smoke test 8 halaman antarmuka
 node tests/smoke_test.mjs
 ```
-*Hasil aktual terkini: 55 tests passed (1.188 asersi), Vite built dalam 589ms, dan seluruh 8 modul antarmuka lulus pengujian integritas.* Rincian pengujian terdokumentasi pada [`docs/TESTING_AND_VERIFICATION.md`](file:///d:/Proyek%20Magang%20Diskominfo/docs/TESTING_AND_VERIFICATION.md).
+*Hasil aktual terkini: 70 tests passed (1.759 asersi), Vite built dalam 894ms, dan seluruh 8 modul antarmuka lulus pengujian integritas.* Rincian pengujian terdokumentasi pada [`docs/TESTING_AND_VERIFICATION.md`](file:///d:/Proyek%20Magang%20Diskominfo/docs/TESTING_AND_VERIFICATION.md).
 
 ---
 

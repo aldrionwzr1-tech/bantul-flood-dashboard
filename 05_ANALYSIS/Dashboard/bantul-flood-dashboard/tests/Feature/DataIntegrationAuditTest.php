@@ -59,14 +59,16 @@ class DataIntegrationAuditTest extends TestCase
         $matched = array_filter($records, static fn (array $r): bool => $r['status_match_kalurahan'] === 'MATCHED');
         $unmatched = array_filter($records, static fn (array $r): bool => $r['status_match_kalurahan'] === 'UNMATCHED');
 
-        // 240 cocok langsung, 9 tidak cocok langsung karena variasi penulisan spasi kata majemuk
-        $this->assertCount(240, $matched);
-        $this->assertCount(9, $unmatched);
+        // Setelah standardisasi whitespace yang aman pada Tahap 1, seluruh 249 poligon terhubung (100% MATCHED)
+        // termasuk variasi penulisan spasi kata majemuk: Karang Tengah, Kebon Agung, Sumber Agung
+        $this->assertCount(249, $matched);
+        $this->assertCount(0, $unmatched);
 
-        // Pastikan 9 data unmatched tidak dibuang/dipaksa JOIN
-        $unmatchedDesa = array_unique(array_map(static fn (array $r): string => $r['desa'], $unmatched));
-        sort($unmatchedDesa);
-        $this->assertSame(['Karang Tengah', 'Kebon Agung', 'Sumber Agung'], array_values($unmatchedDesa));
+        // Pastikan nama asli desa tetap dipertahankan pada representasi record (tidak diubah display namenya)
+        $desas = array_unique(array_map(static fn (array $r): string => $r['desa'], $records));
+        $this->assertContains('Karang Tengah', $desas);
+        $this->assertContains('Kebon Agung', $desas);
+        $this->assertContains('Sumber Agung', $desas);
 
         // Pastikan ID risiko tetap utuh dan berurutan
         $this->assertSame('RISK_0001', $records[0]['risk_record_id']);

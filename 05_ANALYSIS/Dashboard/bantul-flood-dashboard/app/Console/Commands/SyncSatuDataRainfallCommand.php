@@ -17,11 +17,12 @@ class SyncSatuDataRainfallCommand extends Command
      * @var string
      */
     protected $signature = 'bantul:sync-rainfall
-                            {--timeout=15   : Batas waktu permintaan HTTP per indikator dalam detik}
-                            {--delay=100    : Jeda antar pemanggilan endpoint dalam milidetik (mencegah rate-limiting)}
-                            {--force        : Paksa sinkronisasi ulang dan invalidasi cache}
-                            {--dry-run      : Cek ketersediaan 22 endpoint Satu Data tanpa menyimpan perubahan}
-                            {--no-alert     : Nonaktifkan pengiriman alert/webhook meskipun ada kegagalan}';
+                            {--timeout=30       : Batas waktu permintaan HTTP per indikator dalam detik}
+                            {--delay=100        : Jeda antar pemanggilan endpoint dalam milidetik (mencegah rate-limiting)}
+                            {--force            : Paksa sinkronisasi ulang dan invalidasi cache}
+                            {--dry-run          : Cek ketersediaan 22 endpoint Satu Data tanpa menyimpan perubahan}
+                            {--no-alert         : Nonaktifkan pengiriman alert/webhook meskipun ada kegagalan}
+                            {--no-interpolate   : Nonaktifkan pembaruan interpolasi spasial otomatis pasca-sinkronisasi}';
 
     /**
      * The console command description.
@@ -124,6 +125,35 @@ class SyncSatuDataRainfallCommand extends Command
                     'timestamp'   => $result['timestamp'],
                 ]
             );
+
+            // Jika sebelumnya mengalami kegagalan dan kini pulih sepenuhnya, kirim recovery alert
+            if (($result['is_recovery_success'] ?? false) && ! $noAlert) {
+                try {
+                    $alertService->sendRecoveryAlert($result);
+                    $this->info('  ✓ Notifikasi pemulihan (recovery alert) telah dikirim ke administrator.');
+                } catch (Throwable $e) {
+                    Log::channel(self::SYNC_LOG_CHANNEL)->warning('Gagal mengirim recovery alert: '.$e->getMessage());
+                }
+            }
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // PEMBARUAN INTERPOLASI SPASIAL (Hanya jika sinkronisasi berhasil)
+        // ─────────────────────────────────────────────────────────────────────
+        if ($result['synced_count'] > 0 && ! (bool) $this->option('no-interpolate')) {
+            $this->info('Memulai pembaruan interpolasi spasial curah hujan (IDW)...');
+            try {
+                $interpolationService = app(\App\Services\RainfallInterpolationService::class);
+                $interpResult = $interpolationService->generateInterpolation();
+                if ($interpResult['success']) {
+                    $this->info("Interpolasi spasial berhasil diperbarui (Tahun: {$interpResult['year']}, {$interpResult['station_count']} stasiun pengamat).");
+                } else {
+                    $this->warn("Interpolasi spasial dilewati: {$interpResult['message']}");
+                }
+            } catch (Throwable $e) {
+                $this->warn('Peringatan: Gagal memperbarui interpolasi spasial: '.$e->getMessage());
+                Log::channel(self::SYNC_LOG_CHANNEL)->warning('Interpolasi pasca-sinkronisasi gagal: '.$e->getMessage());
+            }
         }
 
         // Exit code: SUCCESS jika minimal 1 endpoint berhasil, FAILURE jika semua gagal
@@ -221,9 +251,18 @@ class SyncSatuDataRainfallCommand extends Command
             $start = microtime(true);
 
             try {
-                $response = Http::timeout($timeout)
+                $request = Http::timeout($timeout)
                     ->acceptJson()
-                    ->get($url, ['instansi_code' => $target['instansi_code']]);
+                    ->withHeaders([
+                        'User-Agent' => 'BantulFloodIntelligence/2.0 (Diskominfo Bantul)',
+                    ])
+                    ->retry(2, 500, throw: false);
+
+                if (! config('bantul.satu_data_verify_ssl', false)) {
+                    $request = $request->withoutVerifying();
+                }
+
+                $response = $request->get($url, ['instansi_code' => $target['instansi_code']]);
 
                 $latencyMs  = (int) round((microtime(true) - $start) * 1000);
                 $httpStatus = $response->status();

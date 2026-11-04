@@ -286,7 +286,11 @@ const heroWallpaperStyle = computed(() => {
 const activeModule = computed(() => modules.find(m => m.id === activeView.value) || modules[0]);
 
 const dataAsOfDate = computed(() => {
-  const raw = meta.value?.dataAsOf;
+  const display = meta.value?.updated_at_display;
+  if (display && display !== 'Waktu pembaruan belum diketahui') {
+    return display;
+  }
+  const raw = meta.value?.dataAsOf || meta.value?.last_synced_at;
   if (raw) {
     const parsed = new Date(raw);
     if (!Number.isNaN(parsed.getTime())) {
@@ -297,7 +301,25 @@ const dataAsOfDate = computed(() => {
       }).format(parsed);
     }
   }
-  return DATA_AS_OF_FALLBACK;
+  return 'Waktu pembaruan belum diketahui';
+});
+
+const datasetFallbackCount = computed(() => {
+  const sources = meta.value?.sources;
+  if (!sources || typeof sources !== 'object') return 0;
+  return Object.values(sources).filter(s => s?.is_fallback).length;
+});
+
+const fallbackSummaryText = computed(() => {
+  const sources = meta.value?.sources;
+  if (!sources || typeof sources !== 'object') return '';
+  const fallbackNames = [];
+  if (sources.rainfall?.is_fallback) fallbackNames.push('Curah Hujan');
+  if (sources.risk?.is_fallback) fallbackNames.push('Risiko');
+  if (sources.settlement?.is_fallback) fallbackNames.push('Permukiman');
+  if (sources.stations?.is_fallback) fallbackNames.push('Stasiun');
+  if (fallbackNames.length === 0) return '';
+  return `Arsip Lokal: ${fallbackNames.join(', ')}`;
 });
 
 const availableYears = computed(() => {
@@ -4940,7 +4962,11 @@ onBeforeUnmount(() => {
               <span v-if="selectedYear !== 'all'" class="filter-year-badge">
                 Periode: <strong>Tahun {{ selectedYear }}</strong>
               </span>
-              <span class="filter-sync-text">● Terkoneksi ke Seluruh Modul</span>
+              <span v-if="datasetFallbackCount > 0" class="filter-fallback-pill" :title="'Dataset aktif menggunakan arsip lokal karena WFS/REST API sedang offline.'">
+                <Database :size="11" />
+                <span>{{ fallbackSummaryText }}</span>
+              </span>
+              <span v-else class="filter-sync-text">● Terkoneksi ke Seluruh Modul</span>
             </div>
             <div class="filter-status-right">
               <span style="color: var(--text-muted); font-size: 11px;">
@@ -8278,6 +8304,19 @@ onBeforeUnmount(() => {
 .top10-table tbody tr.is-selected-row {
   background-color: rgba(37, 99, 235, 0.22) !important;
   box-shadow: inset 4px 0 0 0 var(--blue-600);
+  font-weight: 600;
+}
+
+.filter-fallback-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #D97706;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  padding: 2px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
   font-weight: 600;
 }
 

@@ -1,0 +1,450 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+class RainfallInterpolationService
+{
+    protected RainfallDataService $rainfallDataService;
+    protected RainfallStationService $rainfallStationService;
+    protected VulnerableSettlementService $settlementService;
+
+    public function __construct(
+        ?RainfallDataService $rainfallDataService = null,
+        ?RainfallStationService $rainfallStationService = null,
+        ?VulnerableSettlementService $settlementService = null
+    ) {
+        $this->rainfallDataService = $rainfallDataService ?? app(RainfallDataService::class);
+        $this->rainfallStationService = $rainfallStationService ?? app(RainfallStationService::class);
+        $this->settlementService = $settlementService ?? app(VulnerableSettlementService::class);
+    }
+
+    /**
+     * Menjalankan proses interpolasi spasial curah hujan IDW Power 2.
+     *
+     * @param int|null $targetYear Tahun referensi (default: tahun observasi valid terbaru)
+     * @return array{
+     *   success: bool,
+     *   message: string,
+     *   year: int|null,
+     *   station_count: int,
+     *   kalurahan_count: int,
+     *   kapanewon_count: int,
+     *   generated_at: string
+     * }
+     */
+    public function generateInterpolation(?int $targetYear = null): array
+    {
+        $generatedAt = now()->toIso8601String();
+
+        // 1. Dapatkan daftar stasiun dengan koordinat EPSG:4326
+        $stationsTabular = $this->rainfallStationService->getStationsTabular();
+        if (empty($stationsTabular)) {
+            return [
+                'success' => false,
+                'message' => 'Data layer stasiun hujan tidak tersedia untuk kalkulasi interpolasi.',
+                'year' => $targetYear,
+                'station_count' => 0,
+                'kalurahan_count' => 0,
+                'kapanewon_count' => 0,
+                'generated_at' => $generatedAt,
+            ];
+        }
+
+        // Petakan koordinat stasiun berdasar normalized keyword
+        $stationCoords = [];
+        foreach ($stationsTabular as $st) {
+            $name = (string) ($st['nama_stasiun'] ?? $st['namobj'] ?? '');
+            $lng = (float) ($st['longitude'] ?? 0.0);
+            $lat = (float) ($st['latitude'] ?? 0.0);
+            if ($lng !== 0.0 && $lat !== 0.0) {
+                $stationCoords[$name] = ['lng' => $lng, 'lat' => $lat];
+            }
+        }
+
+        // 2. Dapatkan rekaman curah hujan tahunan per stasiun
+        $records = $this->rainfallDataService->getRainfallRecords();
+        if (empty($records)) {
+            return [
+                'success' => false,
+                'message' => 'Data observasi curah hujan tidak tersedia untuk kalkulasi interpolasi.',
+                'year' => $targetYear,
+                'station_count' => 0,
+                'kalurahan_count' => 0,
+                'kapanewon_count' => 0,
+                'generated_at' => $generatedAt,
+            ];
+        }
+
+        // Temukan tahun yang tersedia jika tidak ditentukan
+        $yearsWithData = [];
+        foreach ($records as $r) {
+            $y = (int) ($r['tahun'] ?? 0);
+            $val = $r['curah_hujan_mm'] ?? null;
+            if ($y >= 2000 && $val !== null && is_numeric($val)) {
+                $yearsWithData[$y] = ($yearsWithData[$y] ?? 0) + 1;
+            }
+        }
+
+        if (empty($yearsWithData)) {
+            return [
+                'success' => false,
+                'message' => 'Tidak ditemukan tahun dengan data curah hujan valid.',
+                'year' => $targetYear,
+                'station_count' => 0,
+                'kalurahan_count' => 0,
+                'kapanewon_count' => 0,
+                'generated_at' => $generatedAt,
+            ];
+        }
+
+        // Default year: jika null atau tidak ada data, gunakan tahun terbaru yang punya data
+        if ($targetYear === null || ! isset($yearsWithData[$targetYear])) {
+            $targetYear = max(array_keys($yearsWithData));
+        }
+
+        // Hitung rata-rata curah hujan tahunan per stasiun untuk tahun target
+        $targetStationsMap = [
+            'Gedongan'  => 'Stasiun Gedongan',
+            'Dlingo'    => 'Stasiun Dlingo',
+            'Nyemengan' => 'Stasiun Nyemengan',
+            'Pundong'   => 'Stasiun Pundong',
+            'Kota Gede' => 'Stasiun Kota Gede',
+            'Barongan'  => 'Stasiun Barongan',
+            'Gandok'    => 'Stasiun Gandok',
+            'Piyungan'  => 'Stasiun Piyungan',
+            'Sedayu'    => 'Stasiun Sedayu',
+        ];
+
+        $stationValues = [];
+        foreach ($records as $r) {
+            if ((int) ($r['tahun'] ?? 0) !== $targetYear) {
+                continue;
+            }
+            $val = $r['curah_hujan_mm'] ?? null;
+            if ($val === null || ! is_numeric($val)) {
+                continue;
+            }
+
+            $stName = trim((string) ($r['nama_stasiun'] ?? ''));
+            foreach ($targetStationsMap as $keyword => $formattedName) {
+                if (stripos($stName, $keyword) !== false) {
+                    $stationValues[$formattedName][] = (float) $val;
+                    break;
+                }
+            }
+        }
+
+        // Stasiun aktif dengan nilai observasi valid
+        $activeStations = [];
+        foreach ($stationValues as $formattedName => $vals) {
+            if (! empty($vals) && isset($stationCoords[$formattedName])) {
+                $avgMm = array_sum($vals) / count($vals);
+                $activeStations[$formattedName] = [
+                    'lng' => $stationCoords[$formattedName]['lng'],
+                    'lat' => $stationCoords[$formattedName]['lat'],
+                    'curah_hujan_mm' => $avgMm,
+                ];
+            }
+        }
+
+        // Syarat Quality Gate interpolasi: minimal 3 stasiun memiliki data
+        if (count($activeStations) < 3) {
+            Log::channel('satu_data_sync')->warning(
+                "Interpolasi curah hujan dibatalkan untuk tahun {$targetYear}: stasiun aktif kurang dari 3 titik (ditemukan: ".count($activeStations).').'
+            );
+
+            return [
+                'success' => false,
+                'message' => "Jumlah stasiun dengan data valid untuk tahun {$targetYear} kurang dari 3 titik (ditemukan: ".count($activeStations).'). Minimal dibutuhkan 3 stasiun untuk kalkulasi IDW.',
+                'year' => $targetYear,
+                'station_count' => count($activeStations),
+                'kalurahan_count' => 0,
+                'kapanewon_count' => 0,
+                'generated_at' => $generatedAt,
+            ];
+        }
+
+        // 3. Muat Poligon Kalurahan dan Kapanewon
+        $kalurahanGeo = $this->settlementService->getKalurahanGeoJson();
+        $kapanewonGeo = $this->settlementService->getKapanewonGeoJson();
+
+        $kalurahanFeatures = $kalurahanGeo['features'] ?? [];
+        $kapanewonFeatures = $kapanewonGeo['features'] ?? [];
+
+        // 4. Hitung Estimasi IDW untuk Kalurahan & Kapanewon
+        $estimates = [];
+        $kalurahanInterpolatedFeatures = [];
+
+        // A. Kalurahan (75 wilayah)
+        foreach ($kalurahanFeatures as $feature) {
+            $props = $feature['properties'] ?? [];
+            $name = (string) ($props['wilayah'] ?? $props['desa'] ?? $props['kalurahan'] ?? '');
+            $kecamatan = (string) ($props['kecamatan'] ?? $props['kapanewon'] ?? '');
+            $geometry = $feature['geometry'] ?? null;
+
+            $centroid = $this->computeCentroid($geometry);
+            $idwResult = $this->calculateIdw($centroid['lng'], $centroid['lat'], $activeStations);
+
+            $estMm = round($idwResult['estimate_mm'], 2);
+            $nearestKm = round($idwResult['nearest_km'], 2);
+
+            $category = $this->categorizeRainfall($estMm);
+
+            $estimates[] = [
+                'tingkat_wilayah' => 'KALURAHAN',
+                'wilayah' => $name,
+                'kecamatan' => $kecamatan,
+                'tahun' => (string) $targetYear,
+                'curah_hujan_estimasi_mm' => (string) $estMm,
+                'jumlah_lokasi_stasiun' => (string) count($activeStations),
+                'jumlah_seri_sumber' => (string) count($activeStations),
+                'jarak_stasiun_terdekat_km' => (string) $nearestKm,
+                'metode_estimasi' => 'IDW_POWER_2_TITIK_REPRESENTATIF',
+                'metode_geometri_wilayah' => 'TITIK_REPRESENTATIF_POLIGON_KALURAHAN',
+                'status_estimasi' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+                'disclaimer' => 'Data estimasi spasial ini merupakan hasil kalkulasi IDW dan bukan merupakan observasi stasiun cuaca resmi.',
+                'generated_at' => $generatedAt,
+            ];
+
+            // GeoJSON layer feature
+            $outFeature = $feature;
+            $outFeature['properties'] = array_merge($props, [
+                'wilayah' => $name,
+                'kalurahan' => $name,
+                'kecamatan' => $kecamatan,
+                'curah_hujan_mm' => $estMm,
+                'kategori_curah_hujan' => $category,
+                'jarak_stasiun_km' => $nearestKm,
+                'tahun' => (int) $targetYear,
+                'status_data' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+                'sumber' => 'Interpolasi IDW Stasiun Pemantau (API Satu Data Bantul)',
+                'metode' => 'IDW Interpolation dari '.count($activeStations).' Stasiun Terpetakan',
+                'disclaimer' => 'Estimasi spasial, bukan observasi resmi stasiun',
+                'crs' => 'EPSG:4326',
+                'generated_at' => $generatedAt,
+            ]);
+            $kalurahanInterpolatedFeatures[] = $outFeature;
+        }
+
+        // B. Kapanewon (17 wilayah)
+        foreach ($kapanewonFeatures as $feature) {
+            $props = $feature['properties'] ?? [];
+            $name = (string) ($props['wilayah'] ?? $props['kapanewon'] ?? $props['kecamatan'] ?? '');
+            $geometry = $feature['geometry'] ?? null;
+
+            $centroid = $this->computeCentroid($geometry);
+            $idwResult = $this->calculateIdw($centroid['lng'], $centroid['lat'], $activeStations);
+
+            $estMm = round($idwResult['estimate_mm'], 2);
+            $nearestKm = round($idwResult['nearest_km'], 2);
+
+            $estimates[] = [
+                'tingkat_wilayah' => 'KAPANEWON',
+                'wilayah' => $name,
+                'kecamatan' => $name,
+                'tahun' => (string) $targetYear,
+                'curah_hujan_estimasi_mm' => (string) $estMm,
+                'jumlah_lokasi_stasiun' => (string) count($activeStations),
+                'jumlah_seri_sumber' => (string) count($activeStations),
+                'jarak_stasiun_terdekat_km' => (string) $nearestKm,
+                'metode_estimasi' => 'IDW_POWER_2_TITIK_REPRESENTATIF',
+                'metode_geometri_wilayah' => 'TITIK_REPRESENTATIF_POLIGON_KAPANEWON',
+                'status_estimasi' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+                'disclaimer' => 'Data estimasi spasial ini merupakan hasil kalkulasi IDW dan bukan merupakan observasi stasiun cuaca resmi.',
+                'generated_at' => $generatedAt,
+            ];
+        }
+
+        // 5. Simpan Hasil Secara Atomik
+        $estimatesFile = storage_path('app/geospatial/rainfall_area_estimates.json');
+        $this->atomicWriteJson($estimatesFile, $estimates);
+
+        $geojsonFile = storage_path('app/geospatial/rainfall_kalurahan.geojson');
+        $geoJsonCollection = [
+            'type' => 'FeatureCollection',
+            'crs' => [
+                'type' => 'name',
+                'properties' => ['name' => 'urn:ogc:def:crs:OGC:1.3:CRS84'],
+            ],
+            'features' => $kalurahanInterpolatedFeatures,
+        ];
+        $this->atomicWriteJson($geojsonFile, $geoJsonCollection);
+
+        Log::channel('satu_data_sync')->info(
+            "Interpolasi curah hujan IDW berhasil diperbarui untuk tahun {$targetYear}.",
+            [
+                'tahun' => $targetYear,
+                'stasiun_count' => count($activeStations),
+                'kalurahan_count' => count($kalurahanInterpolatedFeatures),
+                'kapanewon_count' => count($kapanewonFeatures),
+                'timestamp' => $generatedAt,
+            ]
+        );
+
+        return [
+            'success' => true,
+            'message' => "Interpolasi curah hujan IDW berhasil dihitung untuk tahun {$targetYear} menggunakan ".count($activeStations).' stasiun.',
+            'year' => $targetYear,
+            'station_count' => count($activeStations),
+            'kalurahan_count' => count($kalurahanInterpolatedFeatures),
+            'kapanewon_count' => count($kapanewonFeatures),
+            'generated_at' => $generatedAt,
+        ];
+    }
+
+    /**
+     * Menghitung nilai estimasi IDW Power 2 dari himpunan stasiun ke sebuah titik koordinat.
+     *
+     * @param float $targetLng
+     * @param float $targetLat
+     * @param array<string, array{lng: float, lat: float, curah_hujan_mm: float}> $stations
+     * @return array{estimate_mm: float, nearest_km: float}
+     */
+    public function calculateIdw(float $targetLng, float $targetLat, array $stations): array
+    {
+        $weights = [];
+        $distances = [];
+        $values = [];
+
+        foreach ($stations as $st) {
+            $sLng = $st['lng'];
+            $sLat = $st['lat'];
+            $val = $st['curah_hujan_mm'];
+
+            // Aproksimasi jarak geografis dalam kilometer pada lintang Bantul (~ -7.9°)
+            $dx = ($sLng - $targetLng) * cos(deg2rad($targetLat)) * 111.32;
+            $dy = ($sLat - $targetLat) * 110.57;
+            $distKm = sqrt(($dx * $dx) + ($dy * $dy));
+
+            // Jika jarak sangat dekat (< 10 meter), gunakan observasi stasiun secara langsung
+            if ($distKm < 0.01) {
+                return [
+                    'estimate_mm' => $val,
+                    'nearest_km' => $distKm,
+                ];
+            }
+
+            // Power 2 weight: w = 1 / d^2
+            $w = 1.0 / pow(max($distKm, 0.05), 2);
+
+            $weights[] = $w;
+            $distances[] = $distKm;
+            $values[] = $val;
+        }
+
+        $sumWeight = array_sum($weights);
+        if ($sumWeight <= 0.0) {
+            return [
+                'estimate_mm' => 0.0,
+                'nearest_km' => min($distances),
+            ];
+        }
+
+        $weightedSum = 0.0;
+        foreach ($values as $i => $v) {
+            $weightedSum += $v * $weights[$i];
+        }
+
+        return [
+            'estimate_mm' => $weightedSum / $sumWeight,
+            'nearest_km' => min($distances),
+        ];
+    }
+
+    /**
+     * Menghitung titik centroid rata-rata dari geometri poligon/multipoligon.
+     *
+     * @param array|null $geometry
+     * @return array{lng: float, lat: float}
+     */
+    public function computeCentroid(?array $geometry): array
+    {
+        if (! is_array($geometry)) {
+            return ['lng' => 110.36, 'lat' => -7.91]; // Pusat Bantul fallback
+        }
+
+        $type = $geometry['type'] ?? '';
+        $coords = $geometry['coordinates'] ?? [];
+
+        $points = [];
+        if ($type === 'Polygon') {
+            $points = $coords[0] ?? [];
+        } elseif ($type === 'MultiPolygon') {
+            foreach ($coords as $poly) {
+                foreach ($poly[0] ?? [] as $pt) {
+                    $points[] = $pt;
+                }
+            }
+        } elseif ($type === 'Point') {
+            return [
+                'lng' => (float) ($coords[0] ?? 110.36),
+                'lat' => (float) ($coords[1] ?? -7.91),
+            ];
+        }
+
+        if (empty($points)) {
+            return ['lng' => 110.36, 'lat' => -7.91];
+        }
+
+        $sumLng = 0.0;
+        $sumLat = 0.0;
+        $count = count($points);
+
+        foreach ($points as $p) {
+            $sumLng += (float) ($p[0] ?? 0.0);
+            $sumLat += (float) ($p[1] ?? 0.0);
+        }
+
+        return [
+            'lng' => $sumLng / $count,
+            'lat' => $sumLat / $count,
+        ];
+    }
+
+    /**
+     * Mengkategorisasikan curah hujan berdasarkan kriteria hidrologi.
+     */
+    protected function categorizeRainfall(float $mm): string
+    {
+        if ($mm < 1500.0) {
+            return 'Rendah';
+        }
+        if ($mm <= 2500.0) {
+            return 'Sedang';
+        }
+        if ($mm <= 3500.0) {
+            return 'Tinggi';
+        }
+
+        return 'Sangat Tinggi';
+    }
+
+    /**
+     * Tulis berkas JSON secara atomik menggunakan file sementara (.tmp) lalu rename.
+     */
+    protected function atomicWriteJson(string $targetPath, mixed $data): void
+    {
+        $dir = dirname($targetPath);
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+
+        $tempPath = $targetPath.'.tmp_'.uniqid('', true);
+        $encoded = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+
+        if ($encoded !== false && @file_put_contents($tempPath, $encoded) !== false) {
+            if (file_exists($targetPath)) {
+                @unlink($targetPath);
+            }
+            @rename($tempPath, $targetPath);
+        }
+
+        if (file_exists($tempPath)) {
+            @unlink($tempPath);
+        }
+    }
+}
+

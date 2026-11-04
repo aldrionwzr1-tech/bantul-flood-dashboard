@@ -14,6 +14,8 @@ class RainfallStationService
     protected int $timeout;
     protected int $cacheTtl;
     protected ?string $analysisRoot;
+    protected string $sourceMode = 'UNKNOWN';
+    protected bool $isFallback = false;
 
     // Batas koordinat geografis Kabupaten Bantul (EPSG:4326)
     public const BANTUL_BBOX = [
@@ -74,6 +76,9 @@ class RainfallStationService
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
+                $this->sourceMode = 'CACHED_API';
+                $this->isFallback = false;
+
                 return $cached;
             }
         }
@@ -82,6 +87,8 @@ class RainfallStationService
             $data = $this->fetchFromApi($this->getWfsUrl());
             $normalized = $this->normalizeStationProperties($data);
             Cache::put($cacheKey, $normalized, $this->cacheTtl);
+            $this->sourceMode = 'LIVE_API';
+            $this->isFallback = false;
 
             return $normalized;
         } catch (Throwable $e) {
@@ -89,11 +96,34 @@ class RainfallStationService
 
             $fallback = $this->getFallbackGeoJson();
             if ($fallback !== null) {
+                $this->sourceMode = 'OFFLINE_FALLBACK';
+                $this->isFallback = true;
+
                 return $this->normalizeStationProperties($fallback);
             }
 
             throw new RuntimeException('Data stasiun hujan tidak tersedia: '.$e->getMessage(), 503, $e);
         }
+    }
+
+    /**
+     * Mengembalikan metadata sumber data stasiun hujan untuk transparansi dashboard.
+     */
+    public function getSourceMetadata(): array
+    {
+        return [
+            'name' => 'Stasiun & Pos Hujan Pengamat (9 Titik)',
+            'provider' => 'WFS Geoportal Bantul (geonode:poshujan_pt_5k)',
+            'source_mode' => $this->sourceMode,
+            'is_fallback' => $this->isFallback,
+            'source_status_detail' => $this->isFallback
+                ? 'Layanan WFS Geoportal tidak dapat diakses langsung. Menggunakan file spasial cadangan lokal terverifikasi.'
+                : ($this->sourceMode === 'CACHED_API'
+                    ? 'Data WFS dimuat dari cache respons resmi terverifikasi.'
+                    : 'Data diperoleh langsung dari layanan aktif WFS Geoportal Kabupaten Bantul.'),
+            'last_successful_sync' => null,
+            'data_period' => '9 Stasiun Georeferensi',
+        ];
     }
 
     /**
@@ -253,12 +283,14 @@ class RainfallStationService
     protected function getFallbackGeoJson(): ?array
     {
         $storageCandidate = storage_path('app/geospatial/rainfall_stations.geojson');
-        if (is_file($storageCandidate) && is_readable($storageCandidate)) {
+        if (is_file($storageCandidate)) {
             try {
-                $content = file_get_contents($storageCandidate);
-                $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
-                if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
-                    return $data;
+                $content = @file_get_contents($storageCandidate);
+                if ($content !== false) {
+                    $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+                    if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
+                        return $data;
+                    }
                 }
             } catch (Throwable) {
                 // Next candidate
@@ -269,12 +301,14 @@ class RainfallStationService
         if ($analysisRoot !== false && is_dir($analysisRoot)) {
             $candidate = $analysisRoot.DIRECTORY_SEPARATOR.'Geospatial'.DIRECTORY_SEPARATOR.'rainfall_stations.geojson';
 
-            if (is_file($candidate) && is_readable($candidate)) {
+            if (is_file($candidate)) {
                 try {
-                    $content = file_get_contents($candidate);
-                    $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
-                    if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
-                        return $data;
+                    $content = @file_get_contents($candidate);
+                    if ($content !== false) {
+                        $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+                        if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
+                            return $data;
+                        }
                     }
                 } catch (Throwable) {
                     // Return null on failure

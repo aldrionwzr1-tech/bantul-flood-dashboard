@@ -14,6 +14,8 @@ class FloodRiskService
     protected int $timeout;
     protected int $cacheTtl;
     protected ?string $analysisRoot;
+    protected string $sourceMode = 'UNKNOWN';
+    protected bool $isFallback = false;
 
     public function __construct(
         ?string $wfsUrl = null,
@@ -58,6 +60,9 @@ class FloodRiskService
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
+                $this->sourceMode = 'CACHED_API';
+                $this->isFallback = false;
+
                 return $cached;
             }
         }
@@ -65,6 +70,8 @@ class FloodRiskService
         try {
             $data = $this->fetchFromApi();
             Cache::put($cacheKey, $data, $this->cacheTtl);
+            $this->sourceMode = 'LIVE_API';
+            $this->isFallback = false;
 
             return $data;
         } catch (Throwable $exception) {
@@ -72,11 +79,34 @@ class FloodRiskService
 
             $fallback = $this->getFallbackGeoJson();
             if ($fallback !== null) {
+                $this->sourceMode = 'OFFLINE_FALLBACK';
+                $this->isFallback = true;
+
                 return $fallback;
             }
 
             throw new RuntimeException('Data risiko banjir tidak dapat dimuat dari API maupun fallback: '.$exception->getMessage(), 503, $exception);
         }
+    }
+
+    /**
+     * Mengembalikan metadata sumber data risiko banjir untuk transparansi dashboard.
+     */
+    public function getSourceMetadata(): array
+    {
+        return [
+            'name' => 'Tingkat Risiko Banjir (249 Poligon Mikro)',
+            'provider' => 'WFS Geoportal Bantul (geonode:trisk_banjir)',
+            'source_mode' => $this->sourceMode,
+            'is_fallback' => $this->isFallback,
+            'source_status_detail' => $this->isFallback
+                ? 'Layanan WFS Geoportal tidak dapat diakses langsung. Menggunakan file spasial cadangan lokal terverifikasi.'
+                : ($this->sourceMode === 'CACHED_API'
+                    ? 'Data WFS dimuat dari cache respons resmi terverifikasi.'
+                    : 'Data diperoleh langsung dari layanan aktif WFS Geoportal Kabupaten Bantul.'),
+            'last_successful_sync' => null,
+            'data_period' => 'Zonasi Kerawanan BPBD / RTRW',
+        ];
     }
 
     /**
@@ -170,7 +200,7 @@ class FloodRiskService
         $validKeysLookup = [];
         if (! empty($validKalurahanKeys)) {
             foreach ($validKalurahanKeys as $key) {
-                $norm = strtolower(trim((string) $key));
+                $norm = preg_replace('/\s+/', '', strtolower(trim((string) $key)));
                 if ($norm !== '') {
                     $validKeysLookup[$norm] = true;
                 }
@@ -180,9 +210,10 @@ class FloodRiskService
         foreach ($features as $index => $feature) {
             $props = $feature['properties'] ?? [];
             $desa = trim((string) ($props['desa'] ?? ''));
+            $normDesa = preg_replace('/\s+/', '', strtolower($desa));
             $keyDesa = strtolower($desa);
 
-            $isMatched = ! empty($validKeysLookup) ? isset($validKeysLookup[$keyDesa]) : ($keyDesa !== '');
+            $isMatched = ! empty($validKeysLookup) ? isset($validKeysLookup[$normDesa]) : ($normDesa !== '');
 
             $ogcFid = isset($props['ogc_fid']) && is_numeric($props['ogc_fid'])
                 ? (int) $props['ogc_fid']
@@ -562,9 +593,12 @@ class FloodRiskService
         }
 
         foreach ($candidates as $filePath) {
-            if (is_file($filePath) && is_readable($filePath)) {
+            if (is_file($filePath)) {
                 try {
-                    $content = file_get_contents($filePath);
+                    $content = @file_get_contents($filePath);
+                    if ($content === false) {
+                        continue;
+                    }
                     $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
                     if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
                         return $data;

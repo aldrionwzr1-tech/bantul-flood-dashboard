@@ -14,6 +14,13 @@ class RainfallDataService
     protected string $baseUrl;
     protected int $timeout;
 
+    /**
+     * Override in tests or subclasses to disable the raw-data fallback directory.
+     * Null means "resolve automatically from base_path('../../../01_RAW_DATA/Curah_Hujan_JSON')".
+     * Set to an empty string to disable fallback entirely.
+     */
+    protected ?string $rawDataFallbackDir = null;
+
     public const MONTH_NAMES = [
         1 => 'Januari',
         2 => 'Februari',
@@ -38,7 +45,7 @@ class RainfallDataService
         $this->jsonDir = $jsonDir ?? (string) config('bantul.rainfall_json_dir', storage_path('app/rainfall_api_json'));
         $this->cacheTtl = $cacheTtl ?? (int) config('bantul.wfs_cache_ttl', 3600);
         $this->baseUrl = $baseUrl ?? (string) config('bantul.satu_data_base_url', 'https://data.bantulkab.go.id/api/indikator');
-        $this->timeout = $timeout ?? (int) config('bantul.satu_data_timeout', 15);
+        $this->timeout = $timeout ?? (int) config('bantul.satu_data_timeout', 30);
     }
 
     /**
@@ -103,6 +110,7 @@ class RainfallDataService
         $syncedCount = 0;
         $failedCount = 0;
         $details = [];
+        $qualityMonitor = app(\App\Services\DataQualityMonitorService::class);
 
         foreach ($targets as $index => $target) {
             $idData = $target['id_data'];
@@ -115,18 +123,39 @@ class RainfallDataService
             $httpStatus = null;
             $success = false;
             $errorMessage = '';
+            $recordCount = 0;
+            $responseTimeMs = 0.0;
+            $monitoringDiff = null;
 
+            $reqStart = microtime(true);
             try {
                 $url = rtrim($this->baseUrl, '/').'/'.$idData;
-                $response = Http::timeout($timeout)
+                $request = Http::timeout($timeout)
                     ->acceptJson()
-                    ->get($url, ['instansi_code' => $instansiCode]);
+                    ->withHeaders([
+                        'User-Agent' => 'BantulFloodIntelligence/2.0 (Diskominfo Bantul)',
+                    ])
+                    ->retry(2, 500, throw: false);
 
+                if (! config('bantul.satu_data_verify_ssl', false)) {
+                    $request = $request->withoutVerifying();
+                }
+
+                $response = $request->get($url, ['instansi_code' => $instansiCode]);
+                $responseTimeMs = round((microtime(true) - $reqStart) * 1000, 2);
                 $httpStatus = $response->status();
 
                 if ($response->successful()) {
                     $json = $response->json();
-                    if ($this->validatePayload($json)) {
+
+                    // Pemantauan kualitas & komparasi delta terhadap snapshot sebelumnya
+                    if (is_array($json)) {
+                        $monitoringDiff = $qualityMonitor->compareSnapshots($idData, $json, $targetPath);
+                    }
+
+                    $quality = $this->validateQualityGate($json, $targetPath);
+                    if ($quality['passed']) {
+                        $recordCount = $quality['record_count'] ?? 0;
                         $encoded = json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
                         if ($encoded !== false && file_put_contents($tempPath, $encoded) !== false) {
                             if (file_exists($targetPath)) {
@@ -134,6 +163,16 @@ class RainfallDataService
                             }
                             if (@rename($tempPath, $targetPath)) {
                                 $success = true;
+                                Log::channel('satu_data_sync')->info("Snapshot sinkronisasi berhasil: {$idData}", [
+                                    'id_data'          => $idData,
+                                    'kelompok'         => $kelompok,
+                                    'status'           => 'SUCCESS',
+                                    'http_status'      => $httpStatus,
+                                    'response_time_ms' => $responseTimeMs,
+                                    'record_count'     => $recordCount,
+                                    'source'           => $url,
+                                    'timestamp'        => now()->toIso8601String(),
+                                ]);
                             } else {
                                 $errorMessage = 'Gagal memindahkan file temporary snapshot.';
                             }
@@ -141,14 +180,45 @@ class RainfallDataService
                             $errorMessage = 'Gagal menulis payload temporary snapshot.';
                         }
                     } else {
-                        $errorMessage = 'Skema payload respons API tidak valid atau data kosong.';
+                        $errorMessage = 'Quality Gate gagal: '.($quality['reason'] ?? 'Validasi payload ditolak.');
+                        Log::channel('satu_data_sync')->warning("Quality Gate ditolak untuk {$idData}", [
+                            'id_data'          => $idData,
+                            'kelompok'         => $kelompok,
+                            'status'           => 'QUALITY_GATE_REJECTED',
+                            'reason'           => $quality['reason'] ?? 'Unknown',
+                            'http_status'      => $httpStatus,
+                            'response_time_ms' => $responseTimeMs,
+                            'has_fallback'     => file_exists($targetPath),
+                            'source'           => $url,
+                            'timestamp'        => now()->toIso8601String(),
+                        ]);
                     }
                 } else {
                     $errorMessage = "Respons HTTP {$httpStatus} dari API Satu Data.";
+                    Log::channel('satu_data_sync')->warning("HTTP error saat sinkronisasi {$idData}", [
+                        'id_data'          => $idData,
+                        'kelompok'         => $kelompok,
+                        'status'           => 'HTTP_ERROR',
+                        'http_status'      => $httpStatus,
+                        'response_time_ms' => $responseTimeMs,
+                        'has_fallback'     => file_exists($targetPath),
+                        'source'           => $url,
+                        'timestamp'        => now()->toIso8601String(),
+                    ]);
                 }
             } catch (Throwable $e) {
+                $responseTimeMs = round((microtime(true) - $reqStart) * 1000, 2);
                 $errorMessage = 'Pengecualian koneksi: '.$e->getMessage();
-                Log::warning("Sinkronisasi Satu Data gagal untuk {$idData}: {$errorMessage}");
+                Log::channel('satu_data_sync')->error("Pengecualian koneksi saat sinkronisasi {$idData}", [
+                    'id_data'          => $idData,
+                    'kelompok'         => $kelompok,
+                    'status'           => 'CONNECTION_EXCEPTION',
+                    'error'            => $e->getMessage(),
+                    'response_time_ms' => $responseTimeMs,
+                    'has_fallback'     => file_exists($targetPath),
+                    'source'           => $this->baseUrl.'/'.$idData,
+                    'timestamp'        => now()->toIso8601String(),
+                ]);
             } finally {
                 if (file_exists($tempPath)) {
                     @unlink($tempPath);
@@ -158,11 +228,13 @@ class RainfallDataService
             if ($success) {
                 $syncedCount++;
                 $itemDetail = [
-                    'id_data' => $idData,
-                    'kelompok' => $kelompok,
-                    'status' => 'SUCCESS',
-                    'http_status' => $httpStatus,
-                    'message' => 'Snapshot berhasil disinkronkan dan disimpan secara atomik.',
+                    'id_data'          => $idData,
+                    'kelompok'         => $kelompok,
+                    'status'           => 'SUCCESS',
+                    'http_status'      => $httpStatus,
+                    'response_time_ms' => $responseTimeMs,
+                    'record_count'     => $recordCount,
+                    'message'          => 'Snapshot berhasil disinkronkan dan disimpan secara atomik.',
                 ];
             } else {
                 $failedCount++;
@@ -171,11 +243,13 @@ class RainfallDataService
                     ? 'Snapshot valid sebelumnya dipertahankan dengan aman.'
                     : 'Tidak ada snapshot lokal tersedia.';
                 $itemDetail = [
-                    'id_data' => $idData,
-                    'kelompok' => $kelompok,
-                    'status' => 'FAILED_FALLBACK_RETAINED',
-                    'http_status' => $httpStatus,
-                    'message' => "{$errorMessage} ({$fallbackNote})",
+                    'id_data'          => $idData,
+                    'kelompok'         => $kelompok,
+                    'status'           => 'FAILED_FALLBACK_RETAINED',
+                    'http_status'      => $httpStatus,
+                    'response_time_ms' => $responseTimeMs,
+                    'record_count'     => $recordCount,
+                    'message'          => "{$errorMessage} ({$fallbackNote})",
                 ];
             }
 
@@ -190,18 +264,41 @@ class RainfallDataService
             }
         }
 
+        $statusFilePath = storage_path('app/rainfall_sync_status.json');
+        $previousLastSuccess = null;
+        $previousStatus = null;
+        if (is_file($statusFilePath)) {
+            $prevContent = @file_get_contents($statusFilePath);
+            if ($prevContent) {
+                $prevJson = json_decode($prevContent, true);
+                if (is_array($prevJson)) {
+                    $previousLastSuccess = $prevJson['last_successful_sync'] ?? null;
+                    $previousStatus = $prevJson['status'] ?? null;
+                }
+            }
+        }
+
+        $currentStatus = $failedCount === 0 ? 'SUCCESS' : ($syncedCount > 0 ? 'PARTIAL' : 'FAILED');
+        $isRecoverySuccess = ($currentStatus === 'SUCCESS') && in_array($previousStatus, ['PARTIAL', 'FAILED'], true);
+
+        $lastSuccessfulSync = $syncedCount > 0
+            ? now()->toIso8601String()
+            : $previousLastSuccess;
+
         $report = [
             'timestamp' => now()->toIso8601String(),
-            'status' => $failedCount === 0 ? 'SUCCESS' : ($syncedCount > 0 ? 'PARTIAL' : 'FAILED'),
+            'status' => $currentStatus,
+            'is_recovery_success' => $isRecoverySuccess,
             'total_indicators' => $total,
             'synced_count' => $syncedCount,
             'failed_count' => $failedCount,
+            'last_successful_sync' => $lastSuccessfulSync,
             'duration_sec' => round(microtime(true) - $startTime, 2),
             'details' => $details,
         ];
 
         @file_put_contents(
-            storage_path('app/rainfall_sync_status.json'),
+            $statusFilePath,
             json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
         );
 
@@ -213,33 +310,230 @@ class RainfallDataService
     }
 
     /**
-     * Memvalidasi format payload respons Satu Data Bantul.
+     * Membaca status sinkronisasi terakhir dari file rainfall_sync_status.json.
      */
-    protected function validatePayload(mixed $json): bool
+    public function getSyncReport(): ?array
+    {
+        $statusFilePath = storage_path('app/rainfall_sync_status.json');
+        if (! is_file($statusFilePath)) {
+            return null;
+        }
+
+        try {
+            $content = @file_get_contents($statusFilePath);
+            if ($content === false) {
+                return null;
+            }
+
+            $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+
+            return is_array($data) ? $data : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Mengembalikan metadata sumber data curah hujan untuk transparansi dashboard.
+     */
+    public function getSourceMetadata(): array
+    {
+        $syncReport = $this->getSyncReport();
+        $records = $this->getRainfallRecords();
+        $hasLocalRecords = ! empty($records);
+
+        $lastSuccess = $syncReport['last_successful_sync'] ?? null;
+        $lastSyncTime = $syncReport['timestamp'] ?? null;
+        $syncStatus = $syncReport['status'] ?? null;
+
+        if ($syncReport === null) {
+            $sourceMode = $hasLocalRecords ? 'OFFLINE_FALLBACK' : 'UNKNOWN';
+            $isFallback = true;
+            $detail = $hasLocalRecords
+                ? 'Data menggunakan arsip snapshot lokal (informasi status sinkronisasi belum tersedia).'
+                : 'Data curah hujan belum tersedia.';
+        } elseif ($syncStatus === 'SUCCESS') {
+            $sourceMode = 'LIVE_API';
+            $isFallback = false;
+            $detail = 'Seluruh 22 indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.';
+        } elseif ($syncStatus === 'PARTIAL') {
+            $sourceMode = 'CACHED_API';
+            $isFallback = true;
+            $detail = sprintf(
+                'Sinkronisasi parsial: %d berhasil, %d gagal. Menggunakan kombinasi data API dan snapshot lokal.',
+                $syncReport['synced_count'] ?? 0,
+                $syncReport['failed_count'] ?? 0
+            );
+        } else {
+            $sourceMode = $hasLocalRecords ? 'OFFLINE_FALLBACK' : 'SYNC_FAILED';
+            $isFallback = true;
+            $detail = $hasLocalRecords
+                ? 'Koneksi API Satu Data terkendala. Menampilkan arsip snapshot lokal terverifikasi.'
+                : 'Sinkronisasi gagal dan tidak ditemukan snapshot lokal.';
+        }
+
+        return [
+            'name' => 'Data Curah Hujan Historis',
+            'provider' => 'REST API Satu Data Bantul (data.bantulkab.go.id)',
+            'source_mode' => $sourceMode,
+            'is_fallback' => $isFallback,
+            'source_status_detail' => $detail,
+            'last_sync_attempt' => $lastSyncTime,
+            'last_successful_sync' => $lastSuccess,
+            'data_period' => '2021–2025',
+        ];
+    }
+
+    /**
+     * Quality Gate komprehensif untuk payload Satu Data Bantul sebelum diterbitkan.
+     *
+     * Memvalidasi:
+     * 1. Struktur payload (status == 'success', data.result is non-empty array)
+     * 2. Kolom wajib per result (id_data, nama_data, data_type, data_unit, value)
+     * 3. Kolom wajib per value (year, value, status)
+     * 4. Validitas tipe dan rentang nilai numerik (tidak negatif, tidak melampaui batas kewajaran meteorologis)
+     * 5. Deteksi duplikasi (tidak ada duplikasi tahun dalam satu indikator)
+     * 6. Kelengkapan dan rentang tanggal (tahun 2000–2099)
+     * 7. Deteksi perubahan jumlah record yang tidak wajar (> 50% penurunan dibanding snapshot lama)
+     *
+     * @return array{passed: bool, reason: ?string, record_count: int}
+     */
+    public function validateQualityGate(mixed $json, ?string $existingFilePath = null): array
     {
         if (! is_array($json)) {
-            return false;
+            return ['passed' => false, 'reason' => 'Payload respons bukan berupa array/JSON valid.', 'record_count' => 0];
         }
 
         if (($json['status'] ?? '') !== 'success') {
-            return false;
+            return ['passed' => false, 'reason' => 'Status respons API bukan "success" (diterima: "'.($json['status'] ?? 'null').'").', 'record_count' => 0];
         }
 
         $results = $json['data']['result'] ?? null;
         if (! is_array($results) || empty($results)) {
-            return false;
+            return ['passed' => false, 'reason' => 'Array data.result kosong atau tidak terdefinisi.', 'record_count' => 0];
         }
 
-        // Memastikan terdapat minimal 1 item indikator/variabel dengan array value
-        $hasValidValues = false;
-        foreach ($results as $item) {
-            if (isset($item['value']) && is_array($item['value']) && ! empty($item['value'])) {
-                $hasValidValues = true;
-                break;
+        $totalValidValues = 0;
+        $requiredResultKeys = ['id_data', 'nama_data', 'data_type', 'data_unit', 'value'];
+        $requiredValueKeys = ['year', 'value', 'status'];
+
+        foreach ($results as $itemIdx => $item) {
+            if (! is_array($item)) {
+                return ['passed' => false, 'reason' => "Item result pada indeks {$itemIdx} bukan berupa array.", 'record_count' => 0];
+            }
+
+            foreach ($requiredResultKeys as $key) {
+                if (! array_key_exists($key, $item)) {
+                    return ['passed' => false, 'reason' => "Kolom wajib '{$key}' tidak ditemukan pada result indeks {$itemIdx}.", 'record_count' => 0];
+                }
+            }
+
+            $values = $item['value'];
+            if (! is_array($values)) {
+                return ['passed' => false, 'reason' => "Array value pada result indeks {$itemIdx} bukan berupa array.", 'record_count' => 0];
+            }
+
+            $seenYears = [];
+            foreach ($values as $valIdx => $valItem) {
+                if (! is_array($valItem)) {
+                    return ['passed' => false, 'reason' => "Item value pada result {$itemIdx} indeks {$valIdx} bukan array.", 'record_count' => 0];
+                }
+
+                foreach ($requiredValueKeys as $vKey) {
+                    if (! array_key_exists($vKey, $valItem)) {
+                        return ['passed' => false, 'reason' => "Kolom wajib '{$vKey}' tidak ditemukan pada value indeks {$valIdx}.", 'record_count' => 0];
+                    }
+                }
+
+                $yearStr = trim((string) $valItem['year']);
+                if (! preg_match('/^(20\d{2})$/', $yearStr)) {
+                    return ['passed' => false, 'reason' => "Format tahun '{$yearStr}' tidak valid (harus 4 digit 2000–2099).", 'record_count' => 0];
+                }
+
+                // Cek duplikasi tahun dalam variabel/indikator yang sama
+                if (isset($seenYears[$yearStr])) {
+                    return ['passed' => false, 'reason' => "Terdeteksi duplikasi tahun '{$yearStr}' pada indikator yang sama.", 'record_count' => 0];
+                }
+                $seenYears[$yearStr] = true;
+
+                // Cek nilai numerik
+                $valStr = (string) $valItem['value'];
+                $valNormalized = strtolower(trim($valStr));
+
+                $isMissing = in_array($valNormalized, ['n/a', 'tidakada', 'tidak ada', '-', '', 'null'], true);
+                if (! $isMissing) {
+                    $cleaned = str_replace(' ', '', $valStr);
+                    if (str_contains($cleaned, ',') && str_contains($cleaned, '.')) {
+                        $cleaned = str_replace('.', '', $cleaned);
+                        $cleaned = str_replace(',', '.', $cleaned);
+                    } elseif (str_contains($cleaned, ',')) {
+                        $cleaned = str_replace(',', '.', $cleaned);
+                    }
+
+                    if (! is_numeric($cleaned)) {
+                        return ['passed' => false, 'reason' => "Nilai curah hujan '{$valStr}' tidak dapat diparsing sebagai numerik.", 'record_count' => 0];
+                    }
+
+                    $numVal = (float) $cleaned;
+                    if ($numVal < 0.0) {
+                        return ['passed' => false, 'reason' => "Nilai curah hujan tidak boleh negatif ({$numVal} mm).", 'record_count' => 0];
+                    }
+
+                    if ($numVal > 5000.0) {
+                        return ['passed' => false, 'reason' => "Nilai curah hujan ({$numVal} mm) melampaui batas kewajaran meteorologis (> 5000 mm).", 'record_count' => 0];
+                    }
+                }
+
+                $totalValidValues++;
             }
         }
 
-        return $hasValidValues;
+        if ($totalValidValues === 0) {
+            return ['passed' => false, 'reason' => 'Tidak ditemukan observasi nilai curah hujan yang valid.', 'record_count' => 0];
+        }
+
+        // Cek perubahan jumlah record yang tidak wajar dibanding snapshot lama
+        if ($existingFilePath !== null && is_file($existingFilePath)) {
+            $oldContent = @file_get_contents($existingFilePath);
+            if ($oldContent) {
+                try {
+                    $oldJson = json_decode($oldContent, true, 512, JSON_THROW_ON_ERROR);
+                    $oldResults = $oldJson['data']['result'] ?? [];
+                    $oldTotalValues = 0;
+                    foreach ($oldResults as $oldItem) {
+                        $oldValues = $oldItem['value'] ?? [];
+                        if (is_array($oldValues)) {
+                            $oldTotalValues += count($oldValues);
+                        }
+                    }
+
+                    // Jika snapshot lama memiliki >= 4 observasi, dan payload baru kehilangan > 50% data
+                    if ($oldTotalValues >= 4 && $totalValidValues < ($oldTotalValues * 0.5)) {
+                        return [
+                            'passed' => false,
+                            'reason' => "Penurunan jumlah observasi tidak wajar (dari {$oldTotalValues} menjadi {$totalValidValues} observasi).",
+                            'record_count' => $totalValidValues,
+                        ];
+                    }
+                } catch (Throwable) {
+                    // Abaikan jika berkas lama korup
+                }
+            }
+        }
+
+        return [
+            'passed' => true,
+            'reason' => null,
+            'record_count' => $totalValidValues,
+        ];
+    }
+
+    /**
+     * Memvalidasi format payload respons Satu Data Bantul (backward-compatible wrapper).
+     */
+    public function validatePayload(mixed $json): bool
+    {
+        return $this->validateQualityGate($json)['passed'];
     }
 
     /**
@@ -288,12 +582,28 @@ class RainfallDataService
     /**
      * Parsing berkas JSON mentah hasil pemanggilan API Satu Data Bantul.
      */
+    /**
+     * Resolves the raw-data fallback directory path.
+     * Returns null or empty string if fallback should be disabled.
+     */
+    protected function resolveRawDataFallbackDir(): ?string
+    {
+        // If explicitly set (even to empty string), respect that value
+        if ($this->rawDataFallbackDir !== null) {
+            return $this->rawDataFallbackDir === '' ? null : $this->rawDataFallbackDir;
+        }
+
+        $resolved = realpath(base_path('../../../01_RAW_DATA/Curah_Hujan_JSON'));
+
+        return ($resolved && is_dir($resolved)) ? $resolved : null;
+    }
+
     protected function parseJsonFiles(): array
     {
         $dir = $this->jsonDir;
         if (! is_dir($dir) || empty(glob($dir.DIRECTORY_SEPARATOR.'*.json'))) {
-            $fallbackDir = realpath(base_path('../../../01_RAW_DATA/Curah_Hujan_JSON'));
-            if ($fallbackDir && is_dir($fallbackDir)) {
+            $fallbackDir = $this->resolveRawDataFallbackDir();
+            if ($fallbackDir !== null && is_dir($fallbackDir)) {
                 $dir = $fallbackDir;
             } else {
                 return [];
@@ -353,11 +663,29 @@ class RainfallDataService
                     $year = (int) ($valEntry['year'] ?? 0);
                     $raw = (string) ($valEntry['value'] ?? '');
                     $status = (string) ($valEntry['status'] ?? 'tetap');
+                    $rawTrimmed = trim($raw);
+                    $rawLower = strtolower($rawTrimmed);
+                    $statusLower = strtolower(trim($status));
+
+                    // Periksa apakah nilai merupakan placeholder hilang / observasi tidak tersedia
+                    $isMissing = ($statusLower === 'tidakada')
+                        || in_array($rawLower, ['n/a', '-', '', 'null', 'none'], true);
 
                     // Standarisasi angka Indonesia (contoh "1.537,00" -> 1537.0)
-                    $clean = str_replace('.', '', $raw);
-                    $clean = str_replace(',', '.', $clean);
-                    $numVal = is_numeric($clean) ? (float) $clean : 0.0;
+                    $numVal = null;
+                    if (! $isMissing) {
+                        $clean = str_replace('.', '', $rawTrimmed);
+                        $clean = str_replace(',', '.', $clean);
+                        if (is_numeric($clean)) {
+                            $numVal = (float) $clean;
+                        } else {
+                            $isMissing = true;
+                        }
+                    }
+
+                    $statusStandardisasi = $isMissing
+                        ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
+                        : 'BERHASIL_DIUBAH_NUMERIK';
 
                     $records[] = [
                         'id_data' => $idData,
@@ -373,7 +701,7 @@ class RainfallDataService
                         'data_type' => $dataType,
                         'data_unit' => $unit,
                         'definisi' => $definisi,
-                        'status_standardisasi' => 'BERHASIL_DIUBAH_NUMERIK',
+                        'status_standardisasi' => $statusStandardisasi,
                         'status_integrasi_stasiun' => 'MATCHED',
                     ];
                 }
@@ -408,7 +736,7 @@ class RainfallDataService
         $byYear = [];
 
         foreach ($records as $r) {
-            if ($r['jenis_periode'] === 'TAHUNAN' && $r['curah_hujan_mm'] > 0) {
+            if ($r['jenis_periode'] === 'TAHUNAN' && $r['curah_hujan_mm'] !== null && is_numeric($r['curah_hujan_mm'])) {
                 $byYear[$r['tahun']][] = (float) $r['curah_hujan_mm'];
             }
         }
@@ -500,9 +828,8 @@ class RainfallDataService
             if ($r['jenis_periode'] !== 'BULANAN' || $r['bulan'] === null) {
                 continue;
             }
-            // Abaikan observasi placeholder hilang (status_data tidakada / n/a)
-            if (strtolower(trim((string) ($r['status_data'] ?? ''))) === 'tidakada'
-                || in_array(strtolower(trim((string) ($r['value_raw'] ?? ''))), ['n/a', '-', ''], true)) {
+            // Abaikan observasi placeholder hilang (status_data tidakada / n/a / null)
+            if ($r['curah_hujan_mm'] === null || ! is_numeric($r['curah_hujan_mm'])) {
                 continue;
             }
             $b = (int) $r['bulan'];
@@ -600,6 +927,9 @@ class RainfallDataService
 
         $byStation = [];
         foreach ($records as $r) {
+            if ($r['curah_hujan_mm'] === null || ! is_numeric($r['curah_hujan_mm'])) {
+                continue;
+            }
             $stName = trim((string) ($r['nama_stasiun'] ?? ''));
             foreach ($targetStations as $keyword => $formattedName) {
                 if (stripos($stName, $keyword) !== false) {

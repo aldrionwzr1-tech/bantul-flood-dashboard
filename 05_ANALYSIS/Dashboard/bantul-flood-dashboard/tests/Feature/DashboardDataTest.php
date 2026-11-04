@@ -18,10 +18,10 @@ class DashboardDataTest extends TestCase
             ->assertJsonPath('limitations.tahap6Status', 'FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION')
             ->assertJsonPath('limitations.priorityMapEnabled', false)
             ->assertJsonPath('limitations.predictionEnabled', false)
-            ->assertJsonPath('meta.sourceStatus.risk', 'LIVE_WFS_API')
-            ->assertJsonPath('meta.sourceStatus.settlement', 'LIVE_WFS_API')
-            ->assertJsonPath('meta.sourceStatus.stations', 'LIVE_WFS_API')
-            ->assertJsonPath('meta.sourceStatus.rainfall', 'VALIDATED_API');
+            ->assertJsonPath('meta.sourceStatus.risk', 'OFFLINE_FALLBACK')
+            ->assertJsonPath('meta.sourceStatus.settlement', 'OFFLINE_FALLBACK')
+            ->assertJsonPath('meta.sourceStatus.stations', 'OFFLINE_FALLBACK')
+            ->assertJsonPath('meta.sourceStatus.rainfall', 'OFFLINE_FALLBACK');
 
         $payload = $response->json();
 
@@ -40,8 +40,8 @@ class DashboardDataTest extends TestCase
         $this->assertCount(75, $payload['sources']['areaDimension']);
         $this->assertCount(675, $payload['sources']['settlementKalurahanLong']);
         $this->assertCount(153, $payload['sources']['settlementKapanewonLong']);
-        $this->assertSame(240, count(array_filter($payload['sources']['riskRecords'], static fn (array $row): bool => $row['status_match_kalurahan'] === 'MATCHED')));
-        $this->assertSame(9, count(array_filter($payload['sources']['riskRecords'], static fn (array $row): bool => $row['status_match_kalurahan'] === 'UNMATCHED')));
+        $this->assertSame(249, count(array_filter($payload['sources']['riskRecords'], static fn (array $row): bool => $row['status_match_kalurahan'] === 'MATCHED')));
+        $this->assertSame(0, count(array_filter($payload['sources']['riskRecords'], static fn (array $row): bool => $row['status_match_kalurahan'] === 'UNMATCHED')));
         $this->assertCount(4, $payload['sources']['geospatialStatus']);
         $this->assertArrayNotHasKey('risk', $payload['geospatial']);
         $this->assertSame('FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION', $payload['stage6Quality'][0]['status']);

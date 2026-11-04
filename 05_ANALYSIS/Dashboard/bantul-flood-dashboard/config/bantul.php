@@ -21,7 +21,8 @@ return [
     'wfs_timeout' => (int) env('BANTUL_WFS_TIMEOUT', 30),
     'wfs_cache_ttl' => (int) env('BANTUL_WFS_CACHE_TTL', 3600),
     'satu_data_base_url' => env('BANTUL_SATU_DATA_BASE_URL', 'https://data.bantulkab.go.id/api/indikator'),
-    'satu_data_timeout' => (int) env('BANTUL_SATU_DATA_TIMEOUT', 15),
+    'satu_data_timeout' => (int) env('BANTUL_SATU_DATA_TIMEOUT', 30),
+    'satu_data_verify_ssl' => (bool) env('BANTUL_SATU_DATA_VERIFY_SSL', false),
     'rainfall_json_dir' => env('BANTUL_RAINFALL_JSON_DIR', storage_path('app/rainfall_api_json')),
     'rainfall_indicators' => [
         'Stasiun Pemantau' => [
@@ -52,5 +53,8 @@ return [
 
     // Channel 2: Slack / Generic Webhook (Incoming Webhook URL)
     'alert_webhook_url'        => env('BANTUL_ALERT_WEBHOOK_URL', ''),
+
+    // Throttling / Anti-Flood Protection (menit)
+    'alert_throttle_minutes'   => (int) env('BANTUL_ALERT_THROTTLE_MINUTES', 15),
 
 ];

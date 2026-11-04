@@ -67,6 +67,31 @@ class DashboardController extends Controller
             $kapanewonGeoJson = $this->settlementService->getKapanewonGeoJson();
             $stationsGeoJson = $this->stationService->getStationsGeoJson();
 
+            $rainfallMeta = $this->rainfallService->getSourceMetadata();
+            $riskMeta = $this->floodRiskService->getSourceMetadata();
+            $settlementMeta = $this->settlementService->getSourceMetadata();
+            $stationMeta = $this->stationService->getSourceMetadata();
+
+            $lastSuccessIso = $rainfallMeta['last_successful_sync'];
+            $dataAsOf = null;
+            $updatedAtDisplay = 'Waktu pembaruan belum diketahui';
+
+            if ($lastSuccessIso) {
+                try {
+                    $dt = new \DateTimeImmutable($lastSuccessIso);
+                    $dataAsOf = $dt->format('Y-m-d');
+                    $updatedAtDisplay = $dt->format('d/m/Y H:i:s T');
+                } catch (\Throwable) {
+                    $dataAsOf = null;
+                    $updatedAtDisplay = 'Waktu pembaruan belum diketahui';
+                }
+            }
+
+            $isAnyFallback = $rainfallMeta['is_fallback']
+                || $riskMeta['is_fallback']
+                || $settlementMeta['is_fallback']
+                || $stationMeta['is_fallback'];
+
             return response()->json([
                 'sources' => [
                     'annual' => $annualRainfall,
@@ -119,8 +144,17 @@ class DashboardController extends Controller
                     'predictionEnabled' => false,
                 ],
                 'meta' => [
-                    'dataAsOf' => date('Y-m-d'),
-                    'updatedAt' => date('Y-m-d H:i:s'),
+                    'requested_at' => now()->toIso8601String(),
+                    'dataAsOf' => $dataAsOf,
+                    'last_synced_at' => $lastSuccessIso,
+                    'updated_at_display' => $updatedAtDisplay,
+                    'is_fallback' => $isAnyFallback,
+                    'sources' => [
+                        'rainfall' => $rainfallMeta,
+                        'risk' => $riskMeta,
+                        'settlement' => $settlementMeta,
+                        'stations' => $stationMeta,
+                    ],
                     'primarySources' => [
                         'risk' => 'WFS Geoportal Bantul (geonode:trisk_banjir)',
                         'settlementKalurahan' => 'WFS Geoportal Bantul (stk_Luas_kwsn_permukiman_rwn_bnjr_mnrt_kalurahan)',
@@ -129,10 +163,10 @@ class DashboardController extends Controller
                         'rainfall' => 'API Satu Data Bantul (satu_data:curah_hujan_bulanan)',
                     ],
                     'sourceStatus' => [
-                        'risk' => 'LIVE_WFS_API',
-                        'settlement' => 'LIVE_WFS_API',
-                        'stations' => 'LIVE_WFS_API',
-                        'rainfall' => 'VALIDATED_API',
+                        'risk' => $riskMeta['source_mode'],
+                        'settlement' => $settlementMeta['source_mode'],
+                        'stations' => $stationMeta['source_mode'],
+                        'rainfall' => $rainfallMeta['source_mode'],
                     ],
                 ],
             ])->header('Cache-Control', 'no-store');

@@ -15,6 +15,8 @@ class VulnerableSettlementService
     protected int $timeout;
     protected int $cacheTtl;
     protected ?string $analysisRoot;
+    protected string $sourceMode = 'UNKNOWN';
+    protected bool $isFallback = false;
 
     public const YEARS = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024];
     public const ACTIVE_TREND_YEARS = [2020, 2021, 2022, 2023];
@@ -76,6 +78,9 @@ class VulnerableSettlementService
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
+                $this->sourceMode = 'CACHED_API';
+                $this->isFallback = false;
+
                 return $cached;
             }
         }
@@ -83,6 +88,8 @@ class VulnerableSettlementService
         try {
             $data = $this->fetchFromApi($this->getKalurahanWfsUrl(), 'Kalurahan');
             Cache::put($cacheKey, $data, $this->cacheTtl);
+            $this->sourceMode = 'LIVE_API';
+            $this->isFallback = false;
 
             return $data;
         } catch (Throwable $e) {
@@ -90,6 +97,9 @@ class VulnerableSettlementService
 
             $fallback = $this->getFallbackGeoJson('kalurahan');
             if ($fallback !== null) {
+                $this->sourceMode = 'OFFLINE_FALLBACK';
+                $this->isFallback = true;
+
                 return $fallback;
             }
 
@@ -111,6 +121,9 @@ class VulnerableSettlementService
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
+                $this->sourceMode = 'CACHED_API';
+                $this->isFallback = false;
+
                 return $cached;
             }
         }
@@ -118,6 +131,8 @@ class VulnerableSettlementService
         try {
             $data = $this->fetchFromApi($this->getKapanewonWfsUrl(), 'Kapanewon');
             Cache::put($cacheKey, $data, $this->cacheTtl);
+            $this->sourceMode = 'LIVE_API';
+            $this->isFallback = false;
 
             return $data;
         } catch (Throwable $e) {
@@ -125,11 +140,34 @@ class VulnerableSettlementService
 
             $fallback = $this->getFallbackGeoJson('kapanewon');
             if ($fallback !== null) {
+                $this->sourceMode = 'OFFLINE_FALLBACK';
+                $this->isFallback = true;
+
                 return $fallback;
             }
 
             throw new RuntimeException('Data permukiman Kapanewon tidak tersedia: '.$e->getMessage(), 503, $e);
         }
+    }
+
+    /**
+     * Mengembalikan metadata sumber data permukiman rawan untuk transparansi dashboard.
+     */
+    public function getSourceMetadata(): array
+    {
+        return [
+            'name' => 'Permukiman Rawan Banjir (Kalurahan & Kapanewon)',
+            'provider' => 'WFS Geoportal Bantul (stk_Luas_kwsn_permukiman_rwn_bnjr)',
+            'source_mode' => $this->sourceMode,
+            'is_fallback' => $this->isFallback,
+            'source_status_detail' => $this->isFallback
+                ? 'Layanan WFS Geoportal tidak dapat diakses langsung. Menggunakan file spasial cadangan lokal terverifikasi.'
+                : ($this->sourceMode === 'CACHED_API'
+                    ? 'Data WFS dimuat dari cache respons resmi terverifikasi.'
+                    : 'Data diperoleh langsung dari layanan aktif WFS Geoportal Kabupaten Bantul.'),
+            'last_successful_sync' => null,
+            'data_period' => '2016–2024 (Tren Aktif: 2020–2023)',
+        ];
     }
 
     /**
@@ -263,12 +301,57 @@ class VulnerableSettlementService
     }
 
     /**
+     * Mengekstrak daftar tahun yang tersedia secara dinamis dari atribut properti fitur GeoJSON (pola: tahun_YYYY).
+     *
+     * @param array $features Daftar feature GeoJSON
+     * @param bool $onlyWithValidData Jika true, hanya kembalikan tahun yang memiliki setidaknya satu data valid numerik
+     * @return int[]
+     */
+    public function getAvailableYears(array $features, bool $onlyWithValidData = false): array
+    {
+        $detectedYears = [];
+        $validYears = [];
+
+        foreach ($features as $feature) {
+            $props = $feature['properties'] ?? [];
+            foreach ($props as $key => $val) {
+                if (preg_match('/^tahun_(\d{4})$/', (string) $key, $m)) {
+                    $year = (int) $m[1];
+                    $detectedYears[$year] = true;
+                    if ($val !== null && $val !== '' && is_numeric($val)) {
+                        $validYears[$year] = true;
+                    }
+                }
+            }
+        }
+
+        if ($onlyWithValidData) {
+            $years = array_keys($validYears);
+            sort($years);
+
+            return $years;
+        }
+
+        // Gabungkan rentang tahun dasar dengan tahun-tahun baru yang terdeteksi dinamis
+        $combinedYears = self::YEARS;
+        foreach (array_keys($detectedYears) as $dy) {
+            if (! in_array($dy, $combinedYears, true)) {
+                $combinedYears[] = $dy;
+            }
+        }
+        sort($combinedYears);
+
+        return $combinedYears;
+    }
+
+    /**
      * Mentransformasi fitur Kalurahan menjadi format long (75 Kalurahan × 9 Tahun = 675 baris).
      */
     public function getKalurahanLong(bool $forceRefresh = false): array
     {
         $geoJson = $this->getKalurahanGeoJson($forceRefresh);
         $features = $geoJson['features'] ?? [];
+        $years = $this->getAvailableYears($features);
         $rows = [];
 
         foreach ($features as $feature) {
@@ -276,7 +359,7 @@ class VulnerableSettlementService
             $wilayah = (string) ($props['wilayah'] ?? '');
             $keyWilayah = strtolower(trim($wilayah));
 
-            foreach (self::YEARS as $year) {
+            foreach ($years as $year) {
                 $val = $props["tahun_{$year}"] ?? null;
                 $rawStr = ($val !== null && $val !== '') ? (string) $val : '';
 
@@ -307,6 +390,7 @@ class VulnerableSettlementService
     {
         $geoJson = $this->getKapanewonGeoJson($forceRefresh);
         $features = $geoJson['features'] ?? [];
+        $years = $this->getAvailableYears($features);
         $rows = [];
 
         foreach ($features as $feature) {
@@ -314,7 +398,7 @@ class VulnerableSettlementService
             $wilayah = (string) ($props['wilayah'] ?? '');
             $keyWilayah = strtolower(trim($wilayah));
 
-            foreach (self::YEARS as $year) {
+            foreach ($years as $year) {
                 $val = $props["tahun_{$year}"] ?? null;
                 $rawStr = ($val !== null && $val !== '') ? (string) $val : '';
 
@@ -348,13 +432,28 @@ class VulnerableSettlementService
         $features = $geoJson['features'] ?? [];
         $summaryRows = [];
 
-        foreach (self::ACTIVE_TREND_YEARS as $year) {
+        // Ambil tahun yang memiliki observasi valid secara dinamis (mengabaikan tahun kosong seperti 2016-2019)
+        // Dan untuk agregasi tren wilayah, sertakan tahun dengan data lengkap agar tidak terjadi undercount
+        $totalEntities = count($features);
+        $availableYears = $this->getAvailableYears($features, onlyWithValidData: true);
+
+        foreach ($availableYears as $year) {
             $vals = [];
             foreach ($features as $feature) {
                 $v = $feature['properties']["tahun_{$year}"] ?? null;
                 if ($v !== null && $v !== '' && is_numeric($v)) {
                     $vals[] = (float) $v;
                 }
+            }
+
+            if (empty($vals)) {
+                continue;
+            }
+
+            // Jika tahun memiliki data hilang (seperti 2024 yang masih menunggu data 4 kapanewon),
+            // lewati untuk ringkasan tren wilayah agar agregasi tidak terdistorsi
+            if ($totalEntities > 0 && count($vals) < $totalEntities) {
+                continue;
             }
 
             sort($vals);
@@ -414,9 +513,10 @@ class VulnerableSettlementService
     {
         $geoJson = $this->getKapanewonGeoJson($forceRefresh);
         $features = $geoJson['features'] ?? [];
+        $years = $this->getAvailableYears($features);
         $completenessRows = [];
 
-        foreach (self::YEARS as $year) {
+        foreach ($years as $year) {
             $validCount = 0;
             $missingCount = 0;
 
@@ -467,12 +567,14 @@ class VulnerableSettlementService
             : 'settlement_kalurahan_2023.geojson';
 
         $storageCandidate = storage_path('app/geospatial/'.$fileName);
-        if (is_file($storageCandidate) && is_readable($storageCandidate)) {
+        if (is_file($storageCandidate)) {
             try {
-                $content = file_get_contents($storageCandidate);
-                $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
-                if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
-                    return $data;
+                $content = @file_get_contents($storageCandidate);
+                if ($content !== false) {
+                    $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+                    if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
+                        return $data;
+                    }
                 }
             } catch (Throwable) {
                 // Next candidate
@@ -483,12 +585,14 @@ class VulnerableSettlementService
         if ($analysisRoot !== false && is_dir($analysisRoot)) {
             $candidate = $analysisRoot.DIRECTORY_SEPARATOR.'Geospatial'.DIRECTORY_SEPARATOR.$fileName;
 
-            if (is_file($candidate) && is_readable($candidate)) {
+            if (is_file($candidate)) {
                 try {
-                    $content = file_get_contents($candidate);
-                    $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
-                    if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
-                        return $data;
+                    $content = @file_get_contents($candidate);
+                    if ($content !== false) {
+                        $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+                        if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
+                            return $data;
+                        }
                     }
                 } catch (Throwable) {
                     // Return null on failure

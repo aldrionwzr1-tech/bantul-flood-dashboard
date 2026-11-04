@@ -209,3 +209,50 @@ CREATE TABLE IF NOT EXISTS data_quality_log (
 CREATE INDEX IF NOT EXISTS idx_dq_log_table ON data_quality_log (table_name);
 CREATE INDEX IF NOT EXISTS idx_dq_log_status ON data_quality_log (quality_status);
 CREATE INDEX IF NOT EXISTS idx_dq_log_logged_at ON data_quality_log (logged_at);
+
+-- -----------------------------------------------------------------------------
+-- 9. FACT: fact_curah_hujan_interpolasi (Estimasi Spasial IDW Kalurahan & Kapanewon)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS fact_curah_hujan_interpolasi (
+    id BIGSERIAL PRIMARY KEY,
+    tingkat_wilayah VARCHAR(20) NOT NULL CHECK (tingkat_wilayah IN ('KALURAHAN', 'KAPANEWON')),
+    wilayah VARCHAR(100) NOT NULL,
+    kecamatan VARCHAR(100),
+    tahun INT NOT NULL,
+    curah_hujan_estimasi_mm NUMERIC(10, 2) NOT NULL,
+    jarak_stasiun_terdekat_km NUMERIC(8, 2),
+    jumlah_lokasi_stasiun INT DEFAULT 9,
+    metode_estimasi VARCHAR(100) DEFAULT 'IDW_POWER_2_TITIK_REPRESENTATIF',
+    metode_geometri_wilayah VARCHAR(150),
+    status_estimasi VARCHAR(100) DEFAULT 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+    disclaimer TEXT,
+    generated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_fact_interpolasi_wilayah_tahun UNIQUE (wilayah, tingkat_wilayah, tahun)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fact_interpolasi_wilayah ON fact_curah_hujan_interpolasi (wilayah, tingkat_wilayah);
+CREATE INDEX IF NOT EXISTS idx_fact_interpolasi_tahun ON fact_curah_hujan_interpolasi (tahun);
+
+-- -----------------------------------------------------------------------------
+-- 10. AUDIT: data_quality_monitoring (Riwayat Komparasi & Anomali Snapshot)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS data_quality_monitoring (
+    id BIGSERIAL PRIMARY KEY,
+    id_data VARCHAR(50) NOT NULL,
+    timestamp TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    record_count_new INT NOT NULL,
+    record_count_old INT NOT NULL,
+    record_count_delta INT NOT NULL,
+    record_count_delta_pct NUMERIC(6, 2) NOT NULL,
+    missing_value_count_new INT NOT NULL,
+    missing_value_count_old INT NOT NULL,
+    years_new INT[],
+    years_old INT[],
+    schema_changed BOOLEAN NOT NULL DEFAULT FALSE,
+    anomaly_detected BOOLEAN NOT NULL DEFAULT FALSE,
+    anomalies JSONB,
+    warnings JSONB
+);
+
+CREATE INDEX IF NOT EXISTS idx_dq_monitoring_id_data ON data_quality_monitoring (id_data);
+CREATE INDEX IF NOT EXISTS idx_dq_monitoring_timestamp ON data_quality_monitoring (timestamp);

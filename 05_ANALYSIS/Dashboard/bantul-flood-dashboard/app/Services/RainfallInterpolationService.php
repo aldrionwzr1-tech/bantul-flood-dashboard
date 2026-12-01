@@ -79,13 +79,35 @@ class RainfallInterpolationService
             ];
         }
 
-        // Temukan tahun yang tersedia jika tidak ditentukan
-        $yearsWithData = [];
+        // Temukan tahun yang tersedia dari data TAHUNAN valid (atau BULANAN lengkap 12 bulan)
+        $yearsWithAnnual = [];
+        $monthsByYearStation = [];
         foreach ($records as $r) {
             $y = (int) ($r['tahun'] ?? 0);
             $val = $r['curah_hujan_mm'] ?? null;
-            if ($y >= 2000 && $val !== null && is_numeric($val)) {
-                $yearsWithData[$y] = ($yearsWithData[$y] ?? 0) + 1;
+            $statusLower = strtolower(trim((string) ($r['status_data'] ?? '')));
+            if ($y < 2000 || $statusLower === 'tidakada' || $val === null || ! is_numeric($val)) {
+                continue;
+            }
+            $period = strtoupper(trim((string) ($r['jenis_periode'] ?? '')));
+            if ($period === 'TAHUNAN') {
+                $yearsWithAnnual[$y] = ($yearsWithAnnual[$y] ?? 0) + 1;
+            } elseif ($period === 'BULANAN') {
+                $rawId = trim((string) ($r['base_id_data'] ?? $r['id_data'] ?? ''));
+                $stKey = $rawId !== '' ? $this->rainfallDataService->extractBaseIndicatorId($rawId) : trim((string) ($r['nama_stasiun'] ?? ''));
+                $bulan = (int) ($r['bulan'] ?? 0);
+                if ($stKey !== '' && $bulan >= 1 && $bulan <= 12) {
+                    $monthsByYearStation[$y][$stKey][$bulan] = (float) $val;
+                }
+            }
+        }
+
+        $yearsWithData = $yearsWithAnnual;
+        foreach ($monthsByYearStation as $y => $stationsMonths) {
+            foreach ($stationsMonths as $months) {
+                if (count($months) === 12) {
+                    $yearsWithData[$y] = ($yearsWithData[$y] ?? 0) + 1;
+                }
             }
         }
 
@@ -106,50 +128,8 @@ class RainfallInterpolationService
             $targetYear = max(array_keys($yearsWithData));
         }
 
-        // Hitung rata-rata curah hujan tahunan per stasiun untuk tahun target
-        $targetStationsMap = [
-            'Gedongan'  => 'Stasiun Gedongan',
-            'Dlingo'    => 'Stasiun Dlingo',
-            'Nyemengan' => 'Stasiun Nyemengan',
-            'Pundong'   => 'Stasiun Pundong',
-            'Kota Gede' => 'Stasiun Kota Gede',
-            'Barongan'  => 'Stasiun Barongan',
-            'Gandok'    => 'Stasiun Gandok',
-            'Piyungan'  => 'Stasiun Piyungan',
-            'Sedayu'    => 'Stasiun Sedayu',
-        ];
-
-        $stationValues = [];
-        foreach ($records as $r) {
-            if ((int) ($r['tahun'] ?? 0) !== $targetYear) {
-                continue;
-            }
-            $val = $r['curah_hujan_mm'] ?? null;
-            if ($val === null || ! is_numeric($val)) {
-                continue;
-            }
-
-            $stName = trim((string) ($r['nama_stasiun'] ?? ''));
-            foreach ($targetStationsMap as $keyword => $formattedName) {
-                if (stripos($stName, $keyword) !== false) {
-                    $stationValues[$formattedName][] = (float) $val;
-                    break;
-                }
-            }
-        }
-
-        // Stasiun aktif dengan nilai observasi valid
-        $activeStations = [];
-        foreach ($stationValues as $formattedName => $vals) {
-            if (! empty($vals) && isset($stationCoords[$formattedName])) {
-                $avgMm = array_sum($vals) / count($vals);
-                $activeStations[$formattedName] = [
-                    'lng' => $stationCoords[$formattedName]['lng'],
-                    'lat' => $stationCoords[$formattedName]['lat'],
-                    'curah_hujan_mm' => $avgMm,
-                ];
-            }
-        }
+        // Hitung nilai curah hujan TAHUNAN per stasiun untuk tahun target (tanpa mencampur record BULANAN)
+        $activeStations = $this->resolveAnnualStationValues($records, $targetYear, $stationCoords);
 
         // Syarat Quality Gate interpolasi: minimal 3 stasiun memiliki data
         if (count($activeStations) < 3) {
@@ -335,6 +315,96 @@ class RainfallInterpolationService
             'kapanewon_count' => count($kapanewonFeatures),
             'generated_at' => $generatedAt,
         ];
+    }
+
+    /**
+     * Memisahkan data TAHUNAN dan BULANAN untuk tahun target pada 9 stasiun spasial.
+     *
+     * Prioritas 1: Nilai eksplisit jenis_periode = 'TAHUNAN' (mengabaikan NULL/'tidakada', mempertahankan 0.0).
+     * Prioritas 2: Fallback ke penjumlahan jenis_periode = 'BULANAN' HANYA jika seluruh 12 bulan (1..12) valid.
+     *
+     * @param  array<int, array<string, mixed>>  $records
+     * @param  array<string, array{lng: float, lat: float}>  $stationCoords
+     * @return array<string, array{lng: float, lat: float, curah_hujan_mm: float, period_source: string, valid_count: int}>
+     */
+    public function resolveAnnualStationValues(array $records, int $targetYear, array $stationCoords): array
+    {
+        $spatialRegistry = $this->rainfallDataService->getSpatialStationRegistry();
+        if (empty($spatialRegistry)) {
+            $spatialRegistry = [
+                '1.03.0015' => 'Stasiun Gedongan',
+                '1.03.0019' => 'Stasiun Dlingo',
+                '1.03.0009' => 'Stasiun Nyemengan',
+                '1.03.0012' => 'Stasiun Pundong',
+                '1.03.0011' => 'Stasiun Kota Gede',
+                '1.03.0013' => 'Stasiun Barongan',
+                '1.03.0010' => 'Stasiun Gandok',
+                '1.03.0016' => 'Stasiun Piyungan',
+                '1.03.0017' => 'Stasiun Sedayu',
+            ];
+        }
+
+        $annualByStation = [];
+        $monthlyByStation = [];
+
+        foreach ($records as $r) {
+            if ((int) ($r['tahun'] ?? 0) !== $targetYear) {
+                continue;
+            }
+            $statusLower = strtolower(trim((string) ($r['status_data'] ?? '')));
+            $val = $r['curah_hujan_mm'] ?? null;
+            if ($statusLower === 'tidakada' || $val === null || ! is_numeric($val)) {
+                continue;
+            }
+
+            $rawId = trim((string) ($r['base_id_data'] ?? $r['id_data'] ?? ''));
+            $stName = trim((string) ($r['nama_stasiun'] ?? ''));
+            $identity = $this->rainfallDataService->resolveIndicatorIdentity($rawId !== '' ? $rawId : null, $stName);
+            if ($identity === null || empty($identity['is_spatial_station']) || empty($identity['spatial_station_name'])) {
+                continue;
+            }
+            $matchedFormatted = (string) $identity['spatial_station_name'];
+
+            $period = strtoupper(trim((string) ($r['jenis_periode'] ?? '')));
+            if ($period === 'TAHUNAN') {
+                $annualByStation[$matchedFormatted][] = (float) $val;
+            } elseif ($period === 'BULANAN') {
+                $bulan = (int) ($r['bulan'] ?? 0);
+                if ($bulan >= 1 && $bulan <= 12) {
+                    $monthlyByStation[$matchedFormatted][$bulan] = (float) $val;
+                }
+            }
+        }
+
+        $activeStations = [];
+        foreach ($spatialRegistry as $baseId => $formattedName) {
+            if (! isset($stationCoords[$formattedName])) {
+                continue;
+            }
+
+            if (! empty($annualByStation[$formattedName])) {
+                $vals = $annualByStation[$formattedName];
+                $activeStations[$formattedName] = [
+                    'id_data' => (string) $baseId,
+                    'lng' => $stationCoords[$formattedName]['lng'],
+                    'lat' => $stationCoords[$formattedName]['lat'],
+                    'curah_hujan_mm' => array_sum($vals) / count($vals),
+                    'period_source' => 'TAHUNAN',
+                    'valid_count' => count($vals),
+                ];
+            } elseif (! empty($monthlyByStation[$formattedName]) && count($monthlyByStation[$formattedName]) === 12) {
+                $activeStations[$formattedName] = [
+                    'id_data' => (string) $baseId,
+                    'lng' => $stationCoords[$formattedName]['lng'],
+                    'lat' => $stationCoords[$formattedName]['lat'],
+                    'curah_hujan_mm' => array_sum($monthlyByStation[$formattedName]),
+                    'period_source' => 'BULANAN_12_BULAN_FALLBACK',
+                    'valid_count' => 12,
+                ];
+            }
+        }
+
+        return $activeStations;
     }
 
     /**

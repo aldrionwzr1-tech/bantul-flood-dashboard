@@ -69,7 +69,9 @@ class RainfallDataServiceTest extends TestCase
 
         $this->assertCount(9, $stations);
         $this->assertSame('Stasiun Gedongan', $stations[0]['nama_stasiun']);
-        $this->assertEqualsWithDelta(469.94, (float) $stations[0]['mean_mm'], 0.01);
+        $this->assertSame('TAHUNAN', $stations[0]['jenis_periode']);
+        $this->assertSame('5', $stations[0]['jumlah_record']);
+        $this->assertEqualsWithDelta(3054.60, (float) $stations[0]['mean_mm'], 0.01);
         $this->assertTrue(Cache::has('rainfall_station_summary'));
     }
 

@@ -336,8 +336,13 @@ class DashboardController extends Controller
                 : null;
 
             return [
+                'id_data' => (string) ($row['id_data'] ?? ''),
+                'base_id_data' => (string) ($row['base_id_data'] ?? ''),
                 'nama_stasiun' => $row['nama_stasiun'] ?? '',
                 'nama_stasiun_station' => $row['nama_stasiun_station'] ?? '',
+                'kapanewon' => $row['kapanewon'] ?? null,
+                'is_spatial_station' => (bool) ($row['is_spatial_station'] ?? false),
+                'spatial_station_name' => $row['spatial_station_name'] ?? null,
                 'tahun' => (int) ($row['tahun'] ?? 0),
                 'bulan' => ($row['bulan'] !== '' && $row['bulan'] !== null) ? (int) (float) $row['bulan'] : null,
                 'jenis_periode' => $row['jenis_periode'] ?? 'BULANAN',

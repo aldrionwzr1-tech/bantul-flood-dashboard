@@ -70,7 +70,7 @@ class DashboardDataTest extends TestCase
         $this->assertEqualsWithDelta(2427.26, (float) $payload['analytics']['annual'][0]['rata_rata_mm'], 0.01);
         $this->assertSame('Januari', $payload['analytics']['monthly'][0]['nama_bulan']);
         $this->assertEqualsWithDelta(383.28, (float) $payload['analytics']['monthly'][0]['mean_mm'], 0.01);
-        $this->assertEqualsWithDelta(469.94, (float) $payload['analytics']['stations'][0]['mean_mm'], 0.01);
+        $this->assertEqualsWithDelta(3054.60, (float) $payload['analytics']['stations'][0]['mean_mm'], 0.01);
         $this->assertSame('2.75', $payload['analytics']['risk'][0]['skor_risiko_deskriptif']);
         $this->assertSame('68.0', $payload['analytics']['riskClass'][0]['jumlah_record_eda']);
         $this->assertEqualsWithDelta(994.11, (float) $payload['analytics']['settlement'][0]['total_nilai'], 0.01);

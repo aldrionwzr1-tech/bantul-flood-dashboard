@@ -60,6 +60,88 @@ class RainfallDataService
     }
 
     /**
+     * Mengekstrak base ID indikator (3 segmen pertama, mis. '1.03.0017' dari '1.03.0017.01').
+     */
+    public function extractBaseIndicatorId(?string $idData): string
+    {
+        $trimmed = trim((string) $idData);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $parts = explode('.', $trimmed);
+        if (count($parts) >= 3) {
+            return implode('.', array_slice($parts, 0, 3));
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * Mengembalikan daftar resmi 22 indikator curah hujan (13 DPUPKP + 9 Pos BPP) berindeks id_data.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function getIndicatorRegistry(): array
+    {
+        $registry = config('bantul.rainfall_indicator_registry', []);
+
+        return is_array($registry) ? $registry : [];
+    }
+
+    /**
+     * Mengembalikan daftar 9 indikator yang terhubung ke stasiun spasial (dim_stasiun) berindeks base id_data.
+     *
+     * @return array<string, string>
+     */
+    public function getSpatialStationRegistry(): array
+    {
+        $spatial = [];
+        foreach ($this->getIndicatorRegistry() as $baseId => $entry) {
+            if (! empty($entry['is_spatial_station']) && ! empty($entry['spatial_station_name'])) {
+                $spatial[(string) $baseId] = (string) $entry['spatial_station_name'];
+            }
+        }
+
+        return $spatial;
+    }
+
+    /**
+     * Menentukan identitas kanonis indikator curah hujan.
+     * Prioritas utama: pencocokan eksak berdasarkan base id_data (tanpa substring).
+     * Fallback nama eksak hanya digunakan jika id_data tidak tersedia (mis. data uji sintetis).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function resolveIndicatorIdentity(?string $idData, ?string $fallbackName = null): ?array
+    {
+        $registry = $this->getIndicatorRegistry();
+        $baseId = $this->extractBaseIndicatorId($idData);
+
+        if ($baseId !== '' && isset($registry[$baseId])) {
+            return $registry[$baseId];
+        }
+
+        $cleanFallback = trim((string) $fallbackName);
+        if ($cleanFallback === '' || $baseId !== '') {
+            return null;
+        }
+
+        $stripped = preg_replace('/^Stasiun\s+/i', '', $cleanFallback) ?? $cleanFallback;
+        foreach ($registry as $entry) {
+            $entryName = (string) ($entry['nama_stasiun'] ?? '');
+            $spatialName = (string) ($entry['spatial_station_name'] ?? '');
+            if (strcasecmp($cleanFallback, $entryName) === 0
+                || strcasecmp($stripped, $entryName) === 0
+                || ($spatialName !== '' && strcasecmp($cleanFallback, $spatialName) === 0)) {
+                return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Memeriksa apakah $jsonDir merupakan direktori kustom untuk pengujian (bukan direktori default).
      * Menggunakan normalisasi separator path dan perbandingan case-insensitive / realpath yang aman di semua OS.
      */
@@ -602,13 +684,16 @@ class RainfallDataService
         // Harus memenuhi kriteria eksplisit:
         // - data_type adalah 'indikator' ATAU id_data terdaftar dalam daftar indikator curah hujan resmi
         // - DAN (memuat pola nama indikator tahunan / agregasi menurut bulan ATAU terdaftar pada ID resmi)
-        $knownBaseIds = [
-            '1.03.0008', '1.03.0009', '1.03.0010', '1.03.0011', '1.03.0012',
-            '1.03.0013', '1.03.0014', '1.03.0015', '1.03.0016', '1.03.0017',
-            '1.03.0018', '1.03.0019', '1.03.0020',
-            '9.29.0002', '9.29.0003', '9.29.0004', '9.29.0005', '9.29.0006',
-            '9.29.0007', '9.29.0008', '9.29.0009', '9.29.0010',
-        ];
+        $knownBaseIds = array_keys($this->getIndicatorRegistry());
+        if (empty($knownBaseIds)) {
+            $knownBaseIds = [
+                '1.03.0008', '1.03.0009', '1.03.0010', '1.03.0011', '1.03.0012',
+                '1.03.0013', '1.03.0014', '1.03.0015', '1.03.0016', '1.03.0017',
+                '1.03.0018', '1.03.0019', '1.03.0020',
+                '9.29.0002', '9.29.0003', '9.29.0004', '9.29.0005', '9.29.0006',
+                '9.29.0007', '9.29.0008', '9.29.0009', '9.29.0010',
+            ];
+        }
 
         $isKnownBaseId = in_array($idData, $knownBaseIds, true);
         $hasAnnualPattern = preg_match('/menurut bulan/i', $namaData) || preg_match('/tahunan/i', $namaData);
@@ -955,13 +1040,18 @@ class RainfallDataService
                 return null;
             }
 
-            // Petakan nama stasiun untuk setiap id_data dari indikator tahunan
+            // Petakan nama stasiun kanonis: prioritaskan registry resmi berbasis id_data, fallback ke nama indikator
             $stationMap = [];
             foreach ($rows as $row) {
-                if ($row->bulan === 0) {
+                $baseId = $this->extractBaseIndicatorId((string) $row->id_data);
+                if (isset($stationMap[$baseId])) {
+                    continue;
+                }
+                $identity = $this->resolveIndicatorIdentity($baseId);
+                if ($identity !== null) {
+                    $stationMap[$baseId] = (string) $identity['nama_stasiun'];
+                } elseif ($row->bulan === 0) {
                     $nd = (string) $row->nama_indikator;
-                    $parts = explode('.', $row->id_data);
-                    $baseId = implode('.', array_slice($parts, 0, 3));
                     if (preg_match('/stasiun pemantau (.*?) menurut/i', $nd, $m)) {
                         $stationMap[$baseId] = trim($m[1]);
                     } elseif (preg_match('/pos hujan (.*?) menurut/i', $nd, $m)) {
@@ -983,15 +1073,19 @@ class RainfallDataService
                     ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
                     : 'BERHASIL_DIUBAH_NUMERIK';
 
-                $parts = explode('.', $row->id_data);
-                $baseId = implode('.', array_slice($parts, 0, 3));
+                $baseId = $this->extractBaseIndicatorId((string) $row->id_data);
+                $identity = $this->resolveIndicatorIdentity($baseId);
                 $stationName = $stationMap[$baseId] ?? ($stationMap[$row->id_data] ?? '');
 
                 $records[] = [
                     'id_data' => (string) $row->id_data,
+                    'base_id_data' => $baseId,
                     'nama_data' => (string) $row->nama_indikator,
                     'nama_stasiun' => $stationName,
                     'nama_stasiun_station' => $stationName,
+                    'kapanewon' => $identity['kapanewon'] ?? null,
+                    'is_spatial_station' => (bool) ($identity['is_spatial_station'] ?? false),
+                    'spatial_station_name' => $identity['spatial_station_name'] ?? null,
                     'tahun' => (int) $row->tahun,
                     'bulan' => $bulanNum,
                     'jenis_periode' => (string) $row->jenis_periode,
@@ -1190,9 +1284,19 @@ class RainfallDataService
                 $data = $content['data'] ?? [];
                 $results = $data['result'] ?? [];
 
-                // Nama stasiun dari nama_data indikator
+                // Nama stasiun: prioritaskan registry resmi berbasis id_data, fallback ke nama indikator
                 $stationName = '';
+                $baseFileId = '';
                 foreach ($results as $res) {
+                    $resId = $this->extractBaseIndicatorId((string) ($res['id_data'] ?? ''));
+                    if ($resId !== '') {
+                        $baseFileId = $resId;
+                        $identity = $this->resolveIndicatorIdentity($resId);
+                        if ($identity !== null) {
+                            $stationName = (string) $identity['nama_stasiun'];
+                            break;
+                        }
+                    }
                     if (($res['data_type'] ?? '') === 'indikator') {
                         $nd = (string) ($res['nama_data'] ?? '');
                         if (preg_match('/stasiun pemantau (.*?) menurut/i', $nd, $m)) {
@@ -1246,11 +1350,18 @@ class RainfallDataService
                             ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
                             : 'BERHASIL_DIUBAH_NUMERIK';
 
+                        $baseItemId = $this->extractBaseIndicatorId($idData);
+                        $resolvedBaseId = $baseItemId !== '' ? $baseItemId : $baseFileId;
+                        $identity = $this->resolveIndicatorIdentity($resolvedBaseId);
                         $records[] = [
                             'id_data' => $idData,
+                            'base_id_data' => $resolvedBaseId,
                             'nama_data' => $namaData,
                             'nama_stasiun' => $stationName,
                             'nama_stasiun_station' => $stationName,
+                            'kapanewon' => $identity['kapanewon'] ?? null,
+                            'is_spatial_station' => (bool) ($identity['is_spatial_station'] ?? false),
+                            'spatial_station_name' => $identity['spatial_station_name'] ?? null,
                             'tahun' => $year,
                             'bulan' => $bulanNum,
                             'jenis_periode' => $isAnnual ? 'TAHUNAN' : 'BULANAN',
@@ -1476,28 +1587,58 @@ class RainfallDataService
 
         // Prioritas 1: Hitung dinamis dari rekaman data mentah/snapshot terverifikasi
         $records = $this->getRainfallRecords($forceRefresh);
-        $targetStations = [
-            'Gedongan' => 'Stasiun Gedongan',
-            'Dlingo' => 'Stasiun Dlingo',
-            'Nyemengan' => 'Stasiun Nyemengan',
-            'Pundong' => 'Stasiun Pundong',
-            'Kota Gede' => 'Stasiun Kota Gede',
-            'Barongan' => 'Stasiun Barongan',
-            'Gandok' => 'Stasiun Gandok',
-            'Piyungan' => 'Stasiun Piyungan',
-            'Sedayu' => 'Stasiun Sedayu',
-        ];
+        $spatialRegistry = $this->getSpatialStationRegistry();
+        $stationIdByName = array_flip($spatialRegistry);
 
-        $byStation = [];
+        $annualByStationYear = [];
+        $monthlyByStationYear = [];
+        $monthlyAllByStation = [];
+        $stationTotalYears = [];
+
         foreach ($records as $r) {
-            if ($r['curah_hujan_mm'] === null || ! is_numeric($r['curah_hujan_mm'])) {
+            $rawId = (string) ($r['base_id_data'] ?? $r['id_data'] ?? '');
+            $stName = trim((string) ($r['nama_stasiun'] ?? ''));
+            $identity = $this->resolveIndicatorIdentity($rawId !== '' ? $rawId : null, $stName);
+            if ($identity === null || empty($identity['is_spatial_station']) || empty($identity['spatial_station_name'])) {
                 continue;
             }
-            $stName = trim((string) ($r['nama_stasiun'] ?? ''));
-            foreach ($targetStations as $keyword => $formattedName) {
-                if (stripos($stName, $keyword) !== false) {
-                    $byStation[$formattedName][] = (float) $r['curah_hujan_mm'];
-                    break;
+            $matchedFormatted = (string) $identity['spatial_station_name'];
+
+            $year = (int) ($r['tahun'] ?? 0);
+            if ($year >= 2000) {
+                $stationTotalYears[$matchedFormatted][$year] = true;
+            }
+
+            $statusLower = strtolower(trim((string) ($r['status_data'] ?? '')));
+            if ($statusLower === 'tidakada' || $r['curah_hujan_mm'] === null || ! is_numeric($r['curah_hujan_mm'])) {
+                continue;
+            }
+
+            $numVal = (float) $r['curah_hujan_mm'];
+            $period = strtoupper(trim((string) ($r['jenis_periode'] ?? '')));
+
+            if ($period === 'TAHUNAN') {
+                $annualByStationYear[$matchedFormatted][$year][] = $numVal;
+            } elseif ($period === 'BULANAN') {
+                $bulan = (int) ($r['bulan'] ?? 0);
+                if ($bulan >= 1 && $bulan <= 12) {
+                    $monthlyByStationYear[$matchedFormatted][$year][$bulan] = $numVal;
+                }
+                $monthlyAllByStation[$matchedFormatted][] = $numVal;
+            }
+        }
+
+        $byStation = [];
+        foreach ($spatialRegistry as $formattedName) {
+            $yearsForStation = array_keys($stationTotalYears[$formattedName] ?? []);
+            sort($yearsForStation);
+            foreach ($yearsForStation as $yr) {
+                $annVals = $annualByStationYear[$formattedName][$yr] ?? [];
+                if (! empty($annVals)) {
+                    $byStation[$formattedName][] = array_sum($annVals) / count($annVals);
+                } elseif (! empty($monthlyByStationYear[$formattedName][$yr]) && count($monthlyByStationYear[$formattedName][$yr]) === 12) {
+                    // Fallback ke agregasi bulanan hanya jika seluruh 12 bulan tersedia valid
+                    $byStation[$formattedName][] = array_sum($monthlyByStationYear[$formattedName][$yr]);
                 }
             }
         }
@@ -1526,14 +1667,26 @@ class RainfallDataService
                     $std = 0.0;
                 }
 
+                $totalYears = count($stationTotalYears[$stName] ?? []);
+                $monthlyVals = $monthlyAllByStation[$stName] ?? [];
+                $monthlyObsCount = count($monthlyVals);
+                $monthlyMean = $monthlyObsCount > 0 ? array_sum($monthlyVals) / $monthlyObsCount : null;
+
                 $summary[] = [
+                    'id_data' => (string) ($stationIdByName[$stName] ?? ''),
                     'nama_stasiun' => $stName,
+                    'jenis_periode' => 'TAHUNAN',
                     'jumlah_record' => (string) $count,
+                    'jumlah_tahun_valid' => $count,
+                    'jumlah_tahun_total' => $totalYears,
+                    'kelengkapan_tahunan_pct' => $totalYears > 0 ? round(($count / $totalYears) * 100, 1) : 0.0,
                     'mean_mm' => (string) $mean,
                     'median_mm' => (string) $median,
                     'min_mm' => (string) $min,
                     'max_mm' => (string) $max,
                     'std_mm' => (string) $std,
+                    'monthly_obs_count' => $monthlyObsCount,
+                    'monthly_mean_mm' => $monthlyMean !== null ? (string) $monthlyMean : null,
                     '_sort_mean' => $mean,
                 ];
             }

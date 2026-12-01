@@ -52,15 +52,55 @@ const { isDarkMode } = useTheme();
 const selectedRainfallYear = ref(
   ['2021', '2022', '2023', '2024', '2025'].includes(selectedYear.value) ? selectedYear.value : 'all'
 );
-const selectedRainfallPeriodType = ref('BULANAN'); // 'BULANAN' | 'TAHUNAN'
+const selectedRainfallPeriodType = ref('TAHUNAN'); // 'TAHUNAN' | 'BULANAN'
 const selectedRainfallMonth = ref('all'); // 'all', 1..12
 const searchStationQuery = ref('');
-const comparedStations = ref([]);
+const comparedStations = ref([]); // array of base_id_data or stationKey
 const rainfallTableSortKey = ref('mean_mm');
 const rainfallTableSortDir = ref('desc');
+const trendScopeMode = ref('auto'); // 'auto' | 'spatial9' | 'all22'
+
+const availableRainfallYears = computed(() => {
+  const yrSet = new Set();
+  (sources.value.rainfallRecords ?? []).forEach(r => {
+    const y = Number(r.tahun);
+    if (y >= 2000) yrSet.add(String(y));
+  });
+  return yrSet.size > 0
+    ? Array.from(yrSet).sort((a, b) => Number(a) - Number(b))
+    : ['2021', '2022', '2023', '2024', '2025'];
+});
 
 watch(selectedYear, (newVal) => {
-  selectedRainfallYear.value = ['2021', '2022', '2023', '2024', '2025'].includes(newVal) ? newVal : 'all';
+  selectedRainfallYear.value = availableRainfallYears.value.includes(newVal) ? newVal : 'all';
+});
+
+const idwEstimateInfo = computed(() => {
+  const estimates = sources.value.areaRainfallEstimates ?? [];
+  if (estimates.length === 0) return null;
+
+  if (selectedKalurahan.value !== 'all') {
+    const kalNorm = normKey(selectedKalurahan.value);
+    const match = estimates.find(e => (e.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' && normKey(e.wilayah) === kalNorm);
+    if (match) {
+      return {
+        ...match,
+        scopeLabel: `Kalurahan ${match.wilayah}`,
+        tingkatLabel: 'Tingkat Kalurahan (75 Kalurahan)'
+      };
+    }
+  } else if (selectedKapanewon.value !== 'all') {
+    const kapNorm = normKey(selectedKapanewon.value);
+    const match = estimates.find(e => (e.tingkat_wilayah || '').toUpperCase() === 'KAPANEWON' && normKey(e.wilayah) === kapNorm);
+    if (match) {
+      return {
+        ...match,
+        scopeLabel: `Kapanewon ${match.wilayah}`,
+        tingkatLabel: 'Tingkat Kapanewon (17 Kapanewon)'
+      };
+    }
+  }
+  return null;
 });
 
 function toggleCompareStation(stName) {
@@ -81,10 +121,11 @@ function clearComparedStations() {
 
 function resetRainfallFilters() {
   selectedRainfallYear.value = 'all';
-  selectedRainfallPeriodType.value = 'BULANAN';
+  selectedRainfallPeriodType.value = 'TAHUNAN';
   selectedRainfallMonth.value = 'all';
   searchStationQuery.value = '';
   comparedStations.value = [];
+  trendScopeMode.value = 'auto';
   rainfallTableSortKey.value = 'mean_mm';
   rainfallTableSortDir.value = 'desc';
 }
@@ -119,57 +160,72 @@ function computeMeanFromRecords(records) {
 }
 
 const rainfallAnalysisStats = computed(() => {
-  // ATURAN KRUSIAL: Hubungan stasiun -> Kalurahan belum tervalidasi secara resmi!
-  if (selectedKalurahan.value !== 'all') {
-    return {
-      hasData: false,
-      isKalurahanUnvalidated: true,
-      reason: `Data tidak tersedia untuk wilayah/periode yang dipilih. Hubungan stasiun curah hujan ke tingkat Kalurahan (${selectedKalurahan.value}) belum tervalidasi secara resmi. Stasiun hidrometeorologi disajikan pada tingkat titik pengamatan spasial/Kapanewon.`,
-      activeStationCount: 0,
-      totalRecords: 0,
-      overallMean: null,
-      maxVal: null,
-      maxStation: '-',
-      maxPeriodInfo: '-',
-      minVal: null,
-      minStation: '-',
-      overallCompleteness: 0,
-      stationRows: [],
-      allStationNames: [],
-      topStationInsight: null,
-      topPeriodInsight: null,
-      completenessInsight: null
-    };
+  const allRecords = sources.value.rainfallRecords ?? [];
+  const isKalurahanSelected = selectedKalurahan.value !== 'all';
+  const resolvedParentKapanewon = selectedKapanewon.value !== 'all'
+    ? selectedKapanewon.value
+    : (isKalurahanSelected
+        ? ((sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(selectedKalurahan.value))?.kecamatan || '')
+        : '');
+  const isRegionSelected = resolvedParentKapanewon !== '' && resolvedParentKapanewon !== 'all';
+
+  // Pada level Kabupaten (all), 'auto' memakai 9 stasiun spasial (konsisten dengan Beranda & Tahap 4B).
+  // Pada level Kapanewon/Kalurahan, 'auto' memakai stasiun tervalidasi Kapanewon induk (konteks Kapanewon).
+  const useSpatial9Scope = trendScopeMode.value === 'spatial9'
+    || (trendScopeMode.value === 'auto' && !isRegionSelected);
+
+  let dynamicChartLabel = 'Rata-rata Stasiun Spasial Kabupaten Bantul';
+  if (trendScopeMode.value === 'all22' && !isRegionSelected) {
+    dynamicChartLabel = 'Rata-rata 22 Indikator Pemantau Kabupaten Bantul';
+  } else if (trendScopeMode.value === 'spatial9') {
+    dynamicChartLabel = 'Rata-rata Stasiun Spasial Kabupaten Bantul';
+  } else if (isKalurahanSelected && resolvedParentKapanewon) {
+    dynamicChartLabel = `Tren Observasi Kapanewon ${resolvedParentKapanewon} — Konteks Kalurahan ${selectedKalurahan.value}`;
+  } else if (isRegionSelected) {
+    dynamicChartLabel = `Tren Observasi Stasiun — Kapanewon ${resolvedParentKapanewon}`;
   }
 
-  const allRecords = sources.value.rainfallRecords ?? [];
-  const stationSummary = analytics.value.stations ?? [];
+  const getRecordKey = (r) => String(r.base_id_data || r.id_data || r.nama_stasiun || '').trim();
 
-  const stationSet = new Set();
+  // Bangun peta identitas 22 indikator berbasis id_data
+  const indicatorMetaMap = new Map();
   allRecords.forEach(r => {
-    if (r.nama_stasiun) stationSet.add(r.nama_stasiun.trim());
-  });
-  const allStationNames = stationSet.size > 0
-    ? Array.from(stationSet).sort()
-    : stationSummary.map(s => (s.nama_stasiun || '').replace(/^Stasiun\s+/i, '').trim());
-
-  const coreSpatialStations = new Set(['Gedongan', 'Dlingo', 'Nyemengan', 'Pundong', 'Kota Gede', 'Barongan', 'Gandok', 'Piyungan', 'Sedayu']);
-
-  // Filter Kapanewon jika dipilih
-  let targetStationFilter = null;
-  if (selectedKapanewon.value !== 'all') {
-    const kapNorm = normKey(selectedKapanewon.value);
-    const matched = allStationNames.filter(st => {
-      const stNorm = normKey(st);
-      return stNorm === kapNorm || stNorm.includes(kapNorm) || kapNorm.includes(stNorm);
+    const key = getRecordKey(r);
+    if (!key || indicatorMetaMap.has(key)) return;
+    const rawName = (r.nama_stasiun || '').trim();
+    indicatorMetaMap.set(key, {
+      key,
+      baseId: String(r.base_id_data || r.id_data || ''),
+      nama_stasiun: rawName,
+      displayName: rawName.startsWith('BPP ') ? `Pos Hujan ${rawName}` : `Stasiun ${rawName}`,
+      kapanewon: r.kapanewon || null,
+      isCore: Boolean(r.is_spatial_station)
     });
-    if (matched.length > 0) {
-      targetStationFilter = new Set(matched);
+  });
+
+  // Tentukan filter stasiun berdasarkan cakupan wilayah yang valid
+  let targetStationFilter = null;
+  if (useSpatial9Scope) {
+    const spatialKeys = Array.from(indicatorMetaMap.values())
+      .filter(m => m.isCore)
+      .map(m => m.key);
+    targetStationFilter = new Set(spatialKeys);
+  } else if (isRegionSelected) {
+    const kapNorm = normKey(resolvedParentKapanewon);
+    const matchedKeys = Array.from(indicatorMetaMap.values())
+      .filter(m => m.kapanewon && normKey(m.kapanewon) === kapNorm)
+      .map(m => m.key);
+
+    if (matchedKeys.length > 0) {
+      targetStationFilter = new Set(matchedKeys);
     } else {
       return {
         hasData: false,
-        isKalurahanUnvalidated: false,
-        reason: `Data tidak tersedia untuk wilayah ${selectedKapanewon.value}. Belum terdapat stasiun pengamatan resmi BMKG/DPUPKP yang berlokasi langsung di Kapanewon ini.`,
+        isKalurahanUnvalidated: isKalurahanSelected,
+        parentKapanewon: resolvedParentKapanewon,
+        useSpatial9Scope: false,
+        dynamicChartLabel,
+        reason: `Data observasi stasiun tidak tersedia untuk Kapanewon ${resolvedParentKapanewon}. Belum terdapat stasiun/pos pengamatan tervalidasi pada Kapanewon ini.`,
         activeStationCount: 0,
         totalRecords: 0,
         overallMean: null,
@@ -180,6 +236,7 @@ const rainfallAnalysisStats = computed(() => {
         minStation: '-',
         overallCompleteness: 0,
         stationRows: [],
+        filteredStationKeys: [],
         allStationNames: [],
         topStationInsight: null,
         topPeriodInsight: null,
@@ -189,8 +246,8 @@ const rainfallAnalysisStats = computed(() => {
   }
 
   const filtered = allRecords.filter(r => {
-    const stName = (r.nama_stasiun || '').trim();
-    if (targetStationFilter && !targetStationFilter.has(stName)) {
+    const key = getRecordKey(r);
+    if (targetStationFilter && !targetStationFilter.has(key)) {
       return false;
     }
     if (selectedRainfallYear.value !== 'all' && Number(r.tahun) !== Number(selectedRainfallYear.value)) {
@@ -208,7 +265,8 @@ const rainfallAnalysisStats = computed(() => {
       const q = searchStationQuery.value.toLowerCase().trim();
       const name = (r.nama_stasiun || '').toLowerCase();
       const altName = (r.nama_stasiun_station || '').toLowerCase();
-      if (!name.includes(q) && !altName.includes(q)) {
+      const idStr = (r.base_id_data || r.id_data || '').toLowerCase();
+      if (!name.includes(q) && !altName.includes(q) && !idStr.includes(q)) {
         return false;
       }
     }
@@ -221,7 +279,8 @@ const rainfallAnalysisStats = computed(() => {
   if (totalObs === 0) {
     return {
       hasData: false,
-      isKalurahanUnvalidated: false,
+      isKalurahanUnvalidated: isKalurahanSelected,
+      useSpatial9Scope,
       reason: 'Data tidak tersedia untuk wilayah/periode yang dipilih.',
       activeStationCount: 0,
       totalRecords: 0,
@@ -233,6 +292,7 @@ const rainfallAnalysisStats = computed(() => {
       minStation: '-',
       overallCompleteness: 0,
       stationRows: [],
+      filteredStationKeys: [],
       allStationNames: [],
       topStationInsight: null,
       topPeriodInsight: null,
@@ -262,49 +322,60 @@ const rainfallAnalysisStats = computed(() => {
   });
 
   const maxVal = maxValNum;
-  const maxStation = maxRecord ? (maxRecord.nama_stasiun_station || `Stasiun ${maxRecord.nama_stasiun}`) : '-';
+  const maxStation = maxRecord
+    ? (String(maxRecord.nama_stasiun || '').startsWith('BPP ') ? `Pos Hujan ${maxRecord.nama_stasiun}` : `Stasiun ${maxRecord.nama_stasiun}`)
+    : '-';
   const maxPeriodInfo = maxRecord
     ? (maxRecord.jenis_periode === 'BULANAN' && maxRecord.bulan ? `${monthNames[(Number(maxRecord.bulan) || 1) - 1]} ${maxRecord.tahun}` : `Tahun ${maxRecord.tahun}`)
     : '-';
 
   const minVal = minValNum;
-  const minStation = minRecord ? (minRecord.nama_stasiun_station || `Stasiun ${minRecord.nama_stasiun}`) : '-';
+  const minStation = minRecord
+    ? (String(minRecord.nama_stasiun || '').startsWith('BPP ') ? `Pos Hujan ${minRecord.nama_stasiun}` : `Stasiun ${minRecord.nama_stasiun}`)
+    : '-';
 
   const stationMap = new Map();
-  const baseStationNames = targetStationFilter ? Array.from(targetStationFilter) : allStationNames;
-  baseStationNames.forEach(st => {
-    stationMap.set(st, {
-      nama_stasiun: st,
-      displayName: `Stasiun ${st}`,
-      isCore: coreSpatialStations.has(st),
+  const baseKeys = targetStationFilter ? Array.from(targetStationFilter) : Array.from(indicatorMetaMap.keys());
+  baseKeys.forEach(key => {
+    const meta = indicatorMetaMap.get(key);
+    if (!meta) return;
+    stationMap.set(key, {
+      key,
+      baseId: meta.baseId,
+      nama_stasiun: meta.nama_stasiun,
+      displayName: meta.displayName,
+      isCore: meta.isCore,
       records: [],
       values: []
     });
   });
 
   filtered.forEach(r => {
-    const stName = (r.nama_stasiun || '').trim();
-    if (!stName) return;
-    if (!stationMap.has(stName)) {
-      stationMap.set(stName, {
-        nama_stasiun: stName,
-        displayName: r.nama_stasiun_station || `Stasiun ${stName}`,
-        isCore: coreSpatialStations.has(stName),
+    const key = getRecordKey(r);
+    if (!key) return;
+    if (!stationMap.has(key)) {
+      const rawName = (r.nama_stasiun || '').trim();
+      stationMap.set(key, {
+        key,
+        baseId: String(r.base_id_data || r.id_data || ''),
+        nama_stasiun: rawName,
+        displayName: rawName.startsWith('BPP ') ? `Pos Hujan ${rawName}` : `Stasiun ${rawName}`,
+        isCore: Boolean(r.is_spatial_station),
         records: [],
         values: []
       });
     }
-    const item = stationMap.get(stName);
+    const item = stationMap.get(key);
     item.records.push(r);
     const val = getValidRainfallValue(r);
     if (val !== null) item.values.push(val);
   });
 
   const stationRows = [];
-  stationMap.forEach((data, stName) => {
+  stationMap.forEach((data, key) => {
     if (searchStationQuery.value.trim()) {
       const q = searchStationQuery.value.toLowerCase().trim();
-      if (!stName.toLowerCase().includes(q) && !data.displayName.toLowerCase().includes(q)) {
+      if (!data.nama_stasiun.toLowerCase().includes(q) && !data.displayName.toLowerCase().includes(q) && !data.baseId.toLowerCase().includes(q)) {
         return;
       }
     }
@@ -317,13 +388,13 @@ const rainfallAnalysisStats = computed(() => {
     const max = n > 0 ? sortedVals[n - 1] : null;
     const median = n > 0 ? (n % 2 === 0 ? (sortedVals[n / 2 - 1] + sortedVals[n / 2]) / 2 : sortedVals[Math.floor(n / 2)]) : null;
 
+    const isBppPos = data.baseId.startsWith('9.29.') || data.nama_stasiun.startsWith('BPP ');
     let expected = 12;
     if (selectedRainfallYear.value === 'all') {
       if (selectedRainfallPeriodType.value === 'TAHUNAN') {
-        expected = 5;
+        expected = isBppPos ? 2 : availableRainfallYears.value.length;
       } else {
-        const newStations = ['Bambanglipuro', 'Banguntapan', 'Bantul', 'Kretek', 'Pajangan', 'Pleret', 'Sanden', 'Srandakan'];
-        expected = newStations.includes(stName) ? 24 : 60;
+        expected = isBppPos ? 24 : (availableRainfallYears.value.length * 12);
       }
     } else {
       expected = selectedRainfallPeriodType.value === 'TAHUNAN' ? 1 : (selectedRainfallMonth.value !== 'all' ? 1 : 12);
@@ -332,7 +403,9 @@ const rainfallAnalysisStats = computed(() => {
     const completeness = expected > 0 ? Math.min(100, Math.round((n / expected) * 100)) : 100;
 
     stationRows.push({
-      nama_stasiun: stName,
+      stationKey: key,
+      baseId: data.baseId,
+      nama_stasiun: data.nama_stasiun,
       displayName: data.displayName,
       isCore: data.isCore,
       obs_count: n,
@@ -343,7 +416,7 @@ const rainfallAnalysisStats = computed(() => {
       max_mm: max,
       sum_mm: sum,
       completeness_pct: completeness,
-      is_compared: comparedStations.value.includes(stName)
+      is_compared: comparedStations.value.includes(key)
     });
   });
 
@@ -461,7 +534,10 @@ const rainfallAnalysisStats = computed(() => {
 
   return {
     hasData: true,
-    isKalurahanUnvalidated: false,
+    isKalurahanUnvalidated: isKalurahanSelected,
+    parentKapanewon: resolvedParentKapanewon,
+    useSpatial9Scope,
+    dynamicChartLabel,
     activeStationCount: stationRows.length,
     totalRecords: totalObs,
     overallMean,
@@ -472,7 +548,8 @@ const rainfallAnalysisStats = computed(() => {
     minStation,
     overallCompleteness,
     stationRows,
-    allStationNames,
+    filteredStationKeys: stationRows.map(s => s.stationKey),
+    allStationNames: Array.from(indicatorMetaMap.values()).map(m => m.nama_stasiun),
     topStationInsight,
     topPeriodInsight,
     completenessInsight
@@ -525,25 +602,29 @@ function renderRainfallDetailCharts() {
     return;
   }
   const allRecords = sources.value.rainfallRecords ?? [];
-  const years = ['2021', '2022', '2023', '2024', '2025'];
+  const years = availableRainfallYears.value;
   const palette = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316'];
+  const getRecordKey = (r) => String(r.base_id_data || r.id_data || r.nama_stasiun || '').trim();
+  const activeKeySet = new Set(stats.filteredStationKeys ?? []);
 
   // 1. Chart: Tren Curah Hujan Berdasarkan Periode ('rainfall-trend-chart')
   const isAnnual = selectedRainfallPeriodType.value === 'TAHUNAN';
   let trendDatasets = [];
   if (comparedStations.value.length > 0) {
-    trendDatasets = comparedStations.value.map((stName, idx) => {
+    trendDatasets = comparedStations.value.map((stKey, idx) => {
       const color = palette[idx % palette.length];
+      const matchedRow = stats.stationRows.find(s => s.stationKey === stKey);
+      const labelName = matchedRow ? matchedRow.displayName : `Stasiun ${stKey}`;
       const dataPoints = years.map(yr => {
         const stationYearRecs = allRecords.filter(r =>
-          r.nama_stasiun === stName &&
+          getRecordKey(r) === stKey &&
           Number(r.tahun) === Number(yr) &&
           r.jenis_periode === (isAnnual ? 'TAHUNAN' : 'BULANAN')
         );
         return computeMeanFromRecords(stationYearRecs);
       });
       return {
-        label: `Stasiun ${stName}`,
+        label: labelName,
         data: dataPoints,
         borderColor: color,
         backgroundColor: color,
@@ -556,13 +637,17 @@ function renderRainfallDetailCharts() {
   } else {
     const regionalData = years.map(yr => {
       const yearRecs = allRecords.filter(r =>
+        activeKeySet.has(getRecordKey(r)) &&
         Number(r.tahun) === Number(yr) &&
         r.jenis_periode === (isAnnual ? 'TAHUNAN' : 'BULANAN')
       );
       return computeMeanFromRecords(yearRecs);
     });
+    const seriesLabel = isAnnual
+      ? `${stats.dynamicChartLabel} (mm/tahun)`
+      : `${stats.dynamicChartLabel} (mm/bulan)`;
     trendDatasets = [{
-      label: isAnnual ? 'Akumulasi Curah Hujan Tahunan (mm/tahun)' : 'Rata-rata Curah Hujan Bulanan (mm/bulan)',
+      label: seriesLabel,
       data: regionalData,
       borderColor: '#2563EB',
       backgroundColor: isDarkMode.value ? 'rgba(37, 99, 235, 0.2)' : 'rgba(37, 99, 235, 0.1)',
@@ -619,7 +704,7 @@ function renderRainfallDetailCharts() {
   // 2. Chart: Perbandingan Curah Hujan Antarstasiun ('rainfall-station-comparison-chart')
   let compStations = stats.stationRows.filter(s => s.obs_count > 0 && s.mean_mm !== null);
   if (comparedStations.value.length > 0) {
-    compStations = compStations.filter(s => comparedStations.value.includes(s.nama_stasiun));
+    compStations = compStations.filter(s => comparedStations.value.includes(s.stationKey));
   }
   compStations = [...compStations].sort((a, b) => b.mean_mm - a.mean_mm).slice(0, 15);
 
@@ -668,7 +753,12 @@ function renderRainfallDetailCharts() {
   // 3. Chart: Distribusi Pola Musiman 12 Bulan ('rainfall-monthly-distribution-chart')
   const monthlyAgg = monthNames.map((name, idx) => {
     const mNum = idx + 1;
-    const recs = allRecords.filter(r => r.jenis_periode === 'BULANAN' && Number(r.bulan) === mNum && (selectedRainfallYear.value === 'all' || Number(r.tahun) === Number(selectedRainfallYear.value)));
+    const recs = allRecords.filter(r =>
+      activeKeySet.has(getRecordKey(r)) &&
+      r.jenis_periode === 'BULANAN' &&
+      Number(r.bulan) === mNum &&
+      (selectedRainfallYear.value === 'all' || Number(r.tahun) === Number(selectedRainfallYear.value))
+    );
     return computeMeanFromRecords(recs);
   });
 
@@ -737,6 +827,7 @@ watch(
     selectedRainfallMonth,
     comparedStations,
     searchStationQuery,
+    trendScopeMode,
     selectedKapanewon,
     selectedKalurahan,
     isDarkMode,
@@ -759,10 +850,60 @@ onBeforeUnmount(() => {
   <PageHero
     eyebrow="RAINFALL INTELLIGENCE"
     title="Karakteristik & Dinamika Curah Hujan"
-    description="Analisis observasi hidrometeorologi historis dari 21 titik stasiun pemantau Kabupaten Bantul periode 2021–2025."
+    description="Analisis observasi hidrometeorologi historis dari 22 indikator stasiun pemantau dan pos hujan BPP Kabupaten Bantul periode 2021–2025."
     :metrics="heroMetricsRainfall"
     :wallpaper-url="wallpaperUrl"
   />
+
+  <!-- Banner Non-Blokir Keterbatasan Relasi Kalurahan -->
+  <div
+    v-if="rainfallAnalysisStats.isKalurahanUnvalidated"
+    class="card-container"
+    style="margin-bottom: 16px; padding: 14px 18px; border-left: 4px solid #3B82F6; background: rgba(59, 130, 246, 0.06);"
+  >
+    <div style="display: flex; align-items: center; gap: 8px; color: var(--blue-600, #2563EB); font-weight: 700; font-size: 13.5px;">
+      <Info :size="18" />
+      <span>Catatan Cakupan Observasi — Kalurahan {{ selectedKalurahan }}</span>
+    </div>
+    <p style="margin: 6px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary);">
+      Hubungan stasiun observasi fisik ke tingkat Kalurahan (<strong>{{ selectedKalurahan }}</strong>) belum tervalidasi secara resmi.
+      Tren pada grafik di bawah merupakan <strong>konteks observasi Kapanewon {{ rainfallAnalysisStats.parentKapanewon || selectedKapanewon }}</strong> dan <strong>bukan pengukuran langsung Kalurahan {{ selectedKalurahan }}</strong>, sementara estimasi spasial Kalurahan disajikan terpisah pada panel IDW 2025.
+    </p>
+  </div>
+
+  <!-- Panel Terpisah: Estimasi Spasial IDW Power-2 (Tahun 2025) -->
+  <section
+    v-if="idwEstimateInfo"
+    class="card-container"
+    aria-label="Estimasi Spasial IDW Power-2 Tahun 2025"
+    style="margin-bottom: 16px; padding: 16px 20px; border: 1px solid rgba(14, 165, 233, 0.35); background: rgba(14, 165, 233, 0.05);"
+  >
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: #0284C7;">
+          <CloudRain :size="17" />
+          <span>Estimasi Spasial IDW Power-2 &middot; {{ idwEstimateInfo.scopeLabel }} (Tahun {{ idwEstimateInfo.tahun }})</span>
+        </div>
+        <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline;">
+          <div>
+            <span style="font-size: 22px; font-weight: 800; color: var(--text-primary);">{{ formatNumber(idwEstimateInfo.curah_hujan_estimasi_mm, 2) }}</span>
+            <span style="font-size: 13px; font-weight: 600; color: var(--text-muted); margin-left: 4px;">mm/tahun</span>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">
+            Jarak Stasiun Terdekat: <strong>{{ formatNumber(idwEstimateInfo.jarak_stasiun_terdekat_km, 2) }} km</strong>
+            &middot; Stasiun Pengamat: <strong>{{ idwEstimateInfo.jumlah_lokasi_stasiun }} Titik</strong>
+            &middot; Cakupan: <strong>{{ idwEstimateInfo.tingkatLabel }}</strong>
+          </div>
+        </div>
+      </div>
+      <span style="font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; background: rgba(245, 158, 11, 0.14); color: #B45309; border: 1px solid rgba(245, 158, 11, 0.35);">
+        ESTIMASI SPASIAL TAHUN 2025
+      </span>
+    </div>
+    <p style="margin: 8px 0 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
+      <strong>Keterangan Metodologis:</strong> Nilai di atas adalah <em>Estimasi Spasial IDW Power-2</em> untuk tahun <strong>2025</strong> (bukan tren historis 2021–2025) dan <strong>bukan pengukuran langsung atau data observasi resmi pada setiap wilayah</strong>.
+    </p>
+  </section>
 
   <!-- Alert jika Data Tidak Tersedia untuk Wilayah / Periode Terpilih -->
   <div v-if="!rainfallAnalysisStats.hasData" class="empty-data-alert card-container">
@@ -771,11 +912,8 @@ onBeforeUnmount(() => {
       <span>Data Observasi Stasiun Tidak Tersedia untuk Wilayah Terpilih</span>
     </div>
     <p class="empty-data-sub" style="margin-top: 6px; line-height: 1.6;">
-      {{ rainfallAnalysisStats.reason || 'Hubungan stasiun curah hujan ke tingkat wilayah belum tervalidasi atau tidak memiliki observasi pada periode terpilih.' }}
+      {{ rainfallAnalysisStats.reason || 'Stasiun/pos pengamatan tervalidasi tidak tersedia pada cakupan atau periode yang dipilih.' }}
     </p>
-    <div v-if="rainfallAnalysisStats.isKalurahanUnvalidated" style="margin-top: 12px; padding: 10px 14px; background: rgba(59, 130, 246, 0.08); border-left: 3px solid #3B82F6; border-radius: 4px; font-size: 12px; color: var(--text-color);">
-      💡 <strong>Rekomendasi Analitik:</strong> Modul <em>Curah Hujan</em> menyajikan observasi titik stasiun fisik resmi (tingkat stasiun/Kapanewon). Untuk melihat <strong>estimasi curah hujan spasial tingkat Kalurahan</strong> berbasis interpolasi <strong>IDW Power-2</strong>, silakan buka menu <strong>Beranda</strong> (Layer Curah Hujan &amp; Kartu Detail Wilayah) atau menu <strong>Relasi &amp; Integrasi Data</strong>.
-    </div>
   </div>
 
   <template v-else>
@@ -786,14 +924,46 @@ onBeforeUnmount(() => {
           <span class="filter-label"><Calendar :size="13" /><span>Filter Tahun:</span></span>
           <div class="filter-pills-row">
             <button
-              v-for="yr in ['all', '2021', '2022', '2023', '2024', '2025']"
+              v-for="yr in ['all', ...availableRainfallYears]"
               :key="yr"
               type="button"
               class="filter-pill-btn"
               :class="{ 'is-active': selectedRainfallYear === yr }"
               @click="selectedRainfallYear = yr"
             >
-              {{ yr === 'all' ? 'Semua (2021–2025)' : yr }}
+              {{ yr === 'all' ? `Semua (${availableRainfallYears[0]}–${availableRainfallYears[availableRainfallYears.length - 1]})` : yr }}
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <span class="filter-label"><Compass :size="13" /><span>Cakupan Tren:</span></span>
+          <div class="filter-pills-row">
+            <button
+              type="button"
+              class="filter-pill-btn"
+              :class="{ 'is-active': trendScopeMode === 'auto' }"
+              @click="trendScopeMode = 'auto'"
+            >
+              {{ selectedKapanewon !== 'all' ? `Kapanewon ${selectedKapanewon}` : 'Rata-rata 9 Stasiun Spasial' }}
+            </button>
+            <button
+              v-if="selectedKapanewon === 'all' && selectedKalurahan === 'all'"
+              type="button"
+              class="filter-pill-btn"
+              :class="{ 'is-active': trendScopeMode === 'all22' }"
+              @click="trendScopeMode = 'all22'"
+            >
+              Semua 22 Indikator
+            </button>
+            <button
+              v-else
+              type="button"
+              class="filter-pill-btn"
+              :class="{ 'is-active': trendScopeMode === 'spatial9' }"
+              @click="trendScopeMode = 'spatial9'"
+            >
+              Rata-rata 9 Stasiun Kabupaten
             </button>
           </div>
         </div>
@@ -857,9 +1027,9 @@ onBeforeUnmount(() => {
       <div v-if="comparedStations.length > 0" class="compared-stations-bar">
         <span class="compared-label"><TrendingUp :size="13" /><span>Stasiun Dibandingkan di Grafik ({{ comparedStations.length }}):</span></span>
         <div class="compared-chips-wrap">
-          <span v-for="st in comparedStations" :key="st" class="compared-chip">
-            <span>Stasiun {{ st }}</span>
-            <button type="button" class="remove-chip-btn" @click="toggleCompareStation(st)"><X :size="12" /></button>
+          <span v-for="stKey in comparedStations" :key="stKey" class="compared-chip">
+            <span>{{ rainfallAnalysisStats.stationRows.find(s => s.stationKey === stKey)?.displayName || stKey }}</span>
+            <button type="button" class="remove-chip-btn" @click="toggleCompareStation(stKey)"><X :size="12" /></button>
           </span>
           <button type="button" class="btn-clear-compared" @click="clearComparedStations">Bersihkan Pilihan</button>
         </div>
@@ -993,8 +1163,8 @@ onBeforeUnmount(() => {
           <canvas id="rainfall-trend-chart" aria-label="Grafik Tren Curah Hujan"></canvas>
         </div>
         <div class="chart-card-foot">
-          <span>{{ comparedStations.length > 0 ? `Menampilkan ${comparedStations.length} stasiun terpilih` : 'Menampilkan rata-rata wilayah Kabupaten Bantul' }}</span>
-          <span>Satuan: Milimeter (mm)</span>
+          <span>{{ comparedStations.length > 0 ? `Menampilkan ${comparedStations.length} stasiun terpilih` : rainfallAnalysisStats.dynamicChartLabel }}</span>
+          <span>Satuan: {{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Milimeter/tahun (mm/tahun)' : 'Milimeter/bulan (mm/bulan)' }}</span>
         </div>
       </article>
 
@@ -1085,7 +1255,7 @@ onBeforeUnmount(() => {
             </tr>
             <tr
               v-for="st in rainfallAnalysisStats.stationRows"
-              :key="st.nama_stasiun"
+              :key="st.stationKey"
               :class="{ 'row-highlighted': st.is_compared }"
             >
               <td style="text-align: center;">
@@ -1094,7 +1264,7 @@ onBeforeUnmount(() => {
                   class="btn-compare-pill"
                   :class="{ 'is-active': st.is_compared }"
                   :title="st.is_compared ? 'Hapus dari grafik perbandingan' : 'Tambahkan ke grafik perbandingan'"
-                  @click="toggleCompareStation(st.nama_stasiun)"
+                  @click="toggleCompareStation(st.stationKey)"
                 >
                   {{ st.is_compared ? '✓' : '+' }}
                 </button>

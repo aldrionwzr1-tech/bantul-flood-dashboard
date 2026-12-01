@@ -894,43 +894,180 @@ function renderDonutChart() {
   });
 }
 
-function renderRainfallTrendChart() {
+function getValidRainfallNum(record) {
+  if (!record) return null;
+  if (String(record.status_data || '').trim().toLowerCase() === 'tidakada') return null;
+  const raw = record.curah_hujan_mm;
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+const homeIdwEstimate = computed(() => {
+  const estimates = sources.value.areaRainfallEstimates ?? [];
   if (selectedKalurahan.value !== 'all') {
+    const kalNorm = normKey(selectedKalurahan.value);
+    return estimates.find(e => (e.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' && normKey(e.wilayah) === kalNorm) || null;
+  }
+  if (selectedKapanewon.value !== 'all') {
+    const kapNorm = normKey(selectedKapanewon.value);
+    return estimates.find(e => (e.tingkat_wilayah || '').toUpperCase() === 'KAPANEWON' && normKey(e.wilayah) === kapNorm) || null;
+  }
+  return null;
+});
+
+const homeRainfallTrendContext = computed(() => {
+  const allRecords = sources.value.rainfallRecords ?? [];
+  const parentKap = selectedKapanewon.value !== 'all'
+    ? selectedKapanewon.value
+    : (selectedKalurahan.value !== 'all'
+        ? ((sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(selectedKalurahan.value))?.kecamatan || '')
+        : '');
+
+  if (selectedStation.value && selectedStation.value !== 'all') {
+    return {
+      mode: 'station',
+      hasObservationTrend: true,
+      titleLabel: `Tren Observasi ${selectedStation.value}`,
+      subtitle: `${selectedStation.value} · Observasi Tahunan`,
+      foot: `${selectedStation.value} · BMKG/DPUPKP`
+    };
+  }
+  if (selectedKalurahan.value !== 'all') {
+    const kapNorm = normKey(parentKap);
+    const hasKapStation = kapNorm && allRecords.some(r => r.kapanewon && normKey(r.kapanewon) === kapNorm);
+    const labelText = `Tren Observasi Kapanewon ${parentKap} — Konteks Kalurahan ${selectedKalurahan.value}`;
+    if (!hasKapStation) {
+      return {
+        mode: 'unvalidated_kapanewon',
+        hasObservationTrend: false,
+        parentKapanewon: parentKap,
+        titleLabel: labelText,
+        subtitle: labelText,
+        foot: `Kapanewon ${parentKap} belum memiliki stasiun observasi tervalidasi`
+      };
+    }
+    return {
+      mode: 'kapanewon',
+      hasObservationTrend: true,
+      parentKapanewon: parentKap,
+      titleLabel: labelText,
+      subtitle: labelText,
+      foot: `Konteks observasi Kapanewon ${parentKap} · Bukan pengukuran langsung Kalurahan ${selectedKalurahan.value}`
+    };
+  }
+  if (selectedKapanewon.value !== 'all') {
+    const kapNorm = normKey(selectedKapanewon.value);
+    const hasKapStation = allRecords.some(r => r.kapanewon && normKey(r.kapanewon) === kapNorm);
+    const labelText = `Tren Observasi Stasiun — Kapanewon ${selectedKapanewon.value}`;
+    if (hasKapStation) {
+      return {
+        mode: 'kapanewon',
+        hasObservationTrend: true,
+        parentKapanewon: selectedKapanewon.value,
+        titleLabel: labelText,
+        subtitle: labelText,
+        foot: `Kapanewon ${selectedKapanewon.value} · Observasi Stasiun/Pos Tervalidasi`
+      };
+    }
+    return {
+      mode: 'unvalidated_kapanewon',
+      hasObservationTrend: false,
+      parentKapanewon: selectedKapanewon.value,
+      titleLabel: labelText,
+      subtitle: labelText,
+      foot: `Kapanewon ${selectedKapanewon.value} belum memiliki stasiun observasi tervalidasi`
+    };
+  }
+  return {
+    mode: 'spatial9',
+    hasObservationTrend: true,
+    parentKapanewon: '',
+    titleLabel: 'Rata-rata Stasiun Spasial Kabupaten Bantul',
+    subtitle: 'Rata-rata Stasiun Spasial Kabupaten Bantul',
+    foot: 'Agregasi Kabupaten Bantul · Observasi 9 Stasiun Spasial'
+  };
+});
+
+function renderRainfallTrendChart() {
+  const ctxInfo = homeRainfallTrendContext.value;
+  if (!ctxInfo.hasObservationTrend) {
     destroyChart('rainfall-trend-chart');
     return;
   }
-  const annual = analytics.value.annual ?? [];
+
   const allRecords = sources.value.rainfallRecords ?? [];
-  const years = ['2021', '2022', '2023', '2024', '2025'];
+  const annual = analytics.value.annual ?? [];
+
+  const yearSet = new Set();
+  allRecords.forEach(r => {
+    const y = Number(r.tahun);
+    if (y >= 2000) yearSet.add(String(y));
+  });
+  const years = yearSet.size > 0
+    ? Array.from(yearSet).sort((a, b) => Number(a) - Number(b))
+    : ['2021', '2022', '2023', '2024', '2025'];
 
   const labels = years;
   let data = [];
-  let datasetLabel = 'Rata-rata 9 Stasiun (mm/tahun)';
+  let datasetLabel = 'Rata-rata Stasiun Spasial Kabupaten Bantul (mm/tahun)';
 
-  if (selectedStation.value && selectedStation.value !== 'all') {
-    datasetLabel = `Stasiun ${selectedStation.value} (mm/tahun)`;
+  if (ctxInfo.mode === 'station') {
+    datasetLabel = `${selectedStation.value} (mm/tahun)`;
+    const targetClean = normKey(selectedStation.value.replace(/^Stasiun\s+/i, ''));
+    const matchesStation = (r) => {
+      if (r.spatial_station_name && normKey(r.spatial_station_name) === normKey(selectedStation.value)) return true;
+      return normKey(r.nama_stasiun) === targetClean && !String(r.base_id_data || r.id_data || '').startsWith('9.29.');
+    };
+
     data = years.map(yr => {
       const rec = allRecords.find(r =>
-        r.nama_stasiun === selectedStation.value &&
+        matchesStation(r) &&
         Number(r.tahun) === Number(yr) &&
         r.jenis_periode === 'TAHUNAN'
       );
-      if (rec && rec.curah_hujan_mm != null) return Number(Number(rec.curah_hujan_mm).toFixed(1));
-      const monthlyRecs = allRecords.filter(r =>
-        r.nama_stasiun === selectedStation.value &&
-        Number(r.tahun) === Number(yr) &&
-        r.jenis_periode === 'BULANAN'
-      );
-      if (monthlyRecs.length > 0) {
-        const sum = monthlyRecs.reduce((a, b) => a + Number(b.curah_hujan_mm || 0), 0);
+      const annVal = getValidRainfallNum(rec);
+      if (annVal !== null) return Number(annVal.toFixed(1));
+
+      // Fallback ke bulanan hanya jika seluruh 12 bulan (1..12) lengkap valid
+      const monthMap = new Map();
+      allRecords.forEach(r => {
+        if (matchesStation(r) && Number(r.tahun) === Number(yr) && r.jenis_periode === 'BULANAN') {
+          const v = getValidRainfallNum(r);
+          const b = Number(r.bulan);
+          if (v !== null && b >= 1 && b <= 12) monthMap.set(b, v);
+        }
+      });
+      if (monthMap.size === 12) {
+        let sum = 0;
+        monthMap.forEach(v => { sum += v; });
         return Number(sum.toFixed(1));
       }
       return null;
     });
-  } else {
+  } else if (ctxInfo.mode === 'kapanewon') {
+    const kapNorm = normKey(ctxInfo.parentKapanewon);
+    datasetLabel = `${ctxInfo.titleLabel} (mm/tahun)`;
     data = years.map(yr => {
+      const vals = allRecords
+        .filter(r => r.kapanewon && normKey(r.kapanewon) === kapNorm && Number(r.tahun) === Number(yr) && r.jenis_periode === 'TAHUNAN')
+        .map(r => getValidRainfallNum(r))
+        .filter(v => v !== null);
+      if (vals.length === 0) return null;
+      return Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1));
+    });
+  } else {
+    // Rata-rata Stasiun Spasial Kabupaten Bantul
+    data = years.map(yr => {
+      const spatialVals = allRecords
+        .filter(r => r.is_spatial_station === true && Number(r.tahun) === Number(yr) && r.jenis_periode === 'TAHUNAN')
+        .map(r => getValidRainfallNum(r))
+        .filter(v => v !== null);
+      if (spatialVals.length > 0) {
+        return Number((spatialVals.reduce((a, b) => a + b, 0) / spatialVals.length).toFixed(1));
+      }
       const match = annual.find(r => String(r.tahun) === String(yr));
-      return match ? Number(match.rata_rata_mm) : null;
+      return match ? Number(Number(match.rata_rata_mm).toFixed(1)) : null;
     });
   }
 
@@ -1939,7 +2076,7 @@ onBeforeUnmount(() => {
         <div class="chart-title-group">
           <span class="chart-card-title">Tren Curah Hujan Tahunan</span>
           <span class="chart-card-sub">
-            {{ selectedStation && selectedStation !== 'all' ? `Stasiun ${selectedStation}` : 'Rata-rata 9 Stasiun · Agregasi Kabupaten Bantul' }} &middot; 2021–2025 (mm)
+            {{ homeRainfallTrendContext.subtitle }} &middot; 2021–2025 (mm)
           </span>
         </div>
         <div class="custom-select-wrap">
@@ -1955,16 +2092,27 @@ onBeforeUnmount(() => {
           <ChevronDown :size="12" class="custom-select-chevron" />
         </div>
       </div>
-      <div v-if="selectedKalurahan !== 'all'" class="empty-data-alert" style="margin: 16px; padding: 20px 14px;">
-        <span style="font-size: 12px; font-weight: 700; color: #D97706;">Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
-        <span class="empty-data-sub" style="font-size: 11px; margin-top: 4px;">Hubungan stasiun → Kalurahan belum tervalidasi secara resmi.</span>
+      <div v-if="selectedKalurahan !== 'all'" style="margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.08); border-left: 3px solid #3B82F6; font-size: 11px; line-height: 1.45;">
+        <div>
+          <strong>Catatan Konteks Kalurahan:</strong> Tren pada grafik merupakan <strong>konteks observasi Kapanewon {{ homeRainfallTrendContext.parentKapanewon }}</strong> dan <strong>bukan pengukuran langsung Kalurahan {{ selectedKalurahan }}</strong> (relasi stasiun &rarr; Kalurahan belum tervalidasi).
+        </div>
+        <div v-if="homeIdwEstimate" style="margin-top: 4px; color: var(--text-muted);">
+          <strong>Estimasi Spasial IDW Power-2 (Tahun {{ homeIdwEstimate.tahun }}):</strong>
+          <strong>{{ formatNumber(homeIdwEstimate.curah_hujan_estimasi_mm, 2) }} mm/tahun</strong>
+          (jarak stasiun terdekat {{ formatNumber(homeIdwEstimate.jarak_stasiun_terdekat_km, 2) }} km) &middot;
+          <em>Bukan pengukuran langsung atau data observasi resmi pada setiap wilayah.</em>
+        </div>
+      </div>
+      <div v-if="!homeRainfallTrendContext.hasObservationTrend" class="empty-data-alert" style="margin: 16px; padding: 20px 14px;">
+        <span style="font-size: 12px; font-weight: 700; color: #D97706;">Data observasi stasiun tidak tersedia untuk Kapanewon {{ homeRainfallTrendContext.parentKapanewon }}.</span>
+        <span class="empty-data-sub" style="font-size: 11px; margin-top: 4px;">Kapanewon ini belum memiliki stasiun/pos pengamatan tervalidasi; grafik tidak menampilkan tren observasi buatan.</span>
       </div>
       <div v-else class="chart-canvas-wrap">
         <canvas id="rainfall-trend-chart" aria-label="Tren Curah Hujan"></canvas>
       </div>
       <div class="chart-card-foot">
-        <span>{{ selectedStation && selectedStation !== 'all' ? `Stasiun ${selectedStation} · BMKG/DPUPKP` : 'Agregasi Kabupaten Bantul · Observasi Stasiun Hidrometeorologi' }}</span>
-        <span>Satuan: Milimeter (mm)</span>
+        <span>{{ homeRainfallTrendContext.foot }}</span>
+        <span>Satuan: Milimeter (mm/tahun)</span>
       </div>
     </article>
 

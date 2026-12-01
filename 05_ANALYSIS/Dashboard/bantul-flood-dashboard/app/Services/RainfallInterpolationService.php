@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\FactCurahHujanInterpolasi;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -258,7 +259,7 @@ class RainfallInterpolationService
             ];
         }
 
-        // 5. Simpan Hasil Secara Atomik
+        // 5. Simpan Hasil Secara Atomik ke File Fallback
         $estimatesFile = storage_path('app/geospatial/rainfall_area_estimates.json');
         $this->atomicWriteJson($estimatesFile, $estimates);
 
@@ -272,6 +273,47 @@ class RainfallInterpolationService
             'features' => $kalurahanInterpolatedFeatures,
         ];
         $this->atomicWriteJson($geojsonFile, $geoJsonCollection);
+
+        // 6. Simpan Hasil Interpolasi ke Database (fact_curah_hujan_interpolasi)
+        try {
+            $dbRows = [];
+            $now = now()->toDateTimeString();
+            foreach ($estimates as $e) {
+                $dbRows[] = [
+                    'tingkat_wilayah' => (string) $e['tingkat_wilayah'],
+                    'wilayah' => (string) $e['wilayah'],
+                    'kecamatan' => isset($e['kecamatan']) && $e['kecamatan'] !== '' ? (string) $e['kecamatan'] : null,
+                    'tahun' => (int) $e['tahun'],
+                    'curah_hujan_estimasi_mm' => (float) $e['curah_hujan_estimasi_mm'],
+                    'jarak_stasiun_terdekat_km' => isset($e['jarak_stasiun_terdekat_km']) && is_numeric($e['jarak_stasiun_terdekat_km']) ? (float) $e['jarak_stasiun_terdekat_km'] : null,
+                    'jumlah_stasiun_pengamat' => isset($e['jumlah_lokasi_stasiun']) ? (int) $e['jumlah_lokasi_stasiun'] : count($activeStations),
+                    'metode_estimasi' => (string) ($e['metode_estimasi'] ?? 'IDW_POWER_2_TITIK_REPRESENTATIF'),
+                    'status_estimasi' => (string) ($e['status_estimasi'] ?? 'ESTIMASI_SPASIAL_TIDAK_RESMI'),
+                    'generated_at' => $generatedAt,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            if (! empty($dbRows)) {
+                FactCurahHujanInterpolasi::upsert(
+                    $dbRows,
+                    ['wilayah', 'tingkat_wilayah', 'tahun'],
+                    [
+                        'kecamatan',
+                        'curah_hujan_estimasi_mm',
+                        'jarak_stasiun_terdekat_km',
+                        'jumlah_stasiun_pengamat',
+                        'metode_estimasi',
+                        'status_estimasi',
+                        'generated_at',
+                        'updated_at',
+                    ]
+                );
+            }
+        } catch (Throwable $e) {
+            Log::channel('satu_data_sync')->warning('Gagal sinkronisasi IDW ke tabel fact_curah_hujan_interpolasi: '.$e->getMessage());
+        }
 
         Log::channel('satu_data_sync')->info(
             "Interpolasi curah hujan IDW berhasil diperbarui untuk tahun {$targetYear}.",

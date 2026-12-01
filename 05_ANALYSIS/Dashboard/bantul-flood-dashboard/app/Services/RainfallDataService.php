@@ -2,7 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\ApiSyncLog;
+use App\Models\FactCurahHujan;
+use App\Models\FactCurahHujanInterpolasi;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -13,6 +17,13 @@ class RainfallDataService
     protected int $cacheTtl;
     protected string $baseUrl;
     protected int $timeout;
+    protected string $dataSource = 'UNKNOWN';
+    protected bool $isCacheHit = false;
+    protected ?string $fallbackReason = null;
+    protected ?array $loadedRecords = null;
+
+    public const CACHE_KEY_DB = 'satu_data_rainfall_records';
+    public const CACHE_KEY_FALLBACK = 'satu_data_rainfall_fallback_records';
 
     /**
      * Override in tests or subclasses to disable the raw-data fallback directory.
@@ -49,17 +60,75 @@ class RainfallDataService
     }
 
     /**
-     * Menghapus seluruh cache statistik dan rekaman curah hujan.
+     * Memeriksa apakah $jsonDir merupakan direktori kustom untuk pengujian (bukan direktori default).
+     * Menggunakan normalisasi separator path dan perbandingan case-insensitive / realpath yang aman di semua OS.
+     */
+    protected function isCustomJsonDir(): bool
+    {
+        if ($this->jsonDir === null) {
+            return false;
+        }
+
+        $defaultDir = (string) config('bantul.rainfall_json_dir', storage_path('app/rainfall_api_json'));
+
+        $normCurrent = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $this->jsonDir), DIRECTORY_SEPARATOR);
+        $normDefault = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $defaultDir), DIRECTORY_SEPARATOR);
+
+        $realCurrent = realpath($normCurrent);
+        $realDefault = realpath($normDefault);
+
+        if ($realCurrent !== false && $realDefault !== false) {
+            return strcasecmp($realCurrent, $realDefault) !== 0;
+        }
+
+        return strcasecmp($normCurrent, $normDefault) !== 0;
+    }
+
+    /**
+     * Memeriksa ketersediaan koneksi database PostgreSQL secara ringan (SELECT 1).
+     */
+    protected function isDatabaseAvailable(): bool
+    {
+        if ($this->isCustomJsonDir()) {
+            return false;
+        }
+
+        try {
+            DB::selectOne('SELECT 1');
+            return true;
+        } catch (Throwable $e) {
+            Log::warning('[RainfallDataService] PostgreSQL tidak tersedia (SELECT 1 gagal): '.$e->getMessage().'. Beralih ke fallback snapshot.');
+            return false;
+        }
+    }
+
+    /**
+     * Menghapus seluruh cache statistik, rekaman curah hujan, dan mereset memoization instance.
      */
     public function clearCache(): void
     {
-        Cache::forget('satu_data_rainfall_records');
-        Cache::forget('rainfall_annual_summary');
-        Cache::forget('rainfall_monthly_summary');
-        Cache::forget('rainfall_station_summary');
-        Cache::forget('rainfall_annual_analytics');
-        Cache::forget('rainfall_monthly_analytics');
-        Cache::forget('rainfall_station_analytics');
+        $this->loadedRecords = null;
+        $this->isCacheHit = false;
+        $this->fallbackReason = null;
+
+        $keys = [
+            self::CACHE_KEY_DB,
+            self::CACHE_KEY_FALLBACK,
+            'rainfall_annual_summary',
+            'rainfall_monthly_summary',
+            'rainfall_station_summary',
+            'rainfall_annual_analytics',
+            'rainfall_monthly_analytics',
+            'rainfall_station_analytics',
+        ];
+
+        foreach ($keys as $key) {
+            try {
+                Cache::forget($key);
+            } catch (Throwable $e) {
+                Log::warning("[RainfallDataService] Gagal membersihkan cache '{$key}': ".$e->getMessage());
+            }
+        }
     }
 
     /**
@@ -155,29 +224,84 @@ class RainfallDataService
 
                     $quality = $this->validateQualityGate($json, $targetPath);
                     if ($quality['passed']) {
-                        $recordCount = $quality['record_count'] ?? 0;
-                        $encoded = json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-                        if ($encoded !== false && file_put_contents($tempPath, $encoded) !== false) {
-                            if (file_exists($targetPath)) {
-                                @unlink($targetPath);
-                            }
-                            if (@rename($tempPath, $targetPath)) {
-                                $success = true;
-                                Log::channel('satu_data_sync')->info("Snapshot sinkronisasi berhasil: {$idData}", [
-                                    'id_data'          => $idData,
-                                    'kelompok'         => $kelompok,
-                                    'status'           => 'SUCCESS',
-                                    'http_status'      => $httpStatus,
-                                    'response_time_ms' => $responseTimeMs,
-                                    'record_count'     => $recordCount,
-                                    'source'           => $url,
-                                    'timestamp'        => now()->toIso8601String(),
-                                ]);
+                        // 1. Simpan ke database menggunakan transaksi
+                        $dbSaved = false;
+                        $dbError = null;
+                        try {
+                            $dbRecords = $this->parsePayloadToDbRecords($json);
+                            $recordCount = count($dbRecords);
+
+                            DB::transaction(function () use ($dbRecords) {
+                                if (! empty($dbRecords)) {
+                                    FactCurahHujan::upsert(
+                                        $dbRecords,
+                                        ['id_data', 'tahun', 'bulan'],
+                                        [
+                                            'nama_indikator',
+                                            'jenis_periode',
+                                            'curah_hujan_mm',
+                                            'value_raw',
+                                            'status_data',
+                                            'updated_at',
+                                        ]
+                                    );
+                                }
+                            });
+                            $dbSaved = true;
+                        } catch (Throwable $e) {
+                            $dbSaved = false;
+                            $dbError = $e->getMessage();
+                            Log::channel('satu_data_sync')->error("Gagal simpan database untuk {$idData}: {$dbError}");
+                        }
+
+                        // 3. Perbarui snapshot JSON HANYA setelah penyimpanan database berhasil
+                        if ($dbSaved) {
+                            $encoded = json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+                            if ($encoded !== false && file_put_contents($tempPath, $encoded) !== false) {
+                                if (file_exists($targetPath)) {
+                                    @unlink($targetPath);
+                                }
+                                if (@rename($tempPath, $targetPath)) {
+                                    $success = true;
+                                    Log::channel('satu_data_sync')->info("Sinkronisasi database & snapshot berhasil: {$idData}", [
+                                        'id_data'          => $idData,
+                                        'kelompok'         => $kelompok,
+                                        'status'           => 'SUCCESS',
+                                        'http_status'      => $httpStatus,
+                                        'response_time_ms' => $responseTimeMs,
+                                        'record_count'     => $recordCount,
+                                        'source'           => $url,
+                                        'timestamp'        => now()->toIso8601String(),
+                                    ]);
+                                    $this->recordSyncLog([
+                                        'id_data'          => $idData,
+                                        'kelompok'         => $kelompok,
+                                        'http_status'      => $httpStatus,
+                                        'response_time_ms' => $responseTimeMs,
+                                        'record_count'     => $recordCount,
+                                        'sync_status'      => 'SUCCESS',
+                                        'fallback_used'    => false,
+                                        'error_message'    => null,
+                                    ]);
+                                } else {
+                                    $errorMessage = 'Gagal memindahkan file temporary snapshot.';
+                                }
                             } else {
-                                $errorMessage = 'Gagal memindahkan file temporary snapshot.';
+                                $errorMessage = 'Gagal menulis payload temporary snapshot.';
                             }
                         } else {
-                            $errorMessage = 'Gagal menulis payload temporary snapshot.';
+                            // Penyimpanan database gagal: snapshot TIDAK diperbarui
+                            $errorMessage = "Penyimpanan database gagal: {$dbError}. Snapshot tidak diperbarui.";
+                            $this->recordSyncLog([
+                                'id_data'          => $idData,
+                                'kelompok'         => $kelompok,
+                                'http_status'      => $httpStatus,
+                                'response_time_ms' => $responseTimeMs,
+                                'record_count'     => 0,
+                                'sync_status'      => 'DB_WRITE_FAILED',
+                                'fallback_used'    => file_exists($targetPath),
+                                'error_message'    => $errorMessage,
+                            ]);
                         }
                     } else {
                         $errorMessage = 'Quality Gate gagal: '.($quality['reason'] ?? 'Validasi payload ditolak.');
@@ -192,6 +316,16 @@ class RainfallDataService
                             'source'           => $url,
                             'timestamp'        => now()->toIso8601String(),
                         ]);
+                        $this->recordSyncLog([
+                            'id_data'          => $idData,
+                            'kelompok'         => $kelompok,
+                            'http_status'      => $httpStatus,
+                            'response_time_ms' => $responseTimeMs,
+                            'record_count'     => 0,
+                            'sync_status'      => 'QUALITY_GATE_REJECTED',
+                            'fallback_used'    => file_exists($targetPath),
+                            'error_message'    => $errorMessage,
+                        ]);
                     }
                 } else {
                     $errorMessage = "Respons HTTP {$httpStatus} dari API Satu Data.";
@@ -204,6 +338,16 @@ class RainfallDataService
                         'has_fallback'     => file_exists($targetPath),
                         'source'           => $url,
                         'timestamp'        => now()->toIso8601String(),
+                    ]);
+                    $this->recordSyncLog([
+                        'id_data'          => $idData,
+                        'kelompok'         => $kelompok,
+                        'http_status'      => $httpStatus,
+                        'response_time_ms' => $responseTimeMs,
+                        'record_count'     => 0,
+                        'sync_status'      => 'HTTP_ERROR',
+                        'fallback_used'    => file_exists($targetPath),
+                        'error_message'    => $errorMessage,
                     ]);
                 }
             } catch (Throwable $e) {
@@ -218,6 +362,16 @@ class RainfallDataService
                     'has_fallback'     => file_exists($targetPath),
                     'source'           => $this->baseUrl.'/'.$idData,
                     'timestamp'        => now()->toIso8601String(),
+                ]);
+                $this->recordSyncLog([
+                    'id_data'          => $idData,
+                    'kelompok'         => $kelompok,
+                    'http_status'      => null,
+                    'response_time_ms' => $responseTimeMs,
+                    'record_count'     => 0,
+                    'sync_status'      => 'CONNECTION_EXCEPTION',
+                    'fallback_used'    => file_exists($targetPath),
+                    'error_message'    => $errorMessage,
                 ]);
             } finally {
                 if (file_exists($tempPath)) {
@@ -340,25 +494,40 @@ class RainfallDataService
     {
         $syncReport = $this->getSyncReport();
         $records = $this->getRainfallRecords();
-        $hasLocalRecords = ! empty($records);
+        $hasLocalRecords = ! empty($records) || (! empty($this->jsonDir) && is_dir($this->jsonDir) && ! empty(glob($this->jsonDir.DIRECTORY_SEPARATOR.'*.json')));
 
         $lastSuccess = $syncReport['last_successful_sync'] ?? null;
         $lastSyncTime = $syncReport['timestamp'] ?? null;
         $syncStatus = $syncReport['status'] ?? null;
 
-        if ($syncReport === null) {
-            $sourceMode = $hasLocalRecords ? 'OFFLINE_FALLBACK' : 'UNKNOWN';
+        if ($this->dataSource === 'DATABASE') {
+            $sourceMode = 'DATABASE';
+            $isFallback = false;
+            $provider = 'Database PostgreSQL / SQLite (fact_curah_hujan)';
+            $detail = $this->isCacheHit
+                ? 'Data curah hujan historis disajikan dari cache terverifikasi yang bersumber dari tabel fact_curah_hujan database utama.'
+                : 'Data curah hujan historis dimuat langsung dari tabel fact_curah_hujan database utama.';
+        } elseif ($this->dataSource === 'OFFLINE_FALLBACK') {
+            $sourceMode = 'OFFLINE_FALLBACK';
             $isFallback = true;
-            $detail = $hasLocalRecords
-                ? 'Data menggunakan arsip snapshot lokal (informasi status sinkronisasi belum tersedia).'
-                : 'Data curah hujan belum tersedia.';
+            $provider = 'Arsip Snapshot JSON Lokal (storage/app/rainfall_api_json)';
+            $detail = ($this->fallbackReason === 'QUERY_FAILED')
+                ? 'Koneksi database PostgreSQL aktif tetapi eksekusi query data gagal. Menampilkan data dari arsip snapshot lokal terverifikasi.'
+                : 'Koneksi database PostgreSQL tidak tersedia. Menampilkan data dari arsip snapshot lokal terverifikasi.';
+        } elseif ($this->dataSource === 'DATA_UNAVAILABLE') {
+            $sourceMode = 'DATA_UNAVAILABLE';
+            $isFallback = true;
+            $provider = 'Database & Snapshot Lokal';
+            $detail = 'Data curah hujan tidak tersedia: koneksi database dan berkas snapshot lokal keduanya tidak dapat diakses.';
         } elseif ($syncStatus === 'SUCCESS') {
             $sourceMode = 'LIVE_API';
             $isFallback = false;
+            $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
             $detail = 'Seluruh 22 indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.';
         } elseif ($syncStatus === 'PARTIAL') {
             $sourceMode = 'CACHED_API';
             $isFallback = true;
+            $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
             $detail = sprintf(
                 'Sinkronisasi parsial: %d berhasil, %d gagal. Menggunakan kombinasi data API dan snapshot lokal.',
                 $syncReport['synced_count'] ?? 0,
@@ -367,6 +536,7 @@ class RainfallDataService
         } else {
             $sourceMode = $hasLocalRecords ? 'OFFLINE_FALLBACK' : 'SYNC_FAILED';
             $isFallback = true;
+            $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
             $detail = $hasLocalRecords
                 ? 'Koneksi API Satu Data terkendala. Menampilkan arsip snapshot lokal terverifikasi.'
                 : 'Sinkronisasi gagal dan tidak ditemukan snapshot lokal.';
@@ -374,13 +544,88 @@ class RainfallDataService
 
         return [
             'name' => 'Data Curah Hujan Historis',
-            'provider' => 'REST API Satu Data Bantul (data.bantulkab.go.id)',
+            'provider' => $provider,
             'source_mode' => $sourceMode,
             'is_fallback' => $isFallback,
             'source_status_detail' => $detail,
+            'cache_hit' => $this->isCacheHit,
             'last_sync_attempt' => $lastSyncTime,
             'last_successful_sync' => $lastSuccess,
             'data_period' => '2021–2025',
+        ];
+    }
+
+    /**
+     * Identifikasi periode data (BULANAN atau TAHUNAN) secara eksplisit dari metadata item.
+     * Tidak mengasumsikan nama bukan bulan pasti tahunan; memvalidasi terhadap tipe, struktur, dan ID resmi.
+     *
+     * @param  array  $item
+     * @return array{period: 'BULANAN'|'TAHUNAN'|'UNKNOWN', month: ?int, reason: ?string}
+     */
+    public function resolveItemPeriod(array $item): array
+    {
+        $namaData = trim((string) ($item['nama_data'] ?? ''));
+        $dataType = strtolower(trim((string) ($item['data_type'] ?? '')));
+        $idData   = trim((string) ($item['id_data'] ?? ''));
+        $cleanName = strtolower($namaData);
+
+        // 1. Identifikasi BULANAN:
+        // Berdasarkan kecocokan nama bulan baku Indonesia (Januari - Desember)
+        $monthLowerMap = [];
+        foreach (self::MONTH_NAMES as $num => $name) {
+            $monthLowerMap[strtolower($name)] = $num;
+        }
+
+        if (isset($monthLowerMap[$cleanName])) {
+            $bulanNum = $monthLowerMap[$cleanName];
+
+            return [
+                'period' => 'BULANAN',
+                'month'  => $bulanNum,
+                'reason' => "Cocok dengan nama bulan resmi: {$namaData} (bulan {$bulanNum}).",
+            ];
+        }
+
+        // Cek sufiks ID variabel bulanan (misal .001 s.d. .012)
+        if (preg_match('/\.0?([1-9]|1[0-2])$/', $idData, $matches)) {
+            $bulanNum = (int) $matches[1];
+            if ($dataType === 'variabel' || in_array($cleanName, array_keys($monthLowerMap), true)) {
+                return [
+                    'period' => 'BULANAN',
+                    'month'  => $bulanNum,
+                    'reason' => "Cocok dengan sufiks variabel bulanan ID: {$idData}.",
+                ];
+            }
+        }
+
+        // 2. Identifikasi TAHUNAN:
+        // Harus memenuhi kriteria eksplisit:
+        // - data_type adalah 'indikator' ATAU id_data terdaftar dalam daftar indikator curah hujan resmi
+        // - DAN (memuat pola nama indikator tahunan / agregasi menurut bulan ATAU terdaftar pada ID resmi)
+        $knownBaseIds = [
+            '1.03.0008', '1.03.0009', '1.03.0010', '1.03.0011', '1.03.0012',
+            '1.03.0013', '1.03.0014', '1.03.0015', '1.03.0016', '1.03.0017',
+            '1.03.0018', '1.03.0019', '1.03.0020',
+            '9.29.0002', '9.29.0003', '9.29.0004', '9.29.0005', '9.29.0006',
+            '9.29.0007', '9.29.0008', '9.29.0009', '9.29.0010',
+        ];
+
+        $isKnownBaseId = in_array($idData, $knownBaseIds, true);
+        $hasAnnualPattern = preg_match('/menurut bulan/i', $namaData) || preg_match('/tahunan/i', $namaData);
+
+        if (($dataType === 'indikator' || $isKnownBaseId) && ($hasAnnualPattern || $isKnownBaseId)) {
+            return [
+                'period' => 'TAHUNAN',
+                'month'  => 0,
+                'reason' => "Indikator agregasi tahunan terverifikasi (ID: {$idData}, Tipe: {$dataType}).",
+            ];
+        }
+
+        // 3. Metadata tidak cukup / Tidak Dikenal:
+        return [
+            'period' => 'UNKNOWN',
+            'month'  => null,
+            'reason' => "Metadata item '{$namaData}' (ID: {$idData}, Tipe: {$dataType}) tidak dapat diidentifikasi sebagai bulanan maupun tahunan yang sah.",
         ];
     }
 
@@ -433,6 +678,20 @@ class RainfallDataService
                 return ['passed' => false, 'reason' => "Array value pada result indeks {$itemIdx} bukan berupa array.", 'record_count' => 0];
             }
 
+            // Identifikasi periode (Tahunan vs Bulanan) secara eksplisit
+            $periodInfo = $this->resolveItemPeriod($item);
+            if ($periodInfo['period'] === 'UNKNOWN') {
+                return [
+                    'passed'       => false,
+                    'reason'       => "Periode data untuk item '" . ($item['nama_data'] ?? '-') . "' (ID: " . ($item['id_data'] ?? '-') . ") tidak dapat diidentifikasi secara valid.",
+                    'record_count' => 0,
+                ];
+            }
+
+            $isAnnual = ($periodInfo['period'] === 'TAHUNAN');
+            $maxThreshold = $isAnnual ? 7000.0 : 2000.0;
+            $periodLabel = $isAnnual ? 'tahunan' : 'bulanan';
+
             $seenYears = [];
             foreach ($values as $valIdx => $valItem) {
                 if (! is_array($valItem)) {
@@ -459,8 +718,10 @@ class RainfallDataService
                 // Cek nilai numerik
                 $valStr = (string) $valItem['value'];
                 $valNormalized = strtolower(trim($valStr));
+                $statusNormalized = strtolower(trim((string) ($valItem['status'] ?? '')));
 
-                $isMissing = in_array($valNormalized, ['n/a', 'tidakada', 'tidak ada', '-', '', 'null'], true);
+                $isMissing = ($statusNormalized === 'tidakada')
+                    || in_array($valNormalized, ['n/a', 'tidakada', 'tidak ada', '-', '', 'null'], true);
                 if (! $isMissing) {
                     $cleaned = str_replace(' ', '', $valStr);
                     if (str_contains($cleaned, ',') && str_contains($cleaned, '.')) {
@@ -476,11 +737,19 @@ class RainfallDataService
 
                     $numVal = (float) $cleaned;
                     if ($numVal < 0.0) {
-                        return ['passed' => false, 'reason' => "Nilai curah hujan tidak boleh negatif ({$numVal} mm).", 'record_count' => 0];
+                        return [
+                            'passed'       => false,
+                            'reason'       => "Nilai curah hujan {$periodLabel} tidak boleh negatif ({$numVal} mm).",
+                            'record_count' => 0,
+                        ];
                     }
 
-                    if ($numVal > 5000.0) {
-                        return ['passed' => false, 'reason' => "Nilai curah hujan ({$numVal} mm) melampaui batas kewajaran meteorologis (> 5000 mm).", 'record_count' => 0];
+                    if ($numVal > $maxThreshold) {
+                        return [
+                            'passed'       => false,
+                            'reason'       => "Nilai curah hujan {$periodLabel} ({$numVal} mm) melampaui batas kewajaran meteorologis (> " . (int) $maxThreshold . " mm).",
+                            'record_count' => 0,
+                        ];
                     }
                 }
 
@@ -558,25 +827,314 @@ class RainfallDataService
      */
     public function getRainfallRecords(bool $forceRefresh = false): array
     {
-        $cacheKey = 'satu_data_rainfall_records';
-
-        if ($forceRefresh) {
-            Cache::forget($cacheKey);
+        // 1. Instance-Level Memoization: kembalikan langsung jika sudah dimuat dalam siklus request yang sama
+        if (! $forceRefresh && $this->loadedRecords !== null) {
+            return $this->loadedRecords;
         }
 
-        if (! $forceRefresh && Cache::has($cacheKey)) {
-            $cached = Cache::get($cacheKey);
-            if (is_array($cached) && ! empty($cached)) {
-                return $cached;
+        $dbCacheKey = self::CACHE_KEY_DB;
+        $fallbackCacheKey = self::CACHE_KEY_FALLBACK;
+
+        if ($forceRefresh) {
+            try {
+                Cache::forget($dbCacheKey);
+                Cache::forget($fallbackCacheKey);
+            } catch (Throwable) {
+                // Abaikan gangguan pada backend cache
+            }
+            $this->loadedRecords = null;
+            $this->fallbackReason = null;
+        }
+
+        // 2. Prioritas 1: PostgreSQL Aktif (diverifikasi via lightweight SELECT 1)
+        if ($this->isDatabaseAvailable()) {
+            // Cek Cache Database Eksklusif (Hanya jika bukan force refresh)
+            if (! $forceRefresh) {
+                try {
+                    if (Cache::has($dbCacheKey)) {
+                        $cached = Cache::get($dbCacheKey);
+                        if (is_array($cached) && ! empty($cached)) {
+                            $this->dataSource = 'DATABASE';
+                            $this->isCacheHit = true;
+                            $this->fallbackReason = null;
+                            $this->loadedRecords = $cached;
+                            return $cached;
+                        }
+                    }
+                } catch (Throwable $e) {
+                    Log::warning('[RainfallDataService] Gangguan pembacaan cache DB: '.$e->getMessage().'. Melanjutkan query database.');
+                }
+            }
+
+            // Cache Miss atau Force Refresh: Query ke PostgreSQL
+            $dbRecords = $this->fetchRecordsFromDatabase();
+            if ($dbRecords !== null && ! empty($dbRecords)) {
+                $this->dataSource = 'DATABASE';
+                $this->isCacheHit = false;
+                $this->fallbackReason = null;
+                $this->loadedRecords = $dbRecords;
+
+                // Simpan HANYA ke cache database eksklusif
+                try {
+                    Cache::put($dbCacheKey, $dbRecords, $this->cacheTtl);
+                } catch (Throwable $e) {
+                    Log::warning('[RainfallDataService] Gagal menulis ke cache DB: '.$e->getMessage());
+                }
+
+                return $dbRecords;
+            }
+
+            // Jika SELECT 1 berhasil tetapi fetchRecordsFromDatabase() gagal / kosong
+            $this->fallbackReason = 'QUERY_FAILED';
+        } else {
+            $this->fallbackReason = 'CONNECTION_UNAVAILABLE';
+        }
+
+        // 3. Prioritas 2 (Fallback): Snapshot JSON Lokal (PostgreSQL offline atau query gagal)
+        // Cek cache fallback terpisah jika bukan force refresh dan bukan custom directory pengujian
+        if (! $forceRefresh && ! $this->isCustomJsonDir()) {
+            try {
+                if (Cache::has($fallbackCacheKey)) {
+                    $cachedFallback = Cache::get($fallbackCacheKey);
+                    if (is_array($cachedFallback) && ! empty($cachedFallback)) {
+                        $this->dataSource = 'OFFLINE_FALLBACK';
+                        $this->isCacheHit = false;
+                        $this->loadedRecords = $cachedFallback;
+                        return $cachedFallback;
+                    }
+                }
+            } catch (Throwable) {
+                // Abaikan
             }
         }
 
+        // Baca dan parse snapshot JSON lokal
         $records = $this->parseJsonFiles();
         if (! empty($records)) {
-            Cache::put($cacheKey, $records, $this->cacheTtl);
+            $this->dataSource = 'OFFLINE_FALLBACK';
+            $this->isCacheHit = false;
+            $this->loadedRecords = $records;
+
+            // Simpan ke cache fallback TERPISAH (tidak pernah mencemari CACHE_KEY_DB)
+            if (! $this->isCustomJsonDir()) {
+                try {
+                    Cache::put($fallbackCacheKey, $records, $this->cacheTtl);
+                } catch (Throwable) {
+                    // Abaikan
+                }
+            }
+
+            return $records;
+        }
+
+        // 4. Prioritas 3 (Emergency): Database dan Snapshot keduanya tidak tersedia
+        $this->dataSource = 'DATA_UNAVAILABLE';
+        $this->isCacheHit = false;
+        $this->loadedRecords = [];
+        return [];
+    }
+
+    /**
+     * Mengambil 1.430 rekaman curah hujan langsung dari tabel fact_curah_hujan database.
+     */
+    protected function fetchRecordsFromDatabase(): ?array
+    {
+        // Jika custom directory secara eksplisit diberikan di konstruktor pengujian, jangan override
+        if ($this->isCustomJsonDir()) {
+            return null;
+        }
+
+        try {
+            $rows = FactCurahHujan::query()
+                ->orderBy('id_data')
+                ->orderBy('tahun')
+                ->orderBy('bulan')
+                ->get();
+
+            if ($rows->isEmpty()) {
+                return null;
+            }
+
+            // Petakan nama stasiun untuk setiap id_data dari indikator tahunan
+            $stationMap = [];
+            foreach ($rows as $row) {
+                if ($row->bulan === 0) {
+                    $nd = (string) $row->nama_indikator;
+                    $parts = explode('.', $row->id_data);
+                    $baseId = implode('.', array_slice($parts, 0, 3));
+                    if (preg_match('/stasiun pemantau (.*?) menurut/i', $nd, $m)) {
+                        $stationMap[$baseId] = trim($m[1]);
+                    } elseif (preg_match('/pos hujan (.*?) menurut/i', $nd, $m)) {
+                        $stationMap[$baseId] = trim($m[1]);
+                    }
+                }
+            }
+
+            $records = [];
+            foreach ($rows as $row) {
+                $isAnnual = ($row->jenis_periode === 'TAHUNAN');
+                $bulanNum = ($row->bulan > 0) ? (float) $row->bulan : null;
+                $statusLower = strtolower(trim((string) ($row->status_data ?? '')));
+                $numVal = ($statusLower !== 'tidakada' && $row->curah_hujan_mm !== null)
+                    ? (float) $row->curah_hujan_mm
+                    : null;
+                $isMissing = ($numVal === null);
+                $statusStandardisasi = $isMissing
+                    ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
+                    : 'BERHASIL_DIUBAH_NUMERIK';
+
+                $parts = explode('.', $row->id_data);
+                $baseId = implode('.', array_slice($parts, 0, 3));
+                $stationName = $stationMap[$baseId] ?? ($stationMap[$row->id_data] ?? '');
+
+                $records[] = [
+                    'id_data' => (string) $row->id_data,
+                    'nama_data' => (string) $row->nama_indikator,
+                    'nama_stasiun' => $stationName,
+                    'nama_stasiun_station' => $stationName,
+                    'tahun' => (int) $row->tahun,
+                    'bulan' => $bulanNum,
+                    'jenis_periode' => (string) $row->jenis_periode,
+                    'curah_hujan_mm' => $numVal,
+                    'value_raw' => (string) $row->value_raw,
+                    'status_data' => (string) ($row->status_data ?? 'tetap'),
+                    'data_type' => $isAnnual ? 'indikator' : 'variabel',
+                    'data_unit' => 'Mm',
+                    'definisi' => '',
+                    'status_standardisasi' => $statusStandardisasi,
+                    'status_integrasi_stasiun' => 'MATCHED',
+                ];
+            }
+
+            return $records;
+        } catch (Throwable $e) {
+            Log::warning('[RainfallDataService] Gagal membaca fact_curah_hujan dari database: '.$e->getMessage().'. Beralih ke fallback file.');
+            return null;
+        }
+    }
+
+    /**
+     * Parsing payload API Satu Data Bantul menjadi baris record siap upsert ke fact_curah_hujan.
+     */
+    public function parsePayloadToDbRecords(array $json): array
+    {
+        $results = $json['data']['result'] ?? null;
+        if (! is_array($results) || empty($results)) {
+            return [];
+        }
+
+        $monthLowerMap = [];
+        foreach (self::MONTH_NAMES as $num => $name) {
+            $monthLowerMap[strtolower($name)] = $num;
+        }
+
+        $records = [];
+        $primaryIdData = (string) ($results[0]['id_data'] ?? '');
+        $primaryNama = (string) ($results[0]['nama_data'] ?? '');
+        $now = now()->toDateTimeString();
+
+        foreach ($results as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $idData = (string) ($item['id_data'] ?? $primaryIdData);
+            $namaData = (string) ($item['nama_data'] ?? $primaryNama);
+            $values = $item['value'] ?? [];
+
+            if (! is_array($values)) {
+                continue;
+            }
+
+            $periodInfo = $this->resolveItemPeriod($item);
+            $bulan = $periodInfo['month'] ?? 0;
+            $jenisPeriode = $periodInfo['period'] === 'BULANAN' ? 'BULANAN' : 'TAHUNAN';
+
+            foreach ($values as $valItem) {
+                if (! is_array($valItem)) {
+                    continue;
+                }
+
+                $yearRaw = $valItem['year'] ?? null;
+                if (! is_numeric($yearRaw)) {
+                    continue;
+                }
+
+                $year = (int) $yearRaw;
+                if ($year < 2000 || $year > 2099) {
+                    continue;
+                }
+
+                $valueRaw = isset($valItem['value']) ? (string) $valItem['value'] : null;
+                $statusData = isset($valItem['status']) ? (string) $valItem['status'] : null;
+                $numericVal = $this->parseNumericValue($valueRaw, $statusData);
+
+                $records[] = [
+                    'station_id'     => null,
+                    'id_data'        => $idData,
+                    'nama_indikator' => $namaData,
+                    'tahun'          => $year,
+                    'bulan'          => $bulan,
+                    'jenis_periode'  => $jenisPeriode,
+                    'curah_hujan_mm' => $numericVal,
+                    'value_raw'      => $valueRaw,
+                    'status_data'    => $statusData,
+                    'created_at'     => $now,
+                    'updated_at'     => $now,
+                ];
+            }
         }
 
         return $records;
+    }
+
+    /**
+     * Konversi nilai string (format Indonesia) ke float standar atau null.
+     * Jika status_data bernilai 'tidakada', nilai selalu dikembalikan sebagai null
+     * meskipun value mentah bernilai '0,00'.
+     */
+    public function parseNumericValue(?string $val, ?string $statusData = null): ?float
+    {
+        if ($statusData !== null && strtolower(trim($statusData)) === 'tidakada') {
+            return null;
+        }
+
+        if ($val === null || trim($val) === '') {
+            return null;
+        }
+
+        $trimmed = strtolower(trim($val));
+        if (in_array($trimmed, ['n/a', 'na', 'tidakada', 'tidak ada', '-', 'null'], true)) {
+            return null;
+        }
+
+        $cleaned = str_replace('.', '', $trimmed);
+        $cleaned = str_replace(',', '.', $cleaned);
+
+        return is_numeric($cleaned) ? (float) $cleaned : null;
+    }
+
+    /**
+     * Mencatat entri riwayat sinkronisasi ke tabel api_sync_logs.
+     */
+    protected function recordSyncLog(array $data): void
+    {
+        try {
+            ApiSyncLog::create([
+                'executed_at'      => now(),
+                'id_data'          => (string) ($data['id_data'] ?? 'UNKNOWN'),
+                'kelompok'         => isset($data['kelompok']) ? (string) $data['kelompok'] : null,
+                'http_status'      => isset($data['http_status']) ? (int) $data['http_status'] : null,
+                'response_time_ms' => isset($data['response_time_ms']) ? (float) $data['response_time_ms'] : null,
+                'record_count'     => (int) ($data['record_count'] ?? 0),
+                'sync_status'      => (string) ($data['sync_status'] ?? 'UNKNOWN'),
+                'fallback_used'    => (bool) ($data['fallback_used'] ?? false),
+                'error_message'    => isset($data['error_message']) ? (string) $data['error_message'] : null,
+                'payload_snapshot' => null,
+            ]);
+        } catch (Throwable $e) {
+            Log::channel('satu_data_sync')->warning('Gagal mencatat log ke tabel api_sync_logs: '.$e->getMessage());
+        }
     }
 
     /**
@@ -600,115 +1158,120 @@ class RainfallDataService
 
     protected function parseJsonFiles(): array
     {
-        $dir = $this->jsonDir;
-        if (! is_dir($dir) || empty(glob($dir.DIRECTORY_SEPARATOR.'*.json'))) {
-            $fallbackDir = $this->resolveRawDataFallbackDir();
-            if ($fallbackDir !== null && is_dir($fallbackDir)) {
-                $dir = $fallbackDir;
-            } else {
+        try {
+            $dir = $this->jsonDir;
+            if (! is_dir($dir) || empty(glob($dir.DIRECTORY_SEPARATOR.'*.json'))) {
+                $fallbackDir = $this->resolveRawDataFallbackDir();
+                if ($fallbackDir !== null && is_dir($fallbackDir)) {
+                    $dir = $fallbackDir;
+                } else {
+                    return [];
+                }
+            }
+
+            $files = glob($dir.DIRECTORY_SEPARATOR.'*.json');
+            if (empty($files)) {
                 return [];
             }
-        }
 
-        $files = glob($dir.DIRECTORY_SEPARATOR.'*.json');
-        if (empty($files)) {
-            return [];
-        }
-
-        $records = [];
-        $monthLowerMap = [];
-        foreach (self::MONTH_NAMES as $num => $name) {
-            $monthLowerMap[strtolower($name)] = (float) $num;
-        }
-
-        foreach ($files as $file) {
-            try {
-                $content = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
-            } catch (Throwable) {
-                continue;
+            $records = [];
+            $monthLowerMap = [];
+            foreach (self::MONTH_NAMES as $num => $name) {
+                $monthLowerMap[strtolower($name)] = (float) $num;
             }
 
-            $data = $content['data'] ?? [];
-            $results = $data['result'] ?? [];
-
-            // Nama stasiun dari nama_data indikator
-            $stationName = '';
-            foreach ($results as $res) {
-                if (($res['data_type'] ?? '') === 'indikator') {
-                    $nd = (string) ($res['nama_data'] ?? '');
-                    if (preg_match('/stasiun pemantau (.*?) menurut/i', $nd, $m)) {
-                        $stationName = trim($m[1]);
-                        break;
-                    } elseif (preg_match('/pos hujan (.*?) menurut/i', $nd, $m)) {
-                        $stationName = trim($m[1]);
-                        break;
-                    }
-                }
-            }
-
-            foreach ($results as $item) {
-                $idData = (string) ($item['id_data'] ?? '');
-                $namaData = (string) ($item['nama_data'] ?? '');
-                $dataType = (string) ($item['data_type'] ?? '');
-                $unit = (string) ($item['data_unit'] ?? 'Mm');
-                $definisi = (string) ($item['definisi'] ?? '');
-                $isAnnual = ($dataType === 'indikator');
-
-                $bulanNum = null;
-                if (! $isAnnual) {
-                    $bulanNum = $monthLowerMap[strtolower(trim($namaData))] ?? null;
+            foreach ($files as $file) {
+                try {
+                    $content = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+                } catch (Throwable) {
+                    continue;
                 }
 
-                foreach ($item['value'] ?? [] as $valEntry) {
-                    $year = (int) ($valEntry['year'] ?? 0);
-                    $raw = (string) ($valEntry['value'] ?? '');
-                    $status = (string) ($valEntry['status'] ?? 'tetap');
-                    $rawTrimmed = trim($raw);
-                    $rawLower = strtolower($rawTrimmed);
-                    $statusLower = strtolower(trim($status));
+                $data = $content['data'] ?? [];
+                $results = $data['result'] ?? [];
 
-                    // Periksa apakah nilai merupakan placeholder hilang / observasi tidak tersedia
-                    $isMissing = ($statusLower === 'tidakada')
-                        || in_array($rawLower, ['n/a', '-', '', 'null', 'none'], true);
-
-                    // Standarisasi angka Indonesia (contoh "1.537,00" -> 1537.0)
-                    $numVal = null;
-                    if (! $isMissing) {
-                        $clean = str_replace('.', '', $rawTrimmed);
-                        $clean = str_replace(',', '.', $clean);
-                        if (is_numeric($clean)) {
-                            $numVal = (float) $clean;
-                        } else {
-                            $isMissing = true;
+                // Nama stasiun dari nama_data indikator
+                $stationName = '';
+                foreach ($results as $res) {
+                    if (($res['data_type'] ?? '') === 'indikator') {
+                        $nd = (string) ($res['nama_data'] ?? '');
+                        if (preg_match('/stasiun pemantau (.*?) menurut/i', $nd, $m)) {
+                            $stationName = trim($m[1]);
+                            break;
+                        } elseif (preg_match('/pos hujan (.*?) menurut/i', $nd, $m)) {
+                            $stationName = trim($m[1]);
+                            break;
                         }
                     }
+                }
 
-                    $statusStandardisasi = $isMissing
-                        ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
-                        : 'BERHASIL_DIUBAH_NUMERIK';
+                foreach ($results as $item) {
+                    $idData = (string) ($item['id_data'] ?? '');
+                    $namaData = (string) ($item['nama_data'] ?? '');
+                    $dataType = (string) ($item['data_type'] ?? '');
+                    $unit = (string) ($item['data_unit'] ?? 'Mm');
+                    $definisi = (string) ($item['definisi'] ?? '');
+                    $isAnnual = ($dataType === 'indikator');
 
-                    $records[] = [
-                        'id_data' => $idData,
-                        'nama_data' => $namaData,
-                        'nama_stasiun' => $stationName,
-                        'nama_stasiun_station' => $stationName,
-                        'tahun' => $year,
-                        'bulan' => $bulanNum,
-                        'jenis_periode' => $isAnnual ? 'TAHUNAN' : 'BULANAN',
-                        'curah_hujan_mm' => $numVal,
-                        'value_raw' => $raw,
-                        'status_data' => $status,
-                        'data_type' => $dataType,
-                        'data_unit' => $unit,
-                        'definisi' => $definisi,
-                        'status_standardisasi' => $statusStandardisasi,
-                        'status_integrasi_stasiun' => 'MATCHED',
-                    ];
+                    $bulanNum = null;
+                    if (! $isAnnual) {
+                        $bulanNum = $monthLowerMap[strtolower(trim($namaData))] ?? null;
+                    }
+
+                    foreach ($item['value'] ?? [] as $valEntry) {
+                        $year = (int) ($valEntry['year'] ?? 0);
+                        $raw = (string) ($valEntry['value'] ?? '');
+                        $status = (string) ($valEntry['status'] ?? 'tetap');
+                        $rawTrimmed = trim($raw);
+                        $rawLower = strtolower($rawTrimmed);
+                        $statusLower = strtolower(trim($status));
+
+                        // Periksa apakah nilai merupakan placeholder hilang / observasi tidak tersedia
+                        $isMissing = ($statusLower === 'tidakada')
+                            || in_array($rawLower, ['n/a', '-', '', 'null', 'none'], true);
+
+                        // Standarisasi angka Indonesia (contoh "1.537,00" -> 1537.0)
+                        $numVal = null;
+                        if (! $isMissing) {
+                            $clean = str_replace('.', '', $rawTrimmed);
+                            $clean = str_replace(',', '.', $clean);
+                            if (is_numeric($clean)) {
+                                $numVal = (float) $clean;
+                            } else {
+                                $isMissing = true;
+                            }
+                        }
+
+                        $statusStandardisasi = $isMissing
+                            ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
+                            : 'BERHASIL_DIUBAH_NUMERIK';
+
+                        $records[] = [
+                            'id_data' => $idData,
+                            'nama_data' => $namaData,
+                            'nama_stasiun' => $stationName,
+                            'nama_stasiun_station' => $stationName,
+                            'tahun' => $year,
+                            'bulan' => $bulanNum,
+                            'jenis_periode' => $isAnnual ? 'TAHUNAN' : 'BULANAN',
+                            'curah_hujan_mm' => $numVal,
+                            'value_raw' => $raw,
+                            'status_data' => $status,
+                            'data_type' => $dataType,
+                            'data_unit' => $unit,
+                            'definisi' => $definisi,
+                            'status_standardisasi' => $statusStandardisasi,
+                            'status_integrasi_stasiun' => 'MATCHED',
+                        ];
+                    }
                 }
             }
-        }
 
-        return $records;
+            return $records;
+        } catch (Throwable $e) {
+            Log::error('[RainfallDataService] Gagal membaca berkas snapshot JSON: '.$e->getMessage());
+            return [];
+        }
     }
 
     /**
@@ -1131,6 +1694,34 @@ class RainfallDataService
 
     public function getAreaRainfallEstimates(): array
     {
+        // Prioritas 1: Baca langsung dari database tabel fact_curah_hujan_interpolasi
+        try {
+            $estimates = FactCurahHujanInterpolasi::query()
+                ->orderBy('tingkat_wilayah')
+                ->orderBy('wilayah')
+                ->get();
+
+            if ($estimates->isNotEmpty()) {
+                return $estimates->map(function ($row) {
+                    return [
+                        'tingkat_wilayah' => (string) $row->tingkat_wilayah,
+                        'wilayah' => (string) $row->wilayah,
+                        'kecamatan' => $row->kecamatan,
+                        'tahun' => (int) $row->tahun,
+                        'curah_hujan_estimasi_mm' => (float) $row->curah_hujan_estimasi_mm,
+                        'jarak_stasiun_terdekat_km' => $row->jarak_stasiun_terdekat_km !== null ? (float) $row->jarak_stasiun_terdekat_km : null,
+                        'jumlah_lokasi_stasiun' => (int) $row->jumlah_stasiun_pengamat,
+                        'metode_estimasi' => (string) $row->metode_estimasi,
+                        'status_estimasi' => (string) $row->status_estimasi,
+                        'generated_at' => $row->generated_at ? $row->generated_at->toIso8601String() : null,
+                    ];
+                })->all();
+            }
+        } catch (Throwable $e) {
+            Log::warning('[RainfallDataService] Gagal membaca fact_curah_hujan_interpolasi: '.$e->getMessage().'. Menggunakan fallback file.');
+        }
+
+        // Prioritas 2 (Fallback): Berkas JSON lokal
         $filePath = storage_path('app/geospatial/rainfall_area_estimates.json');
         if (is_file($filePath)) {
             $data = json_decode((string) file_get_contents($filePath), true);

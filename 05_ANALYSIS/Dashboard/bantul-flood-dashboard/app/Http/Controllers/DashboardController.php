@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AppCycleSyncService;
 use App\Services\FloodRiskService;
 use App\Services\RainfallDataService;
 use App\Services\RainfallStationService;
@@ -16,12 +17,14 @@ class DashboardController extends Controller
         protected ?FloodRiskService $floodRiskService = null,
         protected ?VulnerableSettlementService $settlementService = null,
         protected ?RainfallStationService $stationService = null,
-        protected ?RainfallDataService $rainfallService = null
+        protected ?RainfallDataService $rainfallService = null,
+        protected ?AppCycleSyncService $cycleSyncService = null
     ) {
         $this->floodRiskService ??= app(FloodRiskService::class);
         $this->settlementService ??= app(VulnerableSettlementService::class);
         $this->stationService ??= app(RainfallStationService::class);
         $this->rainfallService ??= app(RainfallDataService::class);
+        $this->cycleSyncService ??= app(AppCycleSyncService::class);
     }
 
     public function index(): View
@@ -32,6 +35,9 @@ class DashboardController extends Controller
     public function data(): JsonResponse
     {
         try {
+            // Pemicu otomatis sinkronisasi API Satu Data saat pertama kali dibuka (Non-blocking)
+            $syncTrigger = $this->cycleSyncService->checkAndTriggerOnFirstOpen();
+
             $settlementKalurahanLong = $this->settlementService->getKalurahanLong();
             $settlementKapanewonLong = $this->settlementService->getKapanewonLong();
             $kalurahanTabular = $this->settlementService->getKalurahanTabular(2023);
@@ -167,6 +173,15 @@ class DashboardController extends Controller
                         'settlement' => $settlementMeta['source_mode'],
                         'stations' => $stationMeta['source_mode'],
                         'rainfall' => $rainfallMeta['source_mode'],
+                    ],
+                    'sync_cycle' => [
+                        'cycle_id'               => $syncTrigger['cycle_id'] ?? $this->cycleSyncService->getCycleState()['cycle_id'],
+                        'status'                 => $syncTrigger['status'] ?? $this->cycleSyncService->getCycleState()['status'],
+                        'triggered_this_request' => $syncTrigger['triggered'] ?? false,
+                        'execution_mode'         => $syncTrigger['execution_mode'] ?? ($this->cycleSyncService->getCycleState()['execution_mode'] ?? null),
+                        'trigger_reason'         => $syncTrigger['reason'] ?? null,
+                        'triggered_at'           => $this->cycleSyncService->getCycleState()['triggered_at'] ?? null,
+                        'completed_at'           => $this->cycleSyncService->getCycleState()['completed_at'] ?? null,
                     ],
                 ],
             ])->header('Cache-Control', 'no-store');
@@ -313,15 +328,24 @@ class DashboardController extends Controller
     private function sanitizeRainfallRecords(array $records): array
     {
         return array_map(static function (array $row): array {
+            $statusData = (string) ($row['status_data'] ?? 'tetap');
+            $isMissingStatus = strtolower(trim($statusData)) === 'tidakada';
+            $rawValue = $row['curah_hujan_mm'] ?? null;
+            $curahHujanMm = (! $isMissingStatus && $rawValue !== null && $rawValue !== '' && is_numeric($rawValue))
+                ? (float) $rawValue
+                : null;
+
             return [
                 'nama_stasiun' => $row['nama_stasiun'] ?? '',
                 'nama_stasiun_station' => $row['nama_stasiun_station'] ?? '',
                 'tahun' => (int) ($row['tahun'] ?? 0),
                 'bulan' => ($row['bulan'] !== '' && $row['bulan'] !== null) ? (int) (float) $row['bulan'] : null,
                 'jenis_periode' => $row['jenis_periode'] ?? 'BULANAN',
-                'curah_hujan_mm' => is_numeric($row['curah_hujan_mm'] ?? null) ? (float) $row['curah_hujan_mm'] : 0.0,
-                'status_data' => $row['status_data'] ?? 'tetap',
-                'status_standardisasi' => $row['status_standardisasi'] ?? 'BERHASIL_DIUBAH_NUMERIK',
+                'curah_hujan_mm' => $curahHujanMm,
+                'status_data' => $statusData,
+                'status_standardisasi' => $curahHujanMm === null
+                    ? 'NILAI_KOSONG_ATAU_TIDAK_TERSEDIA'
+                    : ($row['status_standardisasi'] ?? 'BERHASIL_DIUBAH_NUMERIK'),
                 'status_integrasi_stasiun' => $row['status_integrasi_stasiun'] ?? 'MATCHED',
             ];
         }, $records);

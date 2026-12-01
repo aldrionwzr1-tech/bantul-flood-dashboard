@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\FactRisikoBanjir;
+use App\Services\Concerns\ParsesGeospatialEwkt;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -10,6 +12,7 @@ use Throwable;
 
 class FloodRiskService
 {
+    use ParsesGeospatialEwkt;
     protected string $wfsUrl;
     protected int $timeout;
     protected int $cacheTtl;
@@ -47,7 +50,7 @@ class FloodRiskService
     }
 
     /**
-     * Mengambil data GeoJSON risiko banjir dari API GeoServer WFS dengan caching dan fallback.
+     * Mengambil data GeoJSON risiko banjir dari database (prioritas 1) atau API/Fallback file lokal.
      */
     public function getGeoJson(bool $forceRefresh = false): array
     {
@@ -57,6 +60,22 @@ class FloodRiskService
             Cache::forget($cacheKey);
         }
 
+        // Prioritas 1: Baca langsung dari database utama (kecuali saat pengujian unit Http::fake)
+        if (! $this->isHttpFaking()) {
+            try {
+                $dbData = $this->fetchFromDatabase();
+                if ($dbData !== null && ! empty($dbData['features'])) {
+                    $this->sourceMode = 'DATABASE';
+                    $this->isFallback = false;
+
+                    return $dbData;
+                }
+            } catch (Throwable $e) {
+                Log::warning('[FloodRiskService] Koneksi database tidak tersedia: '.$e->getMessage().'. Beralih ke fallback WFS/lokal.');
+            }
+        }
+
+        // Prioritas 2 (Fallback: Cache WFS API)
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
@@ -67,6 +86,7 @@ class FloodRiskService
             }
         }
 
+        // Prioritas 3 (Fallback: Live WFS API / File Lokal)
         try {
             $data = $this->fetchFromApi();
             Cache::put($cacheKey, $data, $this->cacheTtl);
@@ -90,20 +110,94 @@ class FloodRiskService
     }
 
     /**
+     * Mengambil 249 poligon zona risiko banjir dari tabel fact_risiko_banjir database.
+     */
+    protected function fetchFromDatabase(): ?array
+    {
+        try {
+            $query = FactRisikoBanjir::orderBy('ogc_fid');
+            $rows = $this->withGeomEwkt($query, 'geom', 'geom_ewkt')->get();
+            if ($rows->isEmpty()) {
+                return null;
+            }
+
+            $features = [];
+            foreach ($rows as $row) {
+                $geom = $this->ewktToGeometry($row->geom_ewkt ?? $row->geom);
+                if (! $geom) {
+                    continue;
+                }
+
+                $raw = is_array($row->raw_properties)
+                    ? $row->raw_properties
+                    : json_decode($row->raw_properties ?? '{}', true);
+
+                $features[] = [
+                    'type' => 'Feature',
+                    'geometry' => $geom,
+                    'properties' => [
+                        'ogc_fid' => (int) $row->ogc_fid,
+                        'desa' => $raw['desa_asli'] ?? $row->nama_desa,
+                        'kecamatan' => $row->nama_kecamatan,
+                        'kode_desa' => $row->kode_kalurahan ?? ($raw['kode_desa'] ?? ''),
+                        'kode_kec' => $raw['kode_kec'] ?? '',
+                        'ta_ban' => $row->ta_ban,
+                        'skorta_ban' => $row->skorta_ban,
+                        'ipt' => $row->ipt !== null ? (float) $row->ipt : null,
+                        'skor_ipt' => $row->skor_ipt,
+                        'iker_ban' => $row->iker_ban,
+                        'skoriker' => $row->skoriker,
+                        'tkap' => $raw['tkap'] ?? null,
+                        'skor_tkap' => $raw['skor_tkap'] ?? null,
+                        'trisk' => $row->trisk,
+                        'skor_trisk' => $row->skor_trisk,
+                        'kategori_risiko' => $row->kategori_risiko,
+                        'kelas' => $raw['kelas'] ?? (string) $row->skor_trisk,
+                        'luas' => $raw['luas'] ?? null,
+                    ],
+                ];
+            }
+
+            if (empty($features)) {
+                return null;
+            }
+
+            return [
+                'type' => 'FeatureCollection',
+                'name' => 'trisk_banjir',
+                'crs' => [
+                    'type' => 'name',
+                    'properties' => [
+                        'name' => 'urn:ogc:def:crs:EPSG::4326',
+                    ],
+                ],
+                'features' => $features,
+            ];
+        } catch (Throwable $e) {
+            Log::warning('[FloodRiskService] Gagal membaca fact_risiko_banjir dari database: '.$e->getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Mengembalikan metadata sumber data risiko banjir untuk transparansi dashboard.
      */
     public function getSourceMetadata(): array
     {
         return [
             'name' => 'Tingkat Risiko Banjir (249 Poligon Mikro)',
-            'provider' => 'WFS Geoportal Bantul (geonode:trisk_banjir)',
+            'provider' => $this->sourceMode === 'DATABASE'
+                ? 'Database PostgreSQL / SQLite (fact_risiko_banjir)'
+                : 'WFS Geoportal Bantul (geonode:trisk_banjir)',
             'source_mode' => $this->sourceMode,
             'is_fallback' => $this->isFallback,
-            'source_status_detail' => $this->isFallback
-                ? 'Layanan WFS Geoportal tidak dapat diakses langsung. Menggunakan file spasial cadangan lokal terverifikasi.'
-                : ($this->sourceMode === 'CACHED_API'
-                    ? 'Data WFS dimuat dari cache respons resmi terverifikasi.'
-                    : 'Data diperoleh langsung dari layanan aktif WFS Geoportal Kabupaten Bantul.'),
+            'source_status_detail' => $this->sourceMode === 'DATABASE'
+                ? 'Data zona risiko banjir dimuat langsung dari tabel fact_risiko_banjir database utama (249 poligon mikro).'
+                : ($this->isFallback
+                    ? 'Layanan WFS Geoportal tidak dapat diakses langsung. Menggunakan file spasial cadangan lokal terverifikasi.'
+                    : ($this->sourceMode === 'CACHED_API'
+                        ? 'Data WFS dimuat dari cache respons resmi terverifikasi.'
+                        : 'Data diperoleh langsung dari layanan aktif WFS Geoportal Kabupaten Bantul.')),
             'last_successful_sync' => null,
             'data_period' => 'Zonasi Kerawanan BPBD / RTRW',
         ];

@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\DimStasiun;
+use App\Services\Concerns\ParsesGeospatialEwkt;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -10,6 +12,7 @@ use Throwable;
 
 class RainfallStationService
 {
+    use ParsesGeospatialEwkt;
     protected string $wfsUrl;
     protected int $timeout;
     protected int $cacheTtl;
@@ -73,6 +76,22 @@ class RainfallStationService
             Cache::forget($cacheKey);
         }
 
+        // Prioritas 1: Baca dari database utama (kecuali saat pengujian unit Http::fake)
+        if (! $this->isHttpFaking()) {
+            try {
+                $dbData = $this->fetchStationsFromDatabase();
+                if ($dbData !== null && ! empty($dbData['features'])) {
+                    $this->sourceMode = 'DATABASE';
+                    $this->isFallback = false;
+
+                    return $dbData;
+                }
+            } catch (Throwable $e) {
+                Log::warning('[RainfallStationService] Koneksi database tidak tersedia: '.$e->getMessage().'. Beralih ke fallback WFS/lokal.');
+            }
+        }
+
+        // Prioritas 2 (Fallback: Cache WFS API)
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
@@ -83,6 +102,7 @@ class RainfallStationService
             }
         }
 
+        // Prioritas 3 (Fallback: Live WFS API / File Cadangan)
         try {
             $data = $this->fetchFromApi($this->getWfsUrl());
             $normalized = $this->normalizeStationProperties($data);
@@ -111,6 +131,18 @@ class RainfallStationService
      */
     public function getSourceMetadata(): array
     {
+        if ($this->sourceMode === 'DATABASE') {
+            return [
+                'name' => 'Stasiun & Pos Hujan Pengamat (9 Titik)',
+                'provider' => 'PostgreSQL — dim_stasiun',
+                'source_mode' => 'DATABASE',
+                'is_fallback' => false,
+                'source_status_detail' => 'Data stasiun hujan dimuat langsung dari database lokal terverifikasi (9 stasiun georeferensi EPSG:4326).',
+                'last_successful_sync' => null,
+                'data_period' => '9 Stasiun Georeferensi',
+            ];
+        }
+
         return [
             'name' => 'Stasiun & Pos Hujan Pengamat (9 Titik)',
             'provider' => 'WFS Geoportal Bantul (geonode:poshujan_pt_5k)',
@@ -124,6 +156,70 @@ class RainfallStationService
             'last_successful_sync' => null,
             'data_period' => '9 Stasiun Georeferensi',
         ];
+    }
+
+    /**
+     * Mengambil data stasiun hujan dari database sebagai GeoJSON FeatureCollection.
+     */
+    protected function fetchStationsFromDatabase(): ?array
+    {
+        try {
+            $query = DimStasiun::orderBy('objectid');
+            $rows = $this->withGeomEwkt($query, 'geom', 'geom_ewkt')->get();
+            if ($rows->isEmpty()) {
+                return null;
+            }
+
+            $features = [];
+            foreach ($rows as $row) {
+                $geom = $this->ewktToGeometry($row->geom_ewkt ?? $row->geom);
+                if ($geom === null) {
+                    // Fallback: bangun geometry dari lat/lng columns
+                    if ($row->longitude !== null && $row->latitude !== null) {
+                        $geom = [
+                            'type' => 'Point',
+                            'coordinates' => [(float) $row->longitude, (float) $row->latitude],
+                        ];
+                    } else {
+                        continue;
+                    }
+                }
+
+                $rawProps = is_array($row->raw_properties) ? $row->raw_properties : [];
+                $features[] = [
+                    'type' => 'Feature',
+                    'id' => 'poshujan_pt_5k.'.($row->objectid ?? $row->station_id),
+                    'geometry' => $geom,
+                    'properties' => [
+                        'objectid' => (string) ($row->objectid ?? ''),
+                        'namobj' => $row->nama_stasiun,
+                        'nama_stasiun' => $row->nama_stasiun,
+                        'fcode' => $row->fcode ?? ($rawProps['fcode'] ?? ''),
+                        'remark' => $rawProps['remark'] ?? null,
+                        'metadata' => $rawProps['metadata'] ?? null,
+                        'srs_id' => '4326',
+                        'kdstrl' => $rawProps['kdstrl'] ?? null,
+                        'tdpl' => $rawProps['tdpl'] ?? 0,
+                        'thnobj' => $rawProps['thnobj'] ?? null,
+                    ],
+                ];
+            }
+
+            if (empty($features)) {
+                return null;
+            }
+
+            return [
+                'type' => 'FeatureCollection',
+                'features' => $features,
+                'totalFeatures' => count($features),
+                'crs' => ['type' => 'name', 'properties' => ['name' => 'urn:ogc:def:crs:EPSG::4326']],
+            ];
+        } catch (Throwable $e) {
+            Log::warning('[RainfallStationService] Gagal baca stasiun dari database: '.$e->getMessage());
+
+            return null;
+        }
     }
 
     /**

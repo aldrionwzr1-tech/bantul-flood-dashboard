@@ -156,6 +156,20 @@ class SyncSatuDataRainfallCommand extends Command
             }
         }
 
+        // ─────────────────────────────────────────────────────────────────────
+        // SIKLUS SINKRONISASI: Perbarui status pada AppCycleSyncService
+        // ─────────────────────────────────────────────────────────────────────
+        try {
+            $cycleService = app(\App\Services\AppCycleSyncService::class);
+            if ($result['synced_count'] > 0) {
+                $cycleService->markSyncCompleted($result);
+            } else {
+                $cycleService->markSyncFailed('Semua indikator API Satu Data gagal disinkronkan. Snapshot lokal dipertahankan.');
+            }
+        } catch (Throwable $e) {
+            Log::channel(self::SYNC_LOG_CHANNEL)->warning('Gagal memperbarui status siklus sinkronisasi: '.$e->getMessage());
+        }
+
         // Exit code: SUCCESS jika minimal 1 endpoint berhasil, FAILURE jika semua gagal
         return $result['synced_count'] > 0 ? self::SUCCESS : self::FAILURE;
     }

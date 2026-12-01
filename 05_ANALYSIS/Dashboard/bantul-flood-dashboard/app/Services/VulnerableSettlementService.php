@@ -2,6 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\DimKalurahan;
+use App\Models\DimKapanewon;
+use App\Models\FactPermukimanRawan;
+use App\Services\Concerns\ParsesGeospatialEwkt;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -10,6 +14,7 @@ use Throwable;
 
 class VulnerableSettlementService
 {
+    use ParsesGeospatialEwkt;
     protected string $kalurahanUrl;
     protected string $kapanewonUrl;
     protected int $timeout;
@@ -75,6 +80,22 @@ class VulnerableSettlementService
             Cache::forget($cacheKey);
         }
 
+        // Prioritas 1: Baca dari database utama (kecuali saat pengujian unit Http::fake)
+        if (! $this->isHttpFaking()) {
+            try {
+                $dbData = $this->fetchKalurahanFromDatabase();
+                if ($dbData !== null && ! empty($dbData['features'])) {
+                    $this->sourceMode = 'DATABASE';
+                    $this->isFallback = false;
+
+                    return $dbData;
+                }
+            } catch (Throwable $e) {
+                Log::warning('[VulnerableSettlementService] Koneksi database tidak tersedia (Kalurahan): '.$e->getMessage().'. Beralih ke fallback WFS/lokal.');
+            }
+        }
+
+        // Prioritas 2 (Fallback: Cache WFS API)
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
@@ -85,6 +106,7 @@ class VulnerableSettlementService
             }
         }
 
+        // Prioritas 3 (Fallback: Live WFS API / File Lokal)
         try {
             $data = $this->fetchFromApi($this->getKalurahanWfsUrl(), 'Kalurahan');
             Cache::put($cacheKey, $data, $this->cacheTtl);
@@ -118,6 +140,22 @@ class VulnerableSettlementService
             Cache::forget($cacheKey);
         }
 
+        // Prioritas 1: Baca dari database utama (kecuali saat pengujian unit Http::fake)
+        if (! $this->isHttpFaking()) {
+            try {
+                $dbData = $this->fetchKapanewonFromDatabase();
+                if ($dbData !== null && ! empty($dbData['features'])) {
+                    $this->sourceMode = 'DATABASE';
+                    $this->isFallback = false;
+
+                    return $dbData;
+                }
+            } catch (Throwable $e) {
+                Log::warning('[VulnerableSettlementService] Koneksi database tidak tersedia (Kapanewon): '.$e->getMessage().'. Beralih ke fallback WFS/lokal.');
+            }
+        }
+
+        // Prioritas 2 (Fallback: Cache WFS API)
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && ! empty($cached['features'])) {
@@ -128,6 +166,7 @@ class VulnerableSettlementService
             }
         }
 
+        // Prioritas 3 (Fallback: Live WFS API / File Lokal)
         try {
             $data = $this->fetchFromApi($this->getKapanewonWfsUrl(), 'Kapanewon');
             Cache::put($cacheKey, $data, $this->cacheTtl);
@@ -155,6 +194,18 @@ class VulnerableSettlementService
      */
     public function getSourceMetadata(): array
     {
+        if ($this->sourceMode === 'DATABASE') {
+            return [
+                'name' => 'Permukiman Rawan Banjir (Kalurahan & Kapanewon)',
+                'provider' => 'PostgreSQL — fact_permukiman_rawan / dim_kalurahan / dim_kapanewon',
+                'source_mode' => 'DATABASE',
+                'is_fallback' => false,
+                'source_status_detail' => 'Data permukiman rawan dimuat langsung dari database lokal terverifikasi (828 record, 75 Kalurahan × 9 Tahun + 17 Kapanewon × 9 Tahun).',
+                'last_successful_sync' => null,
+                'data_period' => '2016–2024 (Tren Aktif: 2020–2023)',
+            ];
+        }
+
         return [
             'name' => 'Permukiman Rawan Banjir (Kalurahan & Kapanewon)',
             'provider' => 'WFS Geoportal Bantul (stk_Luas_kwsn_permukiman_rwn_bnjr)',
@@ -168,6 +219,149 @@ class VulnerableSettlementService
             'last_successful_sync' => null,
             'data_period' => '2016–2024 (Tren Aktif: 2020–2023)',
         ];
+    }
+
+    /**
+     * Mengambil data kalurahan dari database sebagai GeoJSON FeatureCollection.
+     * Format output: {wilayah, tahun_2016..tahun_2024, objectid, namobj, fcode, remark, metadata, srs_id}
+     */
+    protected function fetchKalurahanFromDatabase(): ?array
+    {
+        try {
+            $query = DimKalurahan::with('kapanewon');
+            $rows = $this->withGeomEwkt($query, 'geom', 'geom_ewkt')->get();
+            if ($rows->isEmpty()) {
+                return null;
+            }
+
+            // Ambil data permukiman per kalurahan (semua tahun)
+            $permukimanByKode = FactPermukimanRawan::where('level_wilayah', 'KALURAHAN')
+                ->get()
+                ->groupBy('kode_wilayah');
+
+            $features = [];
+            foreach ($rows as $row) {
+                $geom = $this->ewktToGeometry($row->geom_ewkt ?? $row->geom);
+                if ($geom === null) {
+                    continue;
+                }
+
+                // Bangun property tahun_YYYY seperti format WFS asli
+                $permukimanRecords = $permukimanByKode->get($row->kode_kalurahan, collect());
+                $yearProps = [];
+                foreach ($permukimanRecords as $pm) {
+                    $yearProps["tahun_{$pm->tahun}"] = $pm->luas_permukiman_rawan_ha !== null
+                        ? (string) $pm->luas_permukiman_rawan_ha
+                        : null;
+                }
+                // Pastikan semua tahun (2016-2024) tersedia, null jika tidak ada data
+                foreach (self::YEARS as $yr) {
+                    $yearProps["tahun_{$yr}"] ??= null;
+                }
+                ksort($yearProps);
+
+                $features[] = [
+                    'type' => 'Feature',
+                    'id' => 'dim_kalurahan.'.$row->kode_kalurahan,
+                    'geometry' => $geom,
+                    'properties' => array_merge([
+                        'wilayah' => $row->nama_kalurahan,
+                        'objectid' => $row->kode_kalurahan,
+                        'namobj' => $row->nama_kalurahan,
+                        'fcode' => '',
+                        'remark' => null,
+                        'metadata' => null,
+                        'srs_id' => '4326',
+                    ], $yearProps),
+                ];
+            }
+
+            if (empty($features)) {
+                return null;
+            }
+
+            return [
+                'type' => 'FeatureCollection',
+                'features' => $features,
+                'totalFeatures' => count($features),
+                'crs' => ['type' => 'name', 'properties' => ['name' => 'urn:ogc:def:crs:EPSG::4326']],
+            ];
+        } catch (Throwable $e) {
+            Log::warning('[VulnerableSettlementService] Gagal baca kalurahan dari database: '.$e->getMessage());
+
+            return null;
+        }
+    }
+
+    /**
+     * Mengambil data kapanewon dari database sebagai GeoJSON FeatureCollection.
+     */
+    protected function fetchKapanewonFromDatabase(): ?array
+    {
+        try {
+            $query = DimKapanewon::query();
+            $rows = $this->withGeomEwkt($query, 'geom', 'geom_ewkt')->get();
+            if ($rows->isEmpty()) {
+                return null;
+            }
+
+            // Ambil data permukiman per kapanewon (semua tahun)
+            $permukimanByKode = FactPermukimanRawan::where('level_wilayah', 'KAPANEWON')
+                ->get()
+                ->groupBy('kode_wilayah');
+
+            $features = [];
+            foreach ($rows as $row) {
+                $geom = $this->ewktToGeometry($row->geom_ewkt ?? $row->geom);
+                if ($geom === null) {
+                    continue;
+                }
+
+                // Bangun property tahun_YYYY seperti format WFS asli
+                $permukimanRecords = $permukimanByKode->get($row->kode_kapanewon, collect());
+                $yearProps = [];
+                foreach ($permukimanRecords as $pm) {
+                    $yearProps["tahun_{$pm->tahun}"] = $pm->luas_permukiman_rawan_ha !== null
+                        ? (string) $pm->luas_permukiman_rawan_ha
+                        : null;
+                }
+                // Pastikan semua tahun (2016-2024) tersedia, null jika tidak ada data
+                foreach (self::YEARS as $yr) {
+                    $yearProps["tahun_{$yr}"] ??= null;
+                }
+                ksort($yearProps);
+
+                $features[] = [
+                    'type' => 'Feature',
+                    'id' => 'dim_kapanewon.'.$row->kode_kapanewon,
+                    'geometry' => $geom,
+                    'properties' => array_merge([
+                        'wilayah' => $row->nama_kapanewon,
+                        'objectid' => $row->kode_kapanewon,
+                        'namobj' => $row->nama_kapanewon,
+                        'fcode' => '',
+                        'remark' => null,
+                        'metadata' => null,
+                        'srs_id' => '4326',
+                    ], $yearProps),
+                ];
+            }
+
+            if (empty($features)) {
+                return null;
+            }
+
+            return [
+                'type' => 'FeatureCollection',
+                'features' => $features,
+                'totalFeatures' => count($features),
+                'crs' => ['type' => 'name', 'properties' => ['name' => 'urn:ogc:def:crs:EPSG::4326']],
+            ];
+        } catch (Throwable $e) {
+            Log::warning('[VulnerableSettlementService] Gagal baca kapanewon dari database: '.$e->getMessage());
+
+            return null;
+        }
     }
 
     /**

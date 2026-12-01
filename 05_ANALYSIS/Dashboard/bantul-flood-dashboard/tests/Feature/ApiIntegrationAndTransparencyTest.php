@@ -240,7 +240,7 @@ class ApiIntegrationAndTransparencyTest extends TestCase
             $this->assertArrayHasKey('is_fallback', $s);
             $this->assertArrayHasKey('source_status_detail', $s);
             $this->assertArrayHasKey('data_period', $s);
-            $this->assertContains($s['source_mode'], ['LIVE_API', 'CACHED_API', 'OFFLINE_FALLBACK', 'SYNC_FAILED', 'UNKNOWN']);
+            $this->assertContains($s['source_mode'], ['LIVE_API', 'CACHED_API', 'OFFLINE_FALLBACK', 'SYNC_FAILED', 'UNKNOWN', 'DATABASE']);
         }
     }
 }

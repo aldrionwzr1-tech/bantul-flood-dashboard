@@ -272,7 +272,7 @@ const imageStyle = computed(() => {
 }
 
 .hero-chip-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -288,7 +288,7 @@ const imageStyle = computed(() => {
 }
 
 .hero-chip-sub {
-  font-size: 10px;
+  font-size: 11px;
   color: #CBD5E1;
   font-weight: 500;
 }

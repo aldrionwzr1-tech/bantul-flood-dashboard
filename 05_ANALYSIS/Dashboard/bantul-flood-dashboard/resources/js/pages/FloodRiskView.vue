@@ -1,7 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PageHero from '../components/PageHero.vue';
-import { normKey } from '../utils/formatters.js';
+import { formatNumber, normKey } from '../utils/formatters.js';
+import { createBarLabelsPlugin, createDonutLabelsPlugin } from '../utils/chartDataLabels.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
 import { useChartManager } from '../composables/useChartManager.js';
@@ -241,6 +242,9 @@ function renderRiskDetailCharts() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 20, bottom: 20, left: 68, right: 68 }
+      },
       plugins: {
         legend: {
           position: 'bottom',
@@ -263,7 +267,14 @@ function renderRiskDetailCharts() {
         }
       },
       cutout: '62%'
-    }
+    },
+    plugins: [
+      createDonutLabelsPlugin({
+        id: 'floodRiskDonutLabels',
+        getIsDark: () => isDarkMode.value,
+        centerLabel: 'Poligon'
+      })
+    ]
   });
 
   // 2. Chart Peringkat Rata-rata Skor TRISK 17 Kapanewon
@@ -287,6 +298,9 @@ function renderRiskDetailCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { right: 38 }
+      },
       scales: {
         x: {
           min: 0,
@@ -307,7 +321,14 @@ function renderRiskDetailCharts() {
           }
         }
       }
-    }
+    },
+    plugins: [
+      createBarLabelsPlugin({
+        id: 'floodRiskMeanBarLabels',
+        getIsDark: () => isDarkMode.value,
+        formatter: (val) => formatNumber(val, 2)
+      })
+    ]
   });
 
   // 3. Chart Jumlah Record Sumber per Kapanewon
@@ -330,6 +351,9 @@ function renderRiskDetailCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { right: 36 }
+      },
       scales: {
         x: {
           beginAtZero: true,
@@ -349,7 +373,14 @@ function renderRiskDetailCharts() {
           }
         }
       }
-    }
+    },
+    plugins: [
+      createBarLabelsPlugin({
+        id: 'floodRiskRecordBarLabels',
+        getIsDark: () => isDarkMode.value,
+        formatter: (val) => formatNumber(val, 0)
+      })
+    ]
   });
 }
 
@@ -406,10 +437,10 @@ onBeforeUnmount(() => {
             <Info :size="16" />
             <span>Distingsi Data: Jumlah Record Sumber vs Jumlah Wilayah Unik</span>
           </span>
-          <span class="grain-badge">Grain: Poligon Mikro Dokumen Teknis</span>
+          <span class="grain-badge">Unit Data: Zona Area Peta (Poligon Mikro)</span>
         </div>
         <p class="distinction-lead">
-          <strong>PENTING:</strong> Jangan menyamakan <strong>249 record</strong> sebagai 249 wilayah.
+          <strong>PENTING:</strong> Jangan menyamakan <strong>249 zona peta</strong> sebagai 249 wilayah.
           Dataset risiko banjir bersumber dari <strong>249 record poligon zonasi mikro</strong> dokumen teknis daerah yang terdistribusi ke dalam <strong>75 Kalurahan unik</strong> dan <strong>17 Kapanewon unik</strong> di seluruh Kabupaten Bantul.
         </p>
       </div>
@@ -417,7 +448,7 @@ onBeforeUnmount(() => {
         <!-- KPI 1: Jumlah Record Sumber (Q5) -->
         <div class="distinction-kpi-card highlight-card">
           <div class="distinction-kpi-top">
-            <span class="distinction-kpi-label">Jumlah Record Sumber</span>
+            <span class="distinction-kpi-label">Jumlah Zona Peta (Record Sumber)</span>
             <span
               class="info-tooltip-trigger"
               title="Jumlah record sumber pada dataset risiko banjir. Jangan menjadikan jumlah record sebagai indikator tingkat kerawanan."
@@ -425,7 +456,7 @@ onBeforeUnmount(() => {
               <HelpCircle :size="15" />
             </span>
           </div>
-          <div class="distinction-kpi-val">{{ riskAnalysisStats.totalRecords }} Record</div>
+          <div class="distinction-kpi-val">{{ riskAnalysisStats.totalRecords }} Zona Peta</div>
           <div class="distinction-kpi-note">
             <strong>Penjelasan:</strong> Jumlah record sumber pada dataset risiko banjir (grain poligon dokumen teknis). Jangan menjadikan jumlah record sebagai indikator tingkat kerawanan.
           </div>
@@ -462,7 +493,7 @@ onBeforeUnmount(() => {
          (Menjawab Pertanyaan 1, 2, 3, dan 4)
          =================================================================== -->
     <section class="insights-section" aria-label="Temuan Utama Risiko Banjir">
-      <h3 class="section-lead-title"><Info :size="15" /><span>Jawaban Analitik Risiko Berbasis Data Aktual</span></h3>
+      <h2 class="section-lead-title"><Info :size="15" /><span>Jawaban Analitik Risiko Berbasis Data Aktual</span></h2>
       <div class="insights-grid">
         <!-- Temuan 1: Kapanewon Record Terbanyak (Q1) -->
         <article class="insight-card">
@@ -535,10 +566,10 @@ onBeforeUnmount(() => {
       <!-- Grafik 1: Distribusi Kelas Risiko (Q4) -->
       <article class="chart-card">
         <div class="chart-card-header">
-          <h4 class="chart-card-title">
+          <h3 class="chart-card-title">
             <ShieldAlert :size="16" />
             <span>Distribusi Kelas Risiko Banjir (249 Record)</span>
-          </h4>
+          </h3>
           <p class="chart-card-subtitle">
             Proporsi 249 record sumber berdasarkan kategori risiko validasi teknis
           </p>
@@ -565,10 +596,10 @@ onBeforeUnmount(() => {
       <!-- Grafik 2: Peringkat Rata-rata Skor TRISK 17 Kapanewon (Q2) -->
       <article class="chart-card">
         <div class="chart-card-header">
-          <h4 class="chart-card-title">
+          <h3 class="chart-card-title">
             <Activity :size="16" />
             <span>Peringkat 17 Kapanewon: Rata-rata Skor TRISK</span>
-          </h4>
+          </h3>
           <p class="chart-card-subtitle">
             Rata-rata skor risiko deskriptif (Skala 1 = Rendah, 2 = Sedang, 3 = Tinggi)
           </p>
@@ -581,10 +612,10 @@ onBeforeUnmount(() => {
       <!-- Grafik 3: Jumlah Record Sumber per Kapanewon (Q1) -->
       <article class="chart-card">
         <div class="chart-card-header">
-          <h4 class="chart-card-title">
+          <h3 class="chart-card-title">
             <MapPin :size="16" />
             <span>Sebaran Jumlah Record Sumber per Kapanewon</span>
-          </h4>
+          </h3>
           <p class="chart-card-subtitle">
             <strong>Peringatan:</strong> Jumlah record mencerminkan grain/poligon zonasi dokumen teknis daerah, bukan indikator tingkat kerawanan wilayah.
           </p>
@@ -594,6 +625,76 @@ onBeforeUnmount(() => {
         </div>
       </article>
     </div>
+
+    <!-- ===================================================================
+         BAGIAN 3B: TRANSPARANSI DATASET, KLASIFIKASI & KETERBATASAN TRISK
+         =================================================================== -->
+    <section class="card-container risk-transparency-section" aria-label="Metodologi dan Keterbatasan Data Risiko Banjir">
+      <div class="panel-header-row" style="margin-bottom: 12px;">
+        <span class="panel-title">
+          <Info :size="16" />
+          <span>Metodologi Dataset &amp; Keterbatasan Klasifikasi Risiko (TRISK)</span>
+        </span>
+        <span class="grain-badge">Statis · Tanpa Dimensi Tahun · Non-Real-Time</span>
+      </div>
+
+      <div class="risk-transparency-grid">
+        <div class="risk-meta-box">
+          <h3 class="risk-sub-heading">Status Dataset</h3>
+          <ul class="risk-meta-list">
+            <li><strong>Sumber:</strong> Geoportal Pemkab Bantul / BPBD</li>
+            <li><strong>Layer WFS:</strong> <code>geonode:trisk_banjir</code></li>
+            <li><strong>Jumlah &amp; Cakupan:</strong> 249 poligon · 75 Kalurahan</li>
+            <li><strong>Periode:</strong> Statis, tanpa dimensi tahun</li>
+            <li><strong>Klasifikasi:</strong> Tinggi, Sedang, Rendah</li>
+          </ul>
+        </div>
+
+        <div class="risk-meta-box">
+          <h3 class="risk-sub-heading">Distribusi Klasifikasi Aktual (249 Poligon)</h3>
+          <table class="risk-mini-table">
+            <thead>
+              <tr>
+                <th>Kelas Risiko</th>
+                <th style="text-align: right;">Jumlah Poligon</th>
+                <th style="text-align: right;">Persentase</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="risk-color-dot dot-high"></span> Tinggi</td>
+                <td style="text-align: right;"><strong>{{ riskAnalysisStats.distribution.tinggi.count }}</strong></td>
+                <td style="text-align: right;">{{ riskAnalysisStats.distribution.tinggi.pct }}%</td>
+              </tr>
+              <tr>
+                <td><span class="risk-color-dot dot-medium"></span> Sedang</td>
+                <td style="text-align: right;"><strong>{{ riskAnalysisStats.distribution.sedang.count }}</strong></td>
+                <td style="text-align: right;">{{ riskAnalysisStats.distribution.sedang.pct }}%</td>
+              </tr>
+              <tr>
+                <td><span class="risk-color-dot dot-low"></span> Rendah</td>
+                <td style="text-align: right;"><strong>{{ riskAnalysisStats.distribution.rendah.count }}</strong></td>
+                <td style="text-align: right;">{{ riskAnalysisStats.distribution.rendah.pct }}%</td>
+              </tr>
+              <tr class="risk-mini-total">
+                <td><strong>Total</strong></td>
+                <td style="text-align: right;"><strong>{{ riskAnalysisStats.totalRecords }}</strong></td>
+                <td style="text-align: right;"><strong>100%</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="risk-meta-box risk-meta-box-wide">
+          <h3 class="risk-sub-heading">Catatan Keterbatasan Skor &amp; Penggunaan</h3>
+          <ul class="risk-meta-list">
+            <li>Data merupakan zonasi risiko banjir dari dataset geospasial yang tersedia pada Geoportal Bantul.</li>
+            <li>Formula dan bobot penyusun skor TRISK dari sumber hulu belum terdokumentasi pada API yang diperiksa; oleh karena itu, dashboard menyajikan klasifikasi berdasarkan atribut dan aturan pengelompokan yang tersedia.</li>
+            <li>Data ini tidak menunjukkan kejadian banjir aktual pada waktu tertentu, bersifat statis tanpa dimensi tahun, dan <strong>bukan sistem peringatan dini banjir real-time</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
 
     <!-- ===================================================================
          BAGIAN 4: TABEL INTERAKTIF 75 KALURAHAN & STATUS TRISK
@@ -613,7 +714,9 @@ onBeforeUnmount(() => {
 
         <!-- Filter Controls -->
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <label for="risk-search-input" class="sr-only">Cari Kalurahan atau Kapanewon</label>
           <input
+            id="risk-search-input"
             v-model="searchRiskText"
             type="text"
             placeholder="Cari Kalurahan / Kapanewon..."
@@ -621,12 +724,14 @@ onBeforeUnmount(() => {
             style="padding: 5px 12px; width: 200px;"
           />
 
-          <select v-model="filterRiskKapanewon" class="custom-select" style="padding: 5px 22px 5px 10px;">
+          <label for="risk-kapanewon-filter" class="sr-only">Filter Wilayah Kapanewon Risiko Banjir</label>
+          <select id="risk-kapanewon-filter" v-model="filterRiskKapanewon" class="custom-select" style="padding: 5px 22px 5px 10px;">
             <option value="all">Semua Kapanewon (17)</option>
             <option v-for="k in kapanewonList" :key="k" :value="k">{{ k }}</option>
           </select>
 
-          <select v-model="sortRiskBy" class="custom-select" style="padding: 5px 22px 5px 10px;">
+          <label for="risk-sort-by" class="sr-only">Urutkan Tabel Risiko Banjir</label>
+          <select id="risk-sort-by" v-model="sortRiskBy" class="custom-select" style="padding: 5px 22px 5px 10px;">
             <option value="records">Urutkan: Record Terbanyak</option>
             <option value="high_records">Urutkan: Record Tinggi Terbanyak</option>
             <option value="score">Urutkan: Skor Tertinggi</option>
@@ -730,3 +835,76 @@ onBeforeUnmount(() => {
     </article>
   </template>
 </template>
+
+<style scoped>
+.risk-transparency-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 768px) {
+  .risk-transparency-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.risk-meta-box {
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.risk-meta-box-wide {
+  grid-column: 1 / -1;
+}
+
+.risk-sub-heading {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.risk-meta-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.risk-meta-list strong,
+.risk-meta-list code {
+  color: var(--text-main);
+}
+
+.risk-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--text-main);
+}
+
+.risk-mini-table th,
+.risk-mini-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.risk-mini-table th {
+  text-align: left;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.risk-mini-total td {
+  border-bottom: none;
+  padding-top: 7px;
+}
+</style>

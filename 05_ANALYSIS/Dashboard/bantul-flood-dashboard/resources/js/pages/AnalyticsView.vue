@@ -491,7 +491,7 @@ const regionInsightData = computed(() => {
       : `memiliki skor TRISK ${triskVal} dengan kategori ${kategoriRisiko}`;
 
     const rainDetail = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power-2 berbasis 9 stasiun pemantau)`
+      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power-2 berbasis 8 stasiun valid tahun 2025)`
       : `data pencatatan curah hujan tidak tersedia${selectedYear.value !== 'all' ? ` untuk tahun ${selectedYear.value}` : ''}`;
 
     const settleDetail = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
@@ -519,12 +519,12 @@ const regionInsightData = computed(() => {
     const artiIker = getArtiKerentanan(rawSkorIkerNum);
     const artiTkap = getArtiKapasitas(rawSkorTkapNum);
 
-    interpretasi = `Berdasarkan aturan penilaian yang telah diverifikasi pada dokumen sumber BPBD:\n` +
-      `1. Skor Tata Air (${taVal}) menunjukkan ${artiTa}, dibentuk dari penjumlahan skor bahaya banjir dan skor penggunaan tanah.\n` +
-      `2. Skor Penggunaan Tanah (${skorIptVal}) menunjukkan ${artiIpt}. Rincian bobot tutupan lahan per sektor berstatus: interpretasi rumus bobot belum terverifikasi pada dokumen sumber.\n` +
-      `3. Skor Kerentanan (${skorIkerVal}) menunjukkan ${artiIker}.\n` +
-      `4. Skor Kapasitas (${skorTkapVal}) menunjukkan ${artiTkap}. Variabel kapasitas dicatat sebagai konteks kesiapan daerah, namun secara numerik belum mengurangi skor akhir TRISK.\n` +
-      `5. Hubungan Antar-Indikator: Skor TRISK wilayah ini terbentuk secara eksak dari penjumlahan faktor bahaya tata air dan kerentanan lingkungan (TRISK = Tata Air + Kerentanan). Data curah hujan dan luas kawasan permukiman rawan memberikan konteks tambahan pemantauan paparan hidrometeorologi, bukan hubungan sebab-akibat langsung terhadap skor risiko statis.`;
+    interpretasi = `Skor risiko banjir (TRISK) ditampilkan berdasarkan atribut penilaian yang tersedia pada data Geoportal BPBD. Rincian formula dan bobot perhitungan dari sumber asal belum terdokumentasi secara lengkap pada sumber yang diperiksa:\n` +
+      `1. Tata Air (${taVal}): menunjukkan ${artiTa} berdasarkan atribut aliran/bahaya air pada dataset.\n` +
+      `2. IPT — Indeks Penggunaan Tanah (${skorIptVal}): menunjukkan ${artiIpt} (rincian bobot tutupan lahan dari sumber asal belum terdokumentasi).\n` +
+      `3. IKER — Indeks Kerentanan (${skorIkerVal}): menunjukkan ${artiIker} terhadap dampak banjir.\n` +
+      `4. TKAP — Tingkat Kapasitas (${skorTkapVal}): menunjukkan ${artiTkap} sebagai konteks kesiapan daerah.\n` +
+      `5. Hubungan Antar-Indikator: Data curah hujan dan luas permukiman rawan disajikan sebagai konteks pemantauan wilayah, bukan hubungan sebab-akibat langsung terhadap skor risiko statis.`;
   } else {
     interpretasi = `Interpretasi tingkat risiko banjir belum dapat diverifikasi untuk wilayah ini karena tidak ditemukan record poligon zona risiko pada layer WFS geonode:trisk_banjir.`;
   }
@@ -538,7 +538,7 @@ const regionInsightData = computed(() => {
   }
 
   const batasanData = `1. Indikator TRISK bersumber dari snapshot pemetaan spasial statis BPBD Kabupaten Bantul tanpa dimensi deret waktu (statis).\n` +
-    `2. Nilai curah hujan merupakan estimasi interpolasi spasial Inverse Distance Weighting (IDW Power-2) berbasis 9 stasiun pemantau aktif, bukan observasi sensor langsung di lokasi kalurahan.\n` +
+    `2. Nilai curah hujan merupakan estimasi interpolasi spasial Inverse Distance Weighting (IDW Power-2) berbasis 8 stasiun valid tahun 2025, bukan observasi sensor langsung di lokasi kalurahan.\n` +
     `3. Data luas kawasan permukiman rawan mengacu pada layer WFS Geoportal Kabupaten Bantul (arsip 2020–2023 dan data berjalan 2024, di mana Kapanewon Dlingo, Piyungan, Pleret, dan Sedayu berstatus survei berjalan).`;
 
   const narasiAnalisis = `[Fakta Data Wilayah]\n${faktaData}\n\n[Interpretasi Penilaian Baku]\n${interpretasi}\n\n[Rekomendasi Tindakan]\n${rekomendasi}\n\n[Batasan Data]\n${batasanData}`;
@@ -559,8 +559,8 @@ const regionInsightData = computed(() => {
     ? String(activeRainRow.tahun)
     : (selectedYear.value !== 'all' ? selectedYear.value : '—');
   const rainfallSatuan = 'mm (milimeter)';
-  const rainfallSumber = 'Estimasi Spasial IDW – 9 Stasiun BMKG/DPUPKP';
-  const rainfallMetode = 'Interpolasi IDW Power-2 dari 9 pos pemantau aktif. Bukan observasi langsung di lokasi.';
+  const rainfallSumber = 'Estimasi Spasial IDW – 8 Stasiun Valid 2025';
+  const rainfallMetode = 'Interpolasi IDW Power-2 dari 8 stasiun spasial valid tahun 2025. Bukan observasi langsung di lokasi.';
   const rainfallStatusData = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia') ? 'Tersedia' : 'Tidak tersedia';
 
   let settlementTahun = selectedYear.value !== 'all' ? selectedYear.value : '2023';
@@ -674,7 +674,7 @@ const regionInsightData = computed(() => {
       nilaiAktual: rainfallDisplay,
       skor: '—',
       makna: (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-        ? 'Nilai ini merupakan estimasi spasial hasil interpolasi IDW Power-2 dari 9 stasiun pemantau aktif, bukan observasi langsung di lokasi kalurahan.'
+        ? 'Nilai ini merupakan estimasi spasial hasil interpolasi IDW Power-2 dari 8 stasiun valid tahun 2025, bukan observasi langsung di lokasi kalurahan.'
         : 'Data estimasi curah hujan tidak tersedia untuk wilayah ini. Belum ada record IDW yang cocok pada dataset untuk periode yang dipilih.',
       alasan: alasanCurahHujan,
       tahun: rainfallTahun,
@@ -1262,7 +1262,7 @@ onBeforeUnmount(() => {
     <div class="region-identifier-bar">
       <div class="region-name-wrap">
         <span class="region-type-badge">{{ regionInsightData.isKalurahan ? 'KALURAHAN' : 'KAPANEWON' }}</span>
-        <h3 class="region-title">{{ regionInsightData.regionName }}</h3>
+        <h2 class="region-title">{{ regionInsightData.regionName }}</h2>
         <span class="region-parent-text">· {{ regionInsightData.regionParent }}</span>
         <span v-if="regionInsightData.isDefaultFallback" class="region-sample-pill">
           Wilayah Fokus
@@ -1510,7 +1510,7 @@ onBeforeUnmount(() => {
               <div class="fokus-detail-header">
                 <span class="fokus-detail-name">Perbedaan Observasi vs Estimasi IDW</span>
               </div>
-              <p class="fokus-detail-makna">Observasi langsung: nilai yang tercatat di pos stasiun fisik (titik koordinat spesifik). Estimasi IDW: nilai yang dihitung secara spasial dari 9 stasiun aktif menggunakan pembobotan jarak invers. Nilai pada kartu ini adalah estimasi IDW, bukan observasi langsung di lokasi.</p>
+              <p class="fokus-detail-makna">Observasi langsung: nilai yang tercatat di pos stasiun fisik (titik koordinat spesifik). Estimasi IDW: nilai yang dihitung secara spasial dari 8 stasiun valid tahun 2025 menggunakan pembobotan jarak invers. Nilai pada kartu ini adalah estimasi IDW, bukan observasi langsung di lokasi.</p>
             </div>
             <div class="fokus-rekomendasi-wrap">
               <span class="fokus-rek-label"><Check :size="11" /> Rekomendasi:</span>
@@ -1738,10 +1738,16 @@ onBeforeUnmount(() => {
           <tr
             v-for="(item, idx) in integratedTableList"
             :key="item.kalurahan"
+            tabindex="0"
+            role="button"
             style="cursor: pointer;"
             :class="{ 'is-selected-row': normKey(item.kalurahan) === normKey(regionInsightData.targetKalurahan) }"
-            title="Klik untuk menelaah detail analitik dan insight wilayah ini"
+            :aria-pressed="normKey(item.kalurahan) === normKey(regionInsightData.targetKalurahan) ? 'true' : 'false'"
+            :aria-label="`Pilih Kalurahan ${item.kalurahan}, Kapanewon ${item.kapanewon} untuk detail analitik`"
+            title="Klik atau tekan Enter/Spasi untuk menelaah detail analitik dan insight wilayah ini"
             @click="onSelectIntegratedRow(item)"
+            @keydown.enter.prevent="onSelectIntegratedRow(item)"
+            @keydown.space.prevent="onSelectIntegratedRow(item)"
           >
             <td class="top10-rank-num" style="text-align: center;">{{ idx + 1 }}</td>
             <td>
@@ -1818,7 +1824,7 @@ onBeforeUnmount(() => {
         </div>
         <ul style="font-size: 12px; color: var(--text-muted); line-height: 1.6; padding-left: 18px; margin: 0;">
           <li><strong>Standardisasi Wilayah:</strong> Pemetaan toponimi nama Kalurahan &amp; Kapanewon mengacu pada master data <code>dim_wilayah</code> (75 Kalurahan resmi Kabupaten Bantul).</li>
-          <li><strong>Integrasi Multi-Layer:</strong> Penggabungan dataset spasial WFS risiko (249 zonasi mikro), interpolasi curah hujan 9 stasiun pemantau, dan inventaris permukiman rawan kalurahan.</li>
+          <li><strong>Integrasi Multi-Layer:</strong> Penggabungan dataset spasial WFS risiko (249 zonasi mikro), interpolasi curah hujan 8 stasiun valid tahun 2025, dan inventaris permukiman rawan kalurahan.</li>
           <li><strong>Agregasi Representatif:</strong> Perhitungan nilai representatif indikator risiko per Kalurahan menggunakan nilai dominan zonasi dengan bobot luas keterpaparan.</li>
         </ul>
       </div>
@@ -3381,5 +3387,47 @@ onBeforeUnmount(() => {
 
 .table-scroll-container::-webkit-scrollbar-thumb:hover {
   background: #3B82F6;
+}
+
+/* Tabel integrasi di AnalyticsView menggunakan nuansa gelap pada Light & Dark Mode */
+.table-scroll-container .badge-risk-high {
+  background: rgba(229, 57, 53, 0.18);
+  color: #FCA5A5;
+}
+
+.table-scroll-container .badge-risk-medium {
+  background: rgba(251, 140, 0, 0.18);
+  color: #FCD34D;
+}
+
+.table-scroll-container .badge-risk-low {
+  background: rgba(253, 216, 53, 0.16);
+  color: #FDE047;
+}
+
+.table-scroll-container .badge-risk-neutral {
+  background: rgba(148, 163, 184, 0.18);
+  color: #E2E8F0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.table-scroll-container tbody tr.is-selected-row .badge-risk-high {
+  background: rgba(255, 255, 255, 0.92);
+  color: #991B1B;
+}
+
+.table-scroll-container tbody tr.is-selected-row .badge-risk-medium {
+  background: rgba(255, 255, 255, 0.92);
+  color: #9A3412;
+}
+
+.table-scroll-container tbody tr.is-selected-row .badge-risk-low {
+  background: rgba(255, 255, 255, 0.92);
+  color: #854D0E;
+}
+
+.table-scroll-container tbody tr.is-selected-row .badge-risk-neutral {
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
 }
 </style>

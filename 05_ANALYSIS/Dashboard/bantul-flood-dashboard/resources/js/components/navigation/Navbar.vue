@@ -1,8 +1,7 @@
 <script setup>
 import { computed } from 'vue';
-import { ChevronDown, Menu, Moon, Sun } from '@lucide/vue';
+import { Menu, Moon, Sun } from '@lucide/vue';
 import { useTheme } from '../../composables/useTheme.js';
-import { useDashboardFilters } from '../../composables/useDashboardFilters.js';
 import { useDashboardData } from '../../composables/useDashboardData.js';
 
 const props = defineProps({
@@ -14,9 +13,17 @@ const props = defineProps({
     type: String,
     default: 'Beranda'
   },
-  yearList: {
+  modules: {
     type: Array,
     default: () => []
+  },
+  logoUrl: {
+    type: String,
+    default: '/images/Logo%20Kabupaten%20Bantul.png'
+  },
+  logoError: {
+    type: Boolean,
+    default: false
   },
   validKalGeo: {
     type: Number,
@@ -28,16 +35,28 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['open-sidebar', 'toggle-theme', 'year-change', 'kapanewon-change']);
+const emit = defineEmits([
+  'navigate',
+  'logo-error',
+  'open-sidebar',
+  'toggle-theme'
+]);
+
+function isMenuActive(item) {
+  if (props.activeView === item.id) return true;
+  if (Array.isArray(item.aliases)) {
+    return item.aliases.includes(props.activeView);
+  }
+  return false;
+}
 
 const { isDarkMode } = useTheme();
-const { selectedYear, selectedKapanewon, kapanewonList } = useDashboardFilters();
 const { meta } = useDashboardData();
 
 const syncStatusText = computed(() => {
   const syncStatus = meta.value?.sync_cycle?.status;
   if (syncStatus === 'SYNCING') return 'Sinkronisasi Berjalan...';
-  return `${props.validKalGeo}/${props.totalKal} Geometri Valid`;
+  return `Cakupan: ${props.validKalGeo}/${props.totalKal} Kalurahan`;
 });
 
 const syncStatusTitle = computed(() => {
@@ -55,54 +74,53 @@ const syncStatusTitle = computed(() => {
       <button class="mobile-menu-btn" aria-label="Buka Menu" @click="$emit('open-sidebar')">
         <Menu :size="18" />
       </button>
-      <nav class="header-breadcrumb" aria-label="Breadcrumb">
-        <span class="breadcrumb-root">Bantul Flood</span>
-        <span class="breadcrumb-sep">/</span>
-        <span class="breadcrumb-current">{{ activeTitle }}</span>
+
+      <a
+        class="top-brand-link"
+        :class="{ 'is-active': activeView === 'executive-summary' }"
+        :aria-current="activeView === 'executive-summary' ? 'page' : undefined"
+        title="Buka Ringkasan Eksekutif Bantul Flood Intelligence"
+        href="#"
+        @click.prevent="$emit('navigate', 'executive-summary')"
+      >
+        <img
+          v-if="!logoError"
+          :src="logoUrl"
+          width="32"
+          height="32"
+          alt="Logo Kabupaten Bantul"
+          class="top-brand-logo"
+          @error="$emit('logo-error')"
+        />
+        <div v-else class="top-brand-fallback">BF</div>
+        <div class="top-brand-text">
+          <span class="top-brand-name">Bantul Flood</span>
+          <span class="top-brand-sub">Intelligence</span>
+        </div>
+      </a>
+
+      <nav class="top-nav-links" aria-label="Navigasi Utama">
+        <button
+          v-for="mod in modules"
+          :key="mod.id"
+          type="button"
+          class="top-nav-item"
+          :class="{ 'is-active': isMenuActive(mod) }"
+          :aria-current="isMenuActive(mod) ? 'page' : undefined"
+          @click="$emit('navigate', mod.id)"
+        >
+          <component :is="mod.icon" :size="15" class="top-nav-icon" />
+          <span>{{ mod.label }}</span>
+        </button>
       </nav>
     </div>
 
     <div class="header-right">
-      <!-- Filter Dropdown Hanya Tampil di Beranda -->
-      <template v-if="activeView === 'overview'">
-        <!-- Quick Header Select: Tahun Analisis -->
-        <div class="custom-select-wrap">
-          <select
-            v-model="selectedYear"
-            class="custom-select"
-            aria-label="Filter Tahun Analisis"
-            @change="$emit('year-change')"
-          >
-            <option value="all">Semua Tahun</option>
-            <option v-for="y in yearList" :key="y.value" :value="y.value" :disabled="!y.available">
-              {{ y.label }}
-            </option>
-          </select>
-          <ChevronDown :size="13" class="custom-select-chevron" />
-        </div>
-
-        <!-- Quick Header Select: Wilayah Fokus -->
-        <div class="custom-select-wrap">
-          <select
-            v-model="selectedKapanewon"
-            class="custom-select"
-            aria-label="Filter Wilayah Fokus"
-            @change="$emit('kapanewon-change')"
-          >
-            <option value="all">Seluruh Kapanewon (17)</option>
-            <option v-for="k in kapanewonList" :key="k" :value="k">
-              {{ k }}
-            </option>
-          </select>
-          <ChevronDown :size="13" class="custom-select-chevron" />
-        </div>
-
-        <!-- Status Indicator Pill -->
-        <div class="header-status-pill" :title="syncStatusTitle">
-          <span class="status-pulse-dot"></span>
-          <span>{{ syncStatusText }}</span>
-        </div>
-      </template>
+      <!-- Status Indicator Pill -->
+      <div class="header-status-pill" :title="syncStatusTitle">
+        <span class="status-pulse-dot"></span>
+        <span>{{ syncStatusText }}</span>
+      </div>
 
       <!-- Dark Mode Toggle Button (Selalu Tampil) -->
       <button

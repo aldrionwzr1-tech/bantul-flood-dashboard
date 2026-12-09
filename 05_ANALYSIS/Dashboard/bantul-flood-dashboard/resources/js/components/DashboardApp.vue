@@ -2,6 +2,7 @@
 import { computed, onErrorCaptured, onMounted, ref } from 'vue';
 import DashboardLayout from '../layouts/DashboardLayout.vue';
 import HomeView from '../pages/HomeView.vue';
+import ExecutiveSummaryView from '../pages/ExecutiveSummaryView.vue';
 import DataSourcesView from '../pages/DataSourcesView.vue';
 import FloodRiskView from '../pages/FloodRiskView.vue';
 import RainfallView from '../pages/RainfallView.vue';
@@ -34,7 +35,7 @@ const modules = [
   { id: 'overview', label: 'Beranda', icon: Activity, aliases: ['overview'] },
   { id: 'risk', label: 'Risiko Banjir', icon: ShieldAlert, aliases: ['risk'] },
   { id: 'rainfall', label: 'Curah Hujan', icon: CloudRain, aliases: ['rainfall'] },
-  { id: 'geospatial', label: 'Peta Geospasial', icon: MapPinned, aliases: ['geospatial', 'settlement', 'stations'] },
+  { id: 'geospatial', label: 'Permukiman Rawan', icon: MapPinned, aliases: ['geospatial', 'settlement', 'stations'] },
   { id: 'analytics', label: 'Analisis Data', icon: GitFork, aliases: ['analytics', 'relation'] },
   { id: 'quality', label: 'Sumber Data', icon: Database, aliases: ['quality', 'about'] }
 ];
@@ -73,7 +74,7 @@ const {
   onGlobalKalurahanChange
 } = useDashboardFilters();
 
-const activeView = ref('overview');
+const activeView = ref('executive-summary');
 const sidebarOpen = ref(false);
 const logoError = ref(false);
 const wallpaperError = ref(false);
@@ -123,9 +124,12 @@ function handleWallpaperError() {
 // -----------------------------------------------------------------------------
 // COMPUTED HELPERS & DATA ADAPTERS
 // -----------------------------------------------------------------------------
-const activeModule = computed(() =>
-  modules.find(m => m.id === activeView.value || (Array.isArray(m.aliases) && m.aliases.includes(activeView.value))) || modules[0]
-);
+const activeModule = computed(() => {
+  if (activeView.value === 'executive-summary') {
+    return { id: 'executive-summary', label: 'Ringkasan Eksekutif' };
+  }
+  return modules.find(m => m.id === activeView.value || (Array.isArray(m.aliases) && m.aliases.includes(activeView.value))) || modules[0];
+});
 
 const dataAsOfDate = computed(() => {
   const display = meta.value?.updated_at_display;
@@ -379,7 +383,7 @@ const kpiData = computed(() => {
   const hasStationData = selectedKalurahan.value === 'all';
   const stationValue = hasStationData ? String(totalStations) : 'Belum Tervalidasi';
   const stationUnit = hasStationData ? 'Titik' : '';
-  const stationSub = hasStationData ? 'Pemantau Aktif BMKG/DPUPKP' : 'Stasiun → Kalurahan belum tervalidasi';
+  const stationSub = hasStationData ? 'Titik Spasial WFS (dari 22 indikator API)' : 'Stasiun → Kalurahan belum tervalidasi';
 
   // Total Kalurahan card dynamic display
   const totalKalValue = selectedKalurahan.value !== 'all' ? '1' : selectedKapanewon.value !== 'all' ? String(availableKalurahanList.value.length) : String(totalKal);
@@ -796,21 +800,19 @@ onMounted(() => {
     @navigate="navigate"
     @logo-error="handleLogoError"
     @toggle-theme="toggleDarkMode"
-    @year-change="onGlobalYearChange"
-    @kapanewon-change="onKapanewonChange"
     @retry="navigate(activeView)"
   >
     <template #before-content>
       <!-- =============================================================
            GLOBAL REGION & PERIOD FILTER SYSTEM (SISTEM FILTER WILAYAH GLOBAL)
            ============================================================= -->
-      <section class="global-filter-banner" aria-label="Sistem Filter Wilayah & Periode Global">
+      <section v-if="activeView !== 'executive-summary'" class="global-filter-banner" aria-label="Sistem Filter Wilayah & Periode Global">
           <div class="global-filter-inner">
             <div class="global-filter-title-wrap">
               <span class="filter-main-icon"><Filter :size="16" /></span>
               <div class="filter-title-text">
                 <span class="global-filter-title">Filter Wilayah & Periode Global</span>
-                <span class="global-filter-sub">Sinkronisasi otomatis ke risiko, permukiman, curah hujan, grafik, tabel, dan peta.</span>
+                <span class="global-filter-sub">Sinkronisasi wilayah ke seluruh modul; filter tahun berlaku untuk curah hujan (2021–2025) &amp; permukiman (2020–2023), sedangkan data risiko bersifat statis.</span>
               </div>
             </div>
 
@@ -953,9 +955,22 @@ onMounted(() => {
 
         <template v-else>
         <!-- =====================================================================
+             HALAMAN RINGKASAN EKSEKUTIF (ExecutiveSummaryView.vue)
+             ===================================================================== -->
+        <template v-if="activeView === 'executive-summary'">
+          <ExecutiveSummaryView
+            :wallpaper-url="wallpaperUrl"
+            :kpi-data="kpiData"
+            :risk-analysis-stats="riskAnalysisStats"
+            :settlement-analysis-stats="settlementAnalysisStats"
+            @navigate="navigate"
+          />
+        </template>
+
+        <!-- =====================================================================
              HALAMAN 1: BERANDA (HomeView.vue)
              ===================================================================== -->
-        <template v-if="activeView === 'overview'">
+        <template v-else-if="activeView === 'overview'">
           <HomeView
             :wallpaper-url="wallpaperUrl"
             :year-list="yearList"
@@ -963,6 +978,7 @@ onMounted(() => {
             :kpi-data="kpiData"
             :risk-analysis-stats="riskAnalysisStats"
             :settlement-analysis-stats="settlementAnalysisStats"
+            @navigate="navigate"
           />
         </template>
 

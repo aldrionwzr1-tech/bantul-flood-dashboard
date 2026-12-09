@@ -21,6 +21,7 @@ class RainfallDataService
     protected bool $isCacheHit = false;
     protected ?string $fallbackReason = null;
     protected ?array $loadedRecords = null;
+    protected ?string $instanceSyncStatus = null;
 
     public const CACHE_KEY_DB = 'satu_data_rainfall_records';
     public const CACHE_KEY_FALLBACK = 'satu_data_rainfall_fallback_records';
@@ -538,6 +539,8 @@ class RainfallDataService
             json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
         );
 
+        $this->instanceSyncStatus = $currentStatus;
+
         if ($syncedCount > 0) {
             $this->clearCache();
         }
@@ -582,7 +585,28 @@ class RainfallDataService
         $lastSyncTime = $syncReport['timestamp'] ?? null;
         $syncStatus = $syncReport['status'] ?? null;
 
-        if ($this->dataSource === 'DATABASE') {
+        if ($this->instanceSyncStatus === 'SUCCESS') {
+            $sourceMode = 'LIVE_API';
+            $isFallback = false;
+            $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
+            $detail = 'Seluruh 22 indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.';
+        } elseif ($this->instanceSyncStatus === 'PARTIAL') {
+            $sourceMode = 'CACHED_API';
+            $isFallback = true;
+            $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
+            $detail = sprintf(
+                'Sinkronisasi parsial: %d berhasil, %d gagal. Menggunakan kombinasi data API dan snapshot lokal.',
+                $syncReport['synced_count'] ?? 0,
+                $syncReport['failed_count'] ?? 0
+            );
+        } elseif ($this->instanceSyncStatus === 'FAILED') {
+            $sourceMode = $hasLocalRecords ? 'OFFLINE_FALLBACK' : 'SYNC_FAILED';
+            $isFallback = true;
+            $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
+            $detail = $hasLocalRecords
+                ? 'Koneksi API Satu Data terkendala. Menampilkan arsip snapshot lokal terverifikasi.'
+                : 'Sinkronisasi gagal dan tidak ditemukan snapshot lokal.';
+        } elseif ($this->dataSource === 'DATABASE') {
             $sourceMode = 'DATABASE';
             $isFallback = false;
             $provider = 'Database PostgreSQL / SQLite (fact_curah_hujan)';
@@ -596,7 +620,7 @@ class RainfallDataService
             $detail = ($this->fallbackReason === 'QUERY_FAILED')
                 ? 'Koneksi database PostgreSQL aktif tetapi eksekusi query data gagal. Menampilkan data dari arsip snapshot lokal terverifikasi.'
                 : 'Koneksi database PostgreSQL tidak tersedia. Menampilkan data dari arsip snapshot lokal terverifikasi.';
-        } elseif ($this->dataSource === 'DATA_UNAVAILABLE') {
+        } elseif ($this->dataSource === 'DATA_UNAVAILABLE' && ! $hasLocalRecords) {
             $sourceMode = 'DATA_UNAVAILABLE';
             $isFallback = true;
             $provider = 'Database & Snapshot Lokal';

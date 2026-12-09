@@ -7,6 +7,7 @@ use App\Services\FloodRiskService;
 use App\Services\RainfallDataService;
 use App\Services\RainfallStationService;
 use App\Services\VulnerableSettlementService;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -26,6 +27,8 @@ use Tests\TestCase;
  */
 class ApiIntegrationAndTransparencyTest extends TestCase
 {
+    use DatabaseTransactions;
+
     protected string $tempDir;
 
     protected function setUp(): void

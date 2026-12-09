@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PageHero from '../components/PageHero.vue';
 import { MONTH_NAMES, formatNumber, normKey } from '../utils/formatters.js';
+import { createBarLabelsPlugin, createLineLabelsPlugin } from '../utils/chartDataLabels.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
 import { useChartManager } from '../composables/useChartManager.js';
@@ -556,6 +557,62 @@ const rainfallAnalysisStats = computed(() => {
   };
 });
 
+function formatYearListId(yearsList) {
+  if (yearsList.length === 0) return '';
+  if (yearsList.length === 1) return yearsList[0];
+  if (yearsList.length === 2) return `${yearsList[0]} dan ${yearsList[1]}`;
+  return `${yearsList.slice(0, -1).join(', ')}, dan ${yearsList[yearsList.length - 1]}`;
+}
+
+const trendCoverageNote = computed(() => {
+  const stats = rainfallAnalysisStats.value;
+  if (!stats || !stats.hasData) return null;
+
+  const allRecords = sources.value.rainfallRecords ?? [];
+  const years = availableRainfallYears.value;
+  const activeKeySet = new Set(stats.filteredStationKeys ?? []);
+  const getRecordKey = (r) => String(r.base_id_data || r.id_data || r.nama_stasiun || '').trim();
+  const periodType = selectedRainfallPeriodType.value === 'TAHUNAN' ? 'TAHUNAN' : 'BULANAN';
+
+  let targetKeys = activeKeySet;
+  if (comparedStations.value.length > 0) {
+    targetKeys = new Set(comparedStations.value);
+  }
+
+  const availableYears = [];
+  const missingYears = [];
+  years.forEach((yr) => {
+    const yearRecs = allRecords.filter(r =>
+      targetKeys.has(getRecordKey(r)) &&
+      Number(r.tahun) === Number(yr) &&
+      r.jenis_periode === periodType
+    );
+    const val = computeMeanFromRecords(yearRecs);
+    if (val === null) {
+      missingYears.push(String(yr));
+    } else {
+      availableYears.push(String(yr));
+    }
+  });
+
+  if (missingYears.length === 0) return null;
+
+  let regionLabel = 'Kabupaten Bantul';
+  if (comparedStations.value.length > 0) {
+    regionLabel = `${comparedStations.value.length} stasiun terpilih`;
+  } else if (selectedKalurahan.value !== 'all' && stats.parentKapanewon) {
+    regionLabel = `${selectedKalurahan.value} (Kapanewon ${stats.parentKapanewon})`;
+  } else if (selectedKapanewon.value !== 'all') {
+    regionLabel = selectedKapanewon.value;
+  }
+
+  if (availableYears.length === 0) {
+    return `Catatan cakupan ${regionLabel}: seluruh data tahun ${formatYearListId(missingYears)} berstatus tidak tersedia pada sumber sehingga ditampilkan sebagai celah tanpa interpolasi.`;
+  }
+
+  return `Catatan cakupan ${regionLabel}: data observasi tersedia untuk tahun ${formatYearListId(availableYears)}. Data tahun ${formatYearListId(missingYears)} berstatus tidak tersedia pada sumber sehingga ditampilkan sebagai celah tanpa interpolasi.`;
+});
+
 const heroMetricsRainfall = computed(() => {
   const stats = rainfallAnalysisStats.value;
   if (!stats.hasData) {
@@ -669,6 +726,9 @@ function renderRainfallDetailCharts() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 22, right: 16, left: 8 }
+      },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: {
@@ -694,11 +754,19 @@ function renderRainfallDetailCharts() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         },
         y: {
+          grace: '14%',
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
-    }
+    },
+    plugins: [
+      createLineLabelsPlugin({
+        id: 'rainfallTrendLineLabels',
+        getIsDark: () => isDarkMode.value,
+        formatter: (val) => formatNumber(val, 1)
+      })
+    ]
   });
 
   // 2. Chart: Perbandingan Curah Hujan Antarstasiun ('rainfall-station-comparison-chart')
@@ -729,6 +797,9 @@ function renderRainfallDetailCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { right: 48 }
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -747,7 +818,14 @@ function renderRainfallDetailCharts() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B', font: { size: 10 } }
         }
       }
-    }
+    },
+    plugins: [
+      createBarLabelsPlugin({
+        id: 'rainfallStationBarLabels',
+        getIsDark: () => isDarkMode.value,
+        formatter: (val) => formatNumber(val, 1)
+      })
+    ]
   });
 
   // 3. Chart: Distribusi Pola Musiman 12 Bulan ('rainfall-monthly-distribution-chart')
@@ -786,6 +864,9 @@ function renderRainfallDetailCharts() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 22 }
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -806,11 +887,19 @@ function renderRainfallDetailCharts() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B', font: { size: 10 } }
         },
         y: {
+          grace: '14%',
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
-    }
+    },
+    plugins: [
+      createBarLabelsPlugin({
+        id: 'rainfallMonthlyBarLabels',
+        getIsDark: () => isDarkMode.value,
+        formatter: (val) => formatNumber(val, 0)
+      })
+    ]
   });
 }
 
@@ -1006,6 +1095,7 @@ onBeforeUnmount(() => {
             <input
               v-model="searchStationQuery"
               type="text"
+              aria-label="Cari Stasiun Curah Hujan"
               placeholder="Ketik nama stasiun (mis. Gedongan, Dlingo)..."
               class="filter-search-input"
             />
@@ -1049,7 +1139,7 @@ onBeforeUnmount(() => {
           </template>
           <span v-else class="text-muted" style="font-size: 16px;">Data tidak tersedia</span>
         </div>
-        <div class="kpi-card-sub">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Rata-rata akumulasi tahunan stasiun terfilter' : 'Rata-rata observasi bulanan stasiun terfilter' }}</div>
+        <div class="kpi-card-sub">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Rata-rata akumulasi tahunan antarindikator (NULL diabaikan, 0 valid)' : 'Rata-rata observasi bulanan antarindikator (NULL diabaikan, 0 valid)' }}</div>
       </article>
 
       <article class="rainfall-kpi-card">
@@ -1092,16 +1182,22 @@ onBeforeUnmount(() => {
       <article class="rainfall-kpi-card">
         <div class="kpi-card-head">
           <span class="kpi-icon-badge purple"><Compass :size="15" /></span>
-          <span class="kpi-card-label">Jaringan Stasiun</span>
+          <span class="kpi-card-label">Cakupan Indikator</span>
         </div>
-        <div class="kpi-card-val">{{ rainfallAnalysisStats.activeStationCount }} <span class="unit">Titik</span></div>
-        <div class="kpi-card-sub">9 stasiun spasial + 12 pos pantau kewilayahan</div>
+        <div class="kpi-card-val">{{ rainfallAnalysisStats.activeStationCount }} <span class="unit">Indikator</span></div>
+        <div class="kpi-card-sub">
+          {{ rainfallAnalysisStats.useSpatial9Scope
+            ? '9 stasiun berkoordinat spasial WFS (dari 22 indikator)'
+            : (selectedKapanewon !== 'all'
+                ? `Indikator tervalidasi di Kapanewon ${rainfallAnalysisStats.parentKapanewon || selectedKapanewon}`
+                : '13 Stasiun Pemantau DPUPKP + 9 Pos Hujan BPP (22 total)') }}
+        </div>
       </article>
     </section>
 
     <!-- Insight Otomatis (Automatic Insights) -->
     <section class="insights-section">
-      <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Rainfall Intelligence</span></h3>
+      <h2 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Rainfall Intelligence</span></h2>
       <div class="insights-grid">
         <article class="insight-card">
           <div class="insight-card-top">
@@ -1110,7 +1206,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="insight-metric-highlight">
             <template v-if="rainfallAnalysisStats.topStationInsight && rainfallAnalysisStats.topStationInsight.mean_mm !== null">
-              {{ rainfallAnalysisStats.topStationInsight.displayName }} · {{ formatNumber(rainfallAnalysisStats.topStationInsight.mean_mm, 1) }} mm
+              {{ rainfallAnalysisStats.topStationInsight.displayName }} · {{ formatNumber(rainfallAnalysisStats.topStationInsight.mean_mm, 1) }} {{ selectedRainfallPeriodType === 'TAHUNAN' ? 'mm/tahun' : 'mm/bulan' }}
             </template>
             <template v-else>
               Data tidak tersedia
@@ -1162,6 +1258,15 @@ onBeforeUnmount(() => {
         <div class="chart-canvas-wrap" style="height: 280px">
           <canvas id="rainfall-trend-chart" aria-label="Grafik Tren Curah Hujan"></canvas>
         </div>
+        <div
+          v-if="trendCoverageNote"
+          id="rainfall-trend-coverage-note"
+          role="note"
+          style="margin-top: 12px; padding: 10px 12px; border-radius: 6px; border-left: 3px solid #D97706; background: rgba(217, 119, 6, 0.08); color: var(--text-default); font-size: 12.5px; line-height: 1.5; display: flex; align-items: flex-start; gap: 8px;"
+        >
+          <Info :size="15" style="color: #D97706; flex-shrink: 0; margin-top: 2px;" />
+          <span>{{ trendCoverageNote }}</span>
+        </div>
         <div class="chart-card-foot">
           <span>{{ comparedStations.length > 0 ? `Menampilkan ${comparedStations.length} stasiun terpilih` : rainfallAnalysisStats.dynamicChartLabel }}</span>
           <span>Satuan: {{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Milimeter/tahun (mm/tahun)' : 'Milimeter/bulan (mm/bulan)' }}</span>
@@ -1208,6 +1313,12 @@ onBeforeUnmount(() => {
           </span>
           <p class="table-subtitle-text">
             Gunakan tombol <strong>+ / ✓</strong> pada kolom grafik untuk membandingkan stasiun secara berdampingan di grafik tren.
+          </p>
+          <p class="table-subtitle-text" style="margin-top: 4px;">
+            <strong>Catatan nilai 0 &amp; data kosong:</strong> Nilai <strong>0,00 mm</strong> merupakan observasi valid ketika tidak ada hujan yang tercatat, sedangkan <strong>Tidak tersedia</strong> berarti data tidak dilaporkan atau tidak tersedia pada sumber.
+          </p>
+          <p class="table-subtitle-text" style="margin-top: 4px;">
+            <strong>Cakupan 6 Pos Hujan BPP (2024–2025):</strong> Pos BPP pada Kapanewon Banguntapan, Kretek, Pajangan, Pleret, Sanden, dan Srandakan hanya memiliki data observasi pada periode <strong>2024–2025</strong> (periode 2021–2023 belum tersedia pada sumber resmi). Dari total <strong>22 indikator API</strong>, hanya <strong>9 stasiun</strong> yang memiliki koordinat spasial WFS resmi.
           </p>
         </div>
       </div>

@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import L from 'leaflet';
 import PageHero from '../components/PageHero.vue';
-import { normKey, formatNumber } from '../utils/formatters.js';
-import { AVAILABLE_RISK_CATEGORIES, getRiskCategory } from '../utils/riskCalculators.js';
+import { MONTH_NAMES, normKey, formatNumber } from '../utils/formatters.js';
+import { AVAILABLE_RISK_CATEGORIES, getRiskCategory, getRiskColor } from '../utils/riskCalculators.js';
 import { useTheme } from '../composables/useTheme.js';
 import { useChartManager } from '../composables/useChartManager.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
@@ -11,6 +11,7 @@ import { useDashboardFilters } from '../composables/useDashboardFilters.js';
 import { useMapLayers } from '../composables/useMapLayers.js';
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   Calendar,
   CheckCircle2,
@@ -55,6 +56,8 @@ const props = defineProps({
   }
 });
 
+const emit = defineEmits(['navigate']);
+
 const { isDarkMode } = useTheme();
 const { replaceChart, destroyChart, centerTextPlugin } = useChartManager();
 const { sources, analytics, loading, loadLayerData } = useDashboardData();
@@ -98,6 +101,7 @@ const {
   activeStationFeaturesCount,
   showLayerMetadataModal,
   layerMetadataList,
+  activeLayerMetadataList,
   toggleLayer: mapToggleLayer,
   focusOnlyLayer: mapFocusOnlyLayer,
   toggleAllLayers: mapToggleAllLayers,
@@ -110,6 +114,7 @@ const {
 const riskDropdownRef = ref(null);
 const availableRiskCategories = AVAILABLE_RISK_CATEGORIES;
 const showDataInfoAccordion = ref(false);
+const showOnlyActiveLayersInModal = ref(true);
 const mapLayersLoading = ref(false);
 const mapLayersError = ref(null);
 
@@ -206,39 +211,137 @@ function applyFilters() {
 // -----------------------------------------------------------------------------
 // OVERVIEW STATS & HERO METRICS
 // -----------------------------------------------------------------------------
+const activeRainfallParentKapanewon = computed(() => {
+  if (selectedKapanewon.value !== 'all') return selectedKapanewon.value;
+  if (selectedKalurahan.value !== 'all') {
+    const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(selectedKalurahan.value));
+    return dim?.kecamatan || '';
+  }
+  return '';
+});
+
+function filterRainfallRecordsForCards(jenisPeriode) {
+  const allRecords = sources.value.rainfallRecords ?? [];
+  let list = allRecords.filter(r => r.jenis_periode === jenisPeriode);
+
+  if (selectedStation.value && selectedStation.value !== 'all') {
+    const targetClean = normKey(selectedStation.value.replace(/^Stasiun\s+/i, ''));
+    list = list.filter(r =>
+      (r.spatial_station_name && normKey(r.spatial_station_name) === normKey(selectedStation.value)) ||
+      (normKey(r.nama_stasiun) === targetClean && !String(r.base_id_data || r.id_data || '').startsWith('9.29.'))
+    );
+  } else if (activeRainfallParentKapanewon.value) {
+    const kapNorm = normKey(activeRainfallParentKapanewon.value);
+    list = list.filter(r => r.kapanewon && normKey(r.kapanewon) === kapNorm);
+  }
+
+  if (selectedYear.value !== 'all') {
+    list = list.filter(r => String(r.tahun) === String(selectedYear.value));
+  }
+  return list;
+}
+
 const annualStats = computed(() => {
-  const annual = analytics.value.annual ?? [];
-  if (annual.length === 0) return { peakYear: '2022', peakVal: '2.748,93', meanVal: '2.427,26' };
-  let maxRow = annual[0];
-  let sum = 0;
-  annual.forEach(r => {
-    const v = Number(r.rata_rata_mm);
-    sum += v;
-    if (v > Number(maxRow.rata_rata_mm)) maxRow = r;
+  const isYearSelected = selectedYear.value !== 'all';
+  const records = filterRainfallRecordsForCards('TAHUNAN');
+  const validRows = records
+    .map(r => ({ tahun: String(r.tahun), val: getValidRainfallNum(r) }))
+    .filter(r => r.val !== null);
+
+  if (validRows.length === 0) {
+    return {
+      hasData: false,
+      label: isYearSelected ? `Curah Hujan Tahun ${selectedYear.value}` : 'Tahun Curah Hujan Tertinggi',
+      peakYear: 'Data Tidak Tersedia',
+      peakVal: null,
+      meanVal: null,
+      scopeNote: activeRainfallParentKapanewon.value
+        ? `Tidak tersedia observasi tahunan pada 22 indikator API untuk ${activeRainfallParentKapanewon.value}${isYearSelected ? ` (${selectedYear.value})` : ''}`
+        : `Data observasi tahunan tidak tersedia untuk periode ${isYearSelected ? selectedYear.value : 'terpilih'}`
+    };
+  }
+
+  const byYear = new Map();
+  let totalSum = 0;
+  validRows.forEach(({ tahun, val }) => {
+    totalSum += val;
+    if (!byYear.has(tahun)) byYear.set(tahun, []);
+    byYear.get(tahun).push(val);
   });
-  const mean = sum / annual.length;
+
+  let peakYear = null;
+  let peakMean = null;
+  byYear.forEach((vals, yr) => {
+    const yrMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    if (peakMean === null || yrMean > peakMean) {
+      peakMean = yrMean;
+      peakYear = yr;
+    }
+  });
+
+  const overallMean = totalSum / validRows.length;
+  const scopeLabel = selectedStation.value !== 'all'
+    ? selectedStation.value
+    : (activeRainfallParentKapanewon.value ? `Kapanewon ${activeRainfallParentKapanewon.value}` : '22 indikator API, 2021–2025');
+
   return {
-    peakYear: String(maxRow.tahun),
-    peakVal: formatNumber(Number(maxRow.rata_rata_mm), 2),
-    meanVal: formatNumber(mean, 2)
+    hasData: true,
+    label: isYearSelected ? 'Curah Hujan Tahun Terpilih' : 'Tahun Curah Hujan Tertinggi',
+    peakYear,
+    peakVal: formatNumber(peakMean, 2),
+    meanVal: formatNumber(overallMean, 2),
+    scopeNote: isYearSelected
+      ? `Tahun ${selectedYear.value} · ${scopeLabel}`
+      : `Rata-rata periode: ${formatNumber(overallMean, 2)} mm/tahun (${scopeLabel})`
   };
 });
 
 const monthlyPeakStats = computed(() => {
-  const monthly = analytics.value.monthly ?? [];
-  if (monthly.length === 0) return { peakMonth: 'Januari', peakVal: '383,28', minMonth: 'Agustus', minVal: '18,40' };
-  let maxRow = monthly[0];
-  let minRow = monthly[0];
-  monthly.forEach(r => {
-    const v = Number(r.mean_mm);
-    if (v > Number(maxRow.mean_mm)) maxRow = r;
-    if (v < Number(minRow.mean_mm)) minRow = r;
+  const records = filterRainfallRecordsForCards('BULANAN');
+  const byMonth = new Map();
+  records.forEach(r => {
+    const val = getValidRainfallNum(r);
+    const b = Number(r.bulan);
+    if (val !== null && b >= 1 && b <= 12) {
+      if (!byMonth.has(b)) byMonth.set(b, []);
+      byMonth.get(b).push(val);
+    }
   });
+
+  if (byMonth.size === 0) {
+    return {
+      hasData: false,
+      peakMonth: 'Data Tidak Tersedia',
+      peakVal: null,
+      minMonth: null,
+      minVal: null,
+      scopeNote: activeRainfallParentKapanewon.value
+        ? `Observasi bulanan tidak tersedia untuk ${activeRainfallParentKapanewon.value}${selectedYear.value !== 'all' ? ` (${selectedYear.value})` : ''}`
+        : `Data observasi bulanan tidak tersedia untuk periode ${selectedYear.value !== 'all' ? selectedYear.value : 'terpilih'}`
+    };
+  }
+
+  let peakB = null;
+  let peakMean = null;
+  let minB = null;
+  let minMean = null;
+  byMonth.forEach((vals, b) => {
+    const mean = vals.reduce((a, bVal) => a + bVal, 0) / vals.length;
+    if (peakMean === null || mean > peakMean) { peakMean = mean; peakB = b; }
+    if (minMean === null || mean < minMean) { minMean = mean; minB = b; }
+  });
+
+  const scopeSuffix = selectedStation.value !== 'all'
+    ? selectedStation.value
+    : (activeRainfallParentKapanewon.value ? `Kapanewon ${activeRainfallParentKapanewon.value}` : '22 indikator API');
+
   return {
-    peakMonth: maxRow.nama_bulan || 'Januari',
-    peakVal: formatNumber(Number(maxRow.mean_mm), 2),
-    minMonth: minRow.nama_bulan || 'Agustus',
-    minVal: formatNumber(Number(minRow.mean_mm), 2)
+    hasData: true,
+    peakMonth: MONTH_NAMES[(peakB || 1) - 1] || 'Januari',
+    peakVal: formatNumber(peakMean, 2),
+    minMonth: MONTH_NAMES[(minB || 1) - 1] || 'Agustus',
+    minVal: formatNumber(minMean, 2),
+    scopeNote: `Terendah: ${MONTH_NAMES[(minB || 1) - 1]} (${formatNumber(minMean, 2)} mm/bulan) · ${scopeSuffix}${selectedYear.value !== 'all' ? ` · ${selectedYear.value}` : ''}`
   };
 });
 
@@ -256,7 +359,7 @@ const heroMetricsOverview = computed(() => [
   {
     label: 'Stasiun Pantau',
     value: props.kpiData.hasStationData ? `${props.kpiData.stationValue} Titik` : 'Belum Tervalidasi',
-    note: props.kpiData.hasStationData ? '100% Aktif' : 'Stasiun → Kalurahan belum tervalidasi'
+    note: props.kpiData.hasStationData ? `${props.kpiData.stationValue} Titik Terpetakan (dari 22 indikator API)` : 'Stasiun → Kalurahan belum tervalidasi'
   }
 ]);
 
@@ -459,16 +562,18 @@ async function renderMap() {
           const ch = p.curah_hujan_mm ?? '-';
           const kat = p.kategori_curah_hujan ?? 'Sedang';
           const dist = p.jarak_stasiun_km ?? '-';
+          const tahun = p.tahun ?? 2025;
 
-          layer.bindTooltip(`🌧️ <b>Kalurahan ${name}</b><br/>Curah Hujan: <b>${ch} mm</b> (${kat})`, { sticky: true });
+          layer.bindTooltip(`🌧️ <b>Kalurahan ${name}</b><br/>Estimasi IDW (${tahun}): <b>${ch} mm/tahun</b> (${kat})`, { sticky: true });
 
           layer.bindPopup(`
             <div class="custom-popup-content">
-              <div class="popup-title">🌧️ Curah Hujan — Kalurahan ${name}</div>
-              <div class="popup-row"><span>Estimasi Hujan:</span> <strong>${ch} mm</strong> (${kat})</div>
+              <div class="popup-title">🌧️ Estimasi Curah Hujan — Kalurahan ${name}</div>
+              <div class="popup-row"><span>Estimasi IDW (${tahun}):</span> <strong>${ch} mm/tahun</strong> (${kat})</div>
               <div class="popup-row"><span>Stasiun Terdekat:</span> <strong>${dist} km</strong></div>
+              <div class="popup-row"><span>Metode:</span> <strong>IDW Power-2 (8 Stasiun Valid)</strong></div>
               <div class="popup-row"><span>Sumber Data:</span> <strong>API Satu Data Bantul</strong></div>
-              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">VALIDATED_API</span></div>
+              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">ESTIMASI_SPASIAL_IDW</span></div>
               <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
             </div>
           `);
@@ -524,7 +629,7 @@ async function renderMap() {
               <div class="popup-row"><span>Luas Zona:</span> <strong>${luas} ha</strong></div>
               <div class="popup-row"><span>Indeks (IPT / TKAP):</span> <strong>${ipt} / ${tkap}</strong></div>
               <div class="popup-row"><span>Sumber Data:</span> <strong>WFS geonode:trisk_banjir</strong></div>
-              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">API_PRIMARY</span></div>
+              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">Data Statis WFS (Geoportal Bantul)</span></div>
               <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
             </div>
           `);
@@ -543,42 +648,13 @@ async function renderMap() {
     // 3. LAYER 3: PERMUKIMAN RAWAN BANJIR (WFS STATISTIK — 75 KALURAHAN)
     if (settleData && settleData.features?.length) {
       settlementLayerGroup = L.geoJSON(settleData, {
-        style: (feature) => {
-          const p = feature.properties ?? {};
-          const luas = Number(p.tahun_2023 || p.luas_permukiman || 0);
-          let fillColor = '#C4B5FD';
-          if (luas > 10) fillColor = '#6D28D9';
-          else if (luas > 5) fillColor = '#8B5CF6';
-          else if (luas > 0) fillColor = '#A78BFA';
-
-          return {
-            color: '#5B21B6',
-            weight: 1.5,
-            opacity: 0.85,
-            fillColor,
-            fillOpacity: isDarkMode.value ? 0.5 : 0.45
-          };
-        },
+        style: (feature) => styleSettlementFeature(feature),
         onEachFeature: (feature, layer) => {
           const p = feature.properties ?? {};
           const name = p.wilayah || p.namobj || 'Kalurahan';
-          const luas2023 = p.tahun_2023 ?? p.luas_permukiman ?? 0;
-          const luas2020 = p.tahun_2020 ?? 0;
-          const fcode = p.fcode || 'BA03080040';
 
-          layer.bindTooltip(`🏘️ <b>Kalurahan ${name}</b><br/>Permukiman Rawan: <b>${luas2023} ha</b>`, { sticky: true });
-
-          layer.bindPopup(`
-            <div class="custom-popup-content">
-              <div class="popup-title">🏘️ Permukiman Rawan — Kalurahan ${name}</div>
-              <div class="popup-row"><span>Luas Rawan 2023:</span> <strong>${luas2023} ha</strong></div>
-              <div class="popup-row"><span>Luas Rawan 2020:</span> <strong>${luas2020} ha</strong></div>
-              <div class="popup-row"><span>FCode Geospasial:</span> <strong>${fcode}</strong></div>
-              <div class="popup-row"><span>Sumber Data:</span> <strong>WFS statistik:stk_Luas_kwsn_permukiman...</strong></div>
-              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">API_PRIMARY</span></div>
-              <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
-            </div>
-          `);
+          layer.bindTooltip(buildSettlementTooltip(p), { sticky: true });
+          layer.bindPopup(buildSettlementPopup(p));
 
           layer.on({
             mouseover: () => layer.setStyle({ fillOpacity: 0.8, weight: 2.5, color: '#4C1D95' }),
@@ -617,7 +693,7 @@ async function renderMap() {
               <div class="popup-row"><span>Tipe:</span> <strong>Pos Pemantau Curah Hujan</strong></div>
               <div class="popup-row"><span>Koordinat:</span> <strong>${lat}, ${lng}</strong></div>
               <div class="popup-row"><span>Sumber Data:</span> <strong>WFS geonode:poshujan_pt_5k</strong></div>
-              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">API_PRIMARY</span></div>
+              <div class="popup-row"><span>Jenis Data:</span> <span class="badge-status-pill">Lokasi Pos Hujan (WFS Geoportal)</span></div>
               <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
             </div>
           `);
@@ -647,6 +723,89 @@ async function renderMap() {
   } finally {
     mapLayersLoading.value = false;
   }
+}
+
+function resolveSettlementFeatureMetrics(props = {}) {
+  const targetYear = selectedYear.value === 'all' ? '2023' : String(selectedYear.value);
+  const yearLabel = selectedYear.value === 'all' ? '2023 (Arsip Lengkap Terbaru)' : targetYear;
+  const raw = props[`tahun_${targetYear}`];
+  const isValid = raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw));
+  const luas = isValid ? Number(raw) : null;
+  const displayText = isValid ? `${formatNumber(luas, 2)} ha` : 'Data belum tersedia';
+
+  const raw2020 = props.tahun_2020;
+  const has2020 = raw2020 !== null && raw2020 !== undefined && raw2020 !== '' && Number.isFinite(Number(raw2020));
+  const display2020 = has2020 ? `${formatNumber(Number(raw2020), 2)} ha` : 'Data belum tersedia';
+
+  return { targetYear, yearLabel, luas, displayText, display2020 };
+}
+
+function styleSettlementFeature(feature) {
+  const p = feature?.properties ?? {};
+  const { luas } = resolveSettlementFeatureMetrics(p);
+  if (luas === null) {
+    return {
+      color: '#64748B',
+      weight: 1.2,
+      opacity: 0.75,
+      fillColor: '#94A3B8',
+      fillOpacity: isDarkMode.value ? 0.25 : 0.22
+    };
+  }
+  let fillColor = '#C4B5FD';
+  if (luas > 10) fillColor = '#6D28D9';
+  else if (luas > 5) fillColor = '#8B5CF6';
+  else if (luas > 0) fillColor = '#A78BFA';
+
+  return {
+    color: '#5B21B6',
+    weight: 1.5,
+    opacity: 0.85,
+    fillColor,
+    fillOpacity: isDarkMode.value ? 0.5 : 0.45
+  };
+}
+
+function buildSettlementTooltip(p = {}) {
+  const name = p.wilayah || p.namobj || 'Kalurahan';
+  const { yearLabel, displayText } = resolveSettlementFeatureMetrics(p);
+  return `🏘️ <b>Kalurahan ${name}</b><br/>Permukiman Rawan (${yearLabel}): <b>${displayText}</b>`;
+}
+
+function buildSettlementPopup(p = {}) {
+  const name = p.wilayah || p.namobj || 'Kalurahan';
+  const { targetYear, yearLabel, displayText, display2020 } = resolveSettlementFeatureMetrics(p);
+  const fcode = p.fcode || 'BA03080040';
+  const baselineRow = targetYear !== '2020'
+    ? `<div class="popup-row"><span>Luas Rawan (2020 Baseline):</span> <strong>${display2020}</strong></div>`
+    : '';
+
+  return `
+    <div class="custom-popup-content">
+      <div class="popup-title">🏘️ Permukiman Rawan — Kalurahan ${name}</div>
+      <div class="popup-row"><span>Luas Rawan (${yearLabel}):</span> <strong>${displayText}</strong></div>
+      ${baselineRow}
+      <div class="popup-row"><span>FCode Geospasial:</span> <strong>${fcode}</strong></div>
+      <div class="popup-row"><span>Sumber Data:</span> <strong>WFS Geoportal Bantul (Statistik Permukiman)</strong></div>
+      <div class="popup-row"><span>Jenis Data:</span> <span class="badge-status-pill">Data Historis &amp; Berjalan (WFS)</span></div>
+      <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
+    </div>
+  `;
+}
+
+function updateSettlementMapLayer() {
+  if (!settlementLayerGroup) return;
+  settlementLayerGroup.eachLayer(layer => {
+    const feature = layer.feature;
+    const p = feature?.properties ?? {};
+    layer.setStyle(styleSettlementFeature(feature));
+    if (layer.getTooltip()) {
+      layer.setTooltipContent(buildSettlementTooltip(p));
+    }
+    if (layer.getPopup()) {
+      layer.setPopupContent(buildSettlementPopup(p));
+    }
+  });
 }
 
 function zoomInMap() {
@@ -693,10 +852,7 @@ function updateRiskMapLayer() {
 
     if (isVisible) {
       visibleCount++;
-      let fillColor = '#43A047';
-      if (kat === 'Tinggi') fillColor = '#E53935';
-      else if (kat === 'Sedang') fillColor = '#FB8C00';
-      else if (kat === 'Rendah') fillColor = '#FDD835';
+      const fillColor = getRiskColor(kat);
 
       layer.setStyle({
         fillColor,
@@ -860,6 +1016,53 @@ function renderDonutChart() {
     destroyChart('risk-donut-chart');
     return;
   }
+
+  const donutSliceLabelsPlugin = {
+    id: 'donutSliceLabels',
+    afterDatasetsDraw(chart) {
+      const { ctx } = chart;
+      const meta = chart.getDatasetMeta(0);
+      const data = chart.data.datasets[0]?.data || [];
+      const total = data.reduce((a, b) => a + (Number(b) || 0), 0);
+      if (!total || !meta?.data?.length) return;
+
+      const pctKeys = ['tinggi', 'sedang', 'rendah'];
+
+      ctx.save();
+      ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+      ctx.textBaseline = 'middle';
+
+      meta.data.forEach((arc, idx) => {
+        const val = Number(data[idx] || 0);
+        if (val <= 0) return;
+        const pct = bd.percentages[pctKeys[idx]] ?? ((val / total) * 100).toFixed(1);
+        const label = `${val} (${pct}%)`;
+        const midAngle = (arc.startAngle + arc.endAngle) / 2;
+        const rStart = arc.outerRadius;
+        const rMid = arc.outerRadius + 11;
+        const x1 = arc.x + Math.cos(midAngle) * rStart;
+        const y1 = arc.y + Math.sin(midAngle) * rStart;
+        const x2 = arc.x + Math.cos(midAngle) * rMid;
+        const y2 = arc.y + Math.sin(midAngle) * rMid;
+        const isRight = Math.cos(midAngle) >= 0;
+        const x3 = x2 + (isRight ? 10 : -10);
+
+        ctx.strokeStyle = isDarkMode.value ? '#94A3B8' : '#475569';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y2);
+        ctx.stroke();
+
+        ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
+        ctx.textAlign = isRight ? 'left' : 'right';
+        ctx.fillText(label, x3 + (isRight ? 3 : -3), y2);
+      });
+      ctx.restore();
+    }
+  };
+
   replaceChart('risk-donut-chart', {
     type: 'doughnut',
     data: {
@@ -875,7 +1078,10 @@ function renderDonutChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      cutout: '72%',
+      cutout: '66%',
+      layout: {
+        padding: { top: 20, bottom: 20, left: 68, right: 68 }
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -890,7 +1096,7 @@ function renderDonutChart() {
         }
       }
     },
-    plugins: [centerTextPlugin]
+    plugins: [centerTextPlugin, donutSliceLabelsPlugin]
   });
 }
 
@@ -989,6 +1195,29 @@ const homeRainfallTrendContext = computed(() => {
   };
 });
 
+const rainfallPartialCoverageNote = computed(() => {
+  const ctxInfo = homeRainfallTrendContext.value;
+  if (!ctxInfo.hasObservationTrend || ctxInfo.mode !== 'kapanewon') return '';
+  const allRecords = sources.value.rainfallRecords ?? [];
+  const kapNorm = normKey(ctxInfo.parentKapanewon);
+  const yrs = ['2021', '2022', '2023', '2024', '2025'];
+  const avail = [];
+  const missing = [];
+  yrs.forEach(yr => {
+    const hasVal = allRecords.some(r =>
+      r.kapanewon && normKey(r.kapanewon) === kapNorm &&
+      String(r.tahun) === yr && r.jenis_periode === 'TAHUNAN' &&
+      getValidRainfallNum(r) !== null
+    );
+    if (hasVal) avail.push(yr);
+    else missing.push(yr);
+  });
+  if (avail.length > 0 && missing.length > 0) {
+    return `Catatan cakupan Kapanewon ${ctxInfo.parentKapanewon}: data observasi tersedia untuk tahun ${avail.join(', ')} (tahun ${missing.join(', ')} berstatus tidak tersedia pada sumber sehingga ditampilkan sebagai celah tanpa interpolasi).`;
+  }
+  return '';
+});
+
 function renderRainfallTrendChart() {
   const ctxInfo = homeRainfallTrendContext.value;
   if (!ctxInfo.hasObservationTrend) {
@@ -1071,6 +1300,32 @@ function renderRainfallTrendChart() {
     });
   }
 
+  const lineValueLabelsPlugin = {
+    id: 'lineValueLabels',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea } = chart;
+      const meta = chart.getDatasetMeta(0);
+      const values = chart.data.datasets[0]?.data || [];
+      if (!meta?.data?.length) return;
+
+      ctx.save();
+      ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+
+      meta.data.forEach((pt, idx) => {
+        const raw = values[idx];
+        if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return;
+        const txt = formatNumber(Number(raw), 1);
+        const yPos = Math.max(pt.y - 8, chartArea.top + 12);
+        const xPos = Math.min(Math.max(pt.x, chartArea.left + 20), chartArea.right - 20);
+        ctx.fillText(txt, xPos, yPos);
+      });
+      ctx.restore();
+    }
+  };
+
   replaceChart('rainfall-trend-chart', {
     type: 'line',
     data: {
@@ -1085,12 +1340,15 @@ function renderRainfallTrendChart() {
         pointRadius: 4,
         tension: 0.3,
         fill: true,
-        spanGaps: true
+        spanGaps: false
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 22, right: 16, left: 10 }
+      },
       plugins: {
         legend: { display: false }
       },
@@ -1100,11 +1358,13 @@ function renderRainfallTrendChart() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         },
         y: {
+          grace: '14%',
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
-    }
+    },
+    plugins: [lineValueLabelsPlugin]
   });
 }
 
@@ -1148,6 +1408,31 @@ function renderSettlementTrendChart() {
     });
   }
 
+  const settlementBarLabelsPlugin = {
+    id: 'settlementBarLabels',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea } = chart;
+      const meta = chart.getDatasetMeta(0);
+      const values = chart.data.datasets[0]?.data || [];
+      if (!meta?.data?.length) return;
+
+      ctx.save();
+      ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+
+      meta.data.forEach((bar, idx) => {
+        const raw = values[idx];
+        if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return;
+        const txt = `${formatNumber(Number(raw), 1)} ha`;
+        const yPos = Math.max(bar.y - 4, chartArea.top + 12);
+        ctx.fillText(txt, bar.x, yPos);
+      });
+      ctx.restore();
+    }
+  };
+
   replaceChart('settlement-trend-chart', {
     type: 'bar',
     data: {
@@ -1155,7 +1440,7 @@ function renderSettlementTrendChart() {
       datasets: [{
         label: 'Permukiman Rawan (ha)',
         data,
-        backgroundColor: '#3B82F6',
+        backgroundColor: labels.map(yr => (selectedYear.value === yr ? '#1D4ED8' : '#3B82F6')),
         borderRadius: 4,
         maxBarThickness: 32
       }]
@@ -1163,6 +1448,9 @@ function renderSettlementTrendChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 22, right: 8, left: 8 }
+      },
       plugins: {
         legend: { display: false }
       },
@@ -1172,11 +1460,13 @@ function renderSettlementTrendChart() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         },
         y: {
+          grace: '14%',
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
-    }
+    },
+    plugins: [settlementBarLabelsPlugin]
   });
 }
 
@@ -1190,42 +1480,78 @@ function renderKapanewonRiskStackedChart() {
   const datasetHigh = [];
   const datasetMedium = [];
   const datasetLow = [];
-  const datasetVeryLow = [];
 
   kaps.forEach(k => {
     const kNorm = normKey(k);
     const rows = dist.filter(r => normKey(r.kecamatan) === kNorm || normKey(r.key_kapanewon) === kNorm);
 
-    let high = 0, med = 0, low = 0, vlow = 0;
+    let high = 0, med = 0, low = 0;
     rows.forEach(r => {
-      const trisk = Number(r.trisk);
+      const kat = getRiskCategory({ trisk: Number(r.trisk) });
       const count = Number(r.jumlah_record) || 0;
-      if (trisk >= 5) high += count;
-      else if (trisk === 4) med += count;
-      else if (trisk === 3) low += count;
-      else vlow += count;
+      if (kat === 'Tinggi') high += count;
+      else if (kat === 'Sedang') med += count;
+      else low += count;
     });
 
     datasetHigh.push(high);
     datasetMedium.push(med);
     datasetLow.push(low);
-    datasetVeryLow.push(vlow);
   });
+
+  const stackedBarLabelsPlugin = {
+    id: 'stackedBarLabels',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea } = chart;
+      const segTextColors = ['#FFFFFF', '#0F172A', '#0F172A'];
+      const outsideOffsets = new Array(kaps.length).fill(0);
+
+      ctx.save();
+      ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      chart.data.datasets.forEach((ds, dsIdx) => {
+        const meta = chart.getDatasetMeta(dsIdx);
+        if (!meta?.data?.length) return;
+        meta.data.forEach((bar, barIdx) => {
+          const val = Number(ds.data[barIdx] || 0);
+          if (val <= 0) return;
+          const segH = Math.abs(bar.base - bar.y);
+          if (segH >= 13) {
+            const yMid = (bar.y + bar.base) / 2;
+            ctx.fillStyle = segTextColors[dsIdx] || '#0F172A';
+            ctx.fillText(String(val), bar.x, yMid);
+          } else {
+            // Segmen kecil: tampilkan di atas ujung atas batang bertumpuk tanpa bertumpuk
+            const topMeta = chart.getDatasetMeta(2)?.data?.[barIdx] || bar;
+            const yOut = Math.max(topMeta.y - 7 - outsideOffsets[barIdx] * 10, chartArea.top + 8);
+            outsideOffsets[barIdx] += 1;
+            ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
+            ctx.fillText(String(val), bar.x, yOut);
+          }
+        });
+      });
+      ctx.restore();
+    }
+  };
 
   replaceChart('kapanewon-stacked-chart', {
     type: 'bar',
     data: {
       labels: kaps,
       datasets: [
-        { label: 'Tinggi', data: datasetHigh, backgroundColor: '#E53935' },
-        { label: 'Sedang', data: datasetMedium, backgroundColor: '#FB8C00' },
-        { label: 'Rendah', data: datasetLow, backgroundColor: '#FDD835' },
-        { label: 'Sangat Rendah', data: datasetVeryLow, backgroundColor: '#43A047' }
+        { label: 'Tinggi', data: datasetHigh, backgroundColor: getRiskColor('Tinggi') },
+        { label: 'Sedang', data: datasetMedium, backgroundColor: getRiskColor('Sedang') },
+        { label: 'Rendah', data: datasetLow, backgroundColor: getRiskColor('Rendah') }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 16 }
+      },
       plugins: {
         legend: {
           position: 'top',
@@ -1252,7 +1578,8 @@ function renderKapanewonRiskStackedChart() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
-    }
+    },
+    plugins: [stackedBarLabelsPlugin]
   });
 }
 
@@ -1272,6 +1599,7 @@ function handleExternalFilterChange() {
     syncLayersVisibility();
   }
   updateRiskMapLayer();
+  updateSettlementMapLayer();
   updateStationMapLayer();
   nextTick(() => {
     refreshOverviewCharts();
@@ -1298,6 +1626,7 @@ watch(isDarkMode, () => {
   nextTick(() => {
     refreshOverviewCharts();
     updateRiskMapLayer();
+    updateSettlementMapLayer();
   });
 });
 
@@ -1345,57 +1674,12 @@ onBeforeUnmount(() => {
   <!-- Hero Banner Beranda (Menggunakan PageHero Reusable) -->
   <PageHero
     :is-overview="true"
-    eyebrow="DISKOMINFO KABUPATEN BANTUL · ANALITIK DESKRIPTIF HISTORIS"
-    title="Ikhtisar Eksekutif Banjir Kabupaten Bantul"
-    description="Sistem analisis multi-sektor kebencanaan berbasis data historis curah hujan 2021–2025, estimasi permukiman rawan 2020–2023, dan 249 catatan risiko bencana tervalidasi."
+    eyebrow="DISKOMINFO KABUPATEN BANTUL · INFORMASI PUBLIK & ANALITIK HISTORIS"
+    title="Ikhtisar Risiko & Hidrometeorologi Banjir Kabupaten Bantul"
+    description="Ringkasan kondisi risiko banjir, curah hujan historis (2021–2025), dan arsip permukiman terdampak (2020–2023) untuk mendukung pemahaman publik serta mitigasi bencana."
     :metrics="heroMetricsOverview"
     :wallpaper-url="wallpaperUrl"
   />
-
-  <!-- Temuan Utama Otomatis dari Data -->
-  <section class="insights-section">
-    <h3 class="section-lead-title">
-      <Info :size="15" />
-      <span>Temuan Utama Berdasarkan Data Tersedia</span>
-    </h3>
-    <div class="insights-grid">
-      <article class="insight-card">
-        <div class="insight-card-top">
-          <span class="insight-icon-pill"><CloudRain :size="15" /></span>
-          <span class="insight-card-title">Tahun Curah Hujan Tertinggi</span>
-        </div>
-        <div class="insight-metric-highlight">Tahun {{ annualStats.peakYear }} · {{ annualStats.peakVal }} mm</div>
-        <p class="insight-desc-sentence">
-          Curah hujan tahunan mencapai puncaknya pada tahun {{ annualStats.peakYear }}, dengan rata-rata tahunan lima tahunan sebesar {{ annualStats.meanVal }} mm.
-        </p>
-        <span class="insight-source-tag">Sumber: Observasi 9 Stasiun (2021–2025)</span>
-      </article>
-
-      <article class="insight-card">
-        <div class="insight-card-top">
-          <span class="insight-icon-pill"><Calendar :size="15" /></span>
-          <span class="insight-card-title">Puncak Musim Hujan</span>
-        </div>
-        <div class="insight-metric-highlight">Bulan {{ monthlyPeakStats.peakMonth }} · {{ monthlyPeakStats.peakVal }} mm</div>
-        <p class="insight-desc-sentence">
-          Pola bulanan konsisten menempatkan {{ monthlyPeakStats.peakMonth }} sebagai bulan paling basah, sementara {{ monthlyPeakStats.minMonth }} tercatat terendah ({{ monthlyPeakStats.minVal }} mm).
-        </p>
-        <span class="insight-source-tag">Sumber: Rekapitulasi Observasi Bulanan</span>
-      </article>
-
-      <article class="insight-card">
-        <div class="insight-card-top">
-          <span class="insight-icon-pill"><ShieldAlert :size="15" /></span>
-          <span class="insight-card-title">Konsentrasi Risiko Tertinggi</span>
-        </div>
-        <div class="insight-metric-highlight">Kapanewon {{ riskAnalysisStats.topRecordKapanewon.name }} · {{ riskAnalysisStats.topRecordKapanewon.count }} Record</div>
-        <p class="insight-desc-sentence">
-          Kapanewon {{ riskAnalysisStats.topRecordKapanewon.name }} mencatat konsentrasi record risiko terbanyak dengan rata-rata skor indeks {{ riskAnalysisStats.topMeanKapanewon.meanScore }}.
-        </p>
-        <span class="insight-source-tag">Sumber: 249 Record Integrasi Spasial</span>
-      </article>
-    </div>
-  </section>
 
   <!-- Region Filter Active Context Banner (Jika Ada Filter Aktif) -->
   <div v-if="isRegionFiltered" class="active-context-banner">
@@ -1408,273 +1692,243 @@ onBeforeUnmount(() => {
     </button>
   </div>
 
-  <!-- 6 KPI Cards Grid -->
-  <section class="kpi-section" aria-label="Indikator Kinerja Utama">
-    <article class="kpi-card">
-      <div class="kpi-top-row">
-        <span class="kpi-label">Cakupan Kalurahan</span>
-        <span class="kpi-icon-pill"><MapPin :size="17" /></span>
+  <!-- B.1 Ringkasan Eksekutif & Status Metodologi -->
+  <section class="executive-summary-card" aria-label="Ringkasan Eksekutif dan Status Metodologi">
+    <div class="exec-summary-header">
+      <div class="exec-summary-title-wrap">
+        <Info :size="16" class="exec-summary-icon" />
+        <h2 class="exec-summary-title">Ringkasan Kondisi Dashboard &amp; Cara Membaca Data</h2>
       </div>
-      <div class="kpi-value-row">
-        <span class="kpi-number">{{ kpiData.totalKalValue }}</span>
-        <span class="kpi-unit">{{ kpiData.totalKalUnit }}</span>
+      <span class="exec-status-badge">
+        Historis &amp; Deskriptif · Bukan Peringatan Dini Real-Time
+      </span>
+    </div>
+    <div class="exec-summary-grid">
+      <div class="exec-summary-item">
+        <span class="exec-item-label">Risiko Banjir (Statis)</span>
+        <p class="exec-item-text">
+          Terdapat <strong>{{ riskBreakdown.total || 249 }} zona/poligon</strong> pemodelan risiko banjir dari Geoportal Bantul
+          (<strong>{{ riskBreakdown.counts.tinggi }}</strong> Tinggi, <strong>{{ riskBreakdown.counts.sedang }}</strong> Sedang, <strong>{{ riskBreakdown.counts.rendah }}</strong> Rendah).
+          Angka ini menunjukkan pembagian zona teknis, bukan jumlah kejadian banjir.
+        </p>
       </div>
-      <div class="kpi-subtext">
-        <CheckCircle2 :size="12" color="#3B82F6" />
-        <span>{{ kpiData.totalKalSub }}</span>
+      <div class="exec-summary-item">
+        <span class="exec-item-label">Curah Hujan (Observasi &amp; Estimasi)</span>
+        <p class="exec-item-text">
+          Data pengamatan stasiun tersedia untuk periode <strong>2021–2025</strong> (22 indikator API; 9 stasiun berkoordinat spasial).
+          Peta curah hujan menampilkan <strong>estimasi spasial IDW 2025</strong> dari 8 stasiun valid, bukan pengukuran langsung di tiap Kalurahan.
+        </p>
       </div>
-    </article>
+      <div class="exec-summary-item">
+        <span class="exec-item-label">Permukiman Rawan (Arsip Historis)</span>
+        <p class="exec-item-text">
+          Data arsip luasan permukiman rawan tersedia lengkap untuk <strong>2020–2023</strong> (75 Kalurahan),
+          sedangkan tahun <strong>2024 bersifat parsial</strong> (13 dari 17 Kapanewon; 4 Kapanewon menunggu survei). Data 2026 belum tersedia.
+        </p>
+      </div>
+    </div>
+  </section>
 
-    <article class="kpi-card">
-      <div class="kpi-top-row">
-        <span class="kpi-label">Total Kapanewon</span>
-        <span class="kpi-icon-pill"><Compass :size="17" /></span>
-      </div>
-      <div class="kpi-value-row">
-        <span class="kpi-number">{{ selectedKapanewon !== 'all' ? '1' : kpiData.totalKap }}</span>
-        <span class="kpi-unit">Kapanewon</span>
-      </div>
-      <div class="kpi-subtext">
-        <span>{{ selectedKapanewon !== 'all' ? `Kapanewon ${selectedKapanewon}` : '100% Wilayah Administratif' }}</span>
-      </div>
-    </article>
-
-    <article class="kpi-card">
-      <div class="kpi-top-row">
-        <span class="kpi-label">Stasiun Hujan</span>
-        <span class="kpi-icon-pill"><CloudRain :size="17" /></span>
-      </div>
-      <div class="kpi-value-row">
-        <span class="kpi-number" :style="!kpiData.hasStationData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ kpiData.stationValue }}</span>
-        <span v-if="kpiData.stationUnit" class="kpi-unit">{{ kpiData.stationUnit }}</span>
-      </div>
-      <div class="kpi-subtext">
-        <span>{{ kpiData.stationSub }}</span>
-      </div>
-    </article>
-
+  <!-- B.2 Empat Indikator Utama Publik -->
+  <section class="kpi-section kpi-four-col" aria-label="Empat Indikator Utama Publik">
     <article class="kpi-card kpi-card-high-risk">
       <div class="kpi-top-row">
-        <span class="kpi-label">Wilayah Risiko Tinggi</span>
+        <span class="kpi-label">Zona Risiko Tinggi</span>
         <span class="kpi-icon-pill kpi-icon-red"><ShieldAlert :size="17" /></span>
       </div>
       <div class="kpi-value-row">
-        <span class="kpi-number" :style="!kpiData.hasRiskData ? 'font-size: 15px; color: var(--text-muted);' : 'color: var(--risk-high)'">{{ kpiData.highRiskValue }}</span>
-        <span v-if="kpiData.highRiskUnit" class="kpi-unit">{{ kpiData.highRiskUnit }}</span>
+        <span class="kpi-number" :style="!kpiData.hasRiskData ? 'font-size: 15px; color: var(--text-muted);' : 'color: var(--risk-high)'">
+          {{ kpiData.hasRiskData ? kpiData.highRiskValue : 'N/A' }}
+        </span>
+        <span v-if="kpiData.hasRiskData" class="kpi-unit">
+          dari {{ riskBreakdown.total || 249 }} poligon ({{ kpiData.highRiskPct }}%)
+        </span>
       </div>
       <div class="kpi-subtext">
-        <span>{{ kpiData.highRiskSub }}</span>
+        <span>Data risiko statis WFS (bukan jumlah kejadian banjir)</span>
       </div>
     </article>
 
     <article class="kpi-card">
       <div class="kpi-top-row">
-        <span class="kpi-label">Estimasi Permukiman</span>
+        <span class="kpi-label">{{ annualStats.label }}</span>
+        <span class="kpi-icon-pill"><CloudRain :size="17" /></span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-number" :style="!annualStats.hasData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ annualStats.peakYear }}</span>
+        <span v-if="annualStats.hasData" class="kpi-unit">· {{ annualStats.peakVal }} mm/tahun</span>
+      </div>
+      <div class="kpi-subtext">
+        <span>{{ annualStats.scopeNote }}</span>
+      </div>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-top-row">
+        <span class="kpi-label">Puncak Musim Hujan</span>
+        <span class="kpi-icon-pill"><Calendar :size="17" /></span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-number" :style="!monthlyPeakStats.hasData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ monthlyPeakStats.peakMonth }}</span>
+        <span v-if="monthlyPeakStats.hasData" class="kpi-unit">· {{ monthlyPeakStats.peakVal }} mm/bulan</span>
+      </div>
+      <div class="kpi-subtext">
+        <span>{{ monthlyPeakStats.scopeNote }}</span>
+      </div>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-top-row">
+        <span class="kpi-label">Status Arsip Permukiman</span>
         <span class="kpi-icon-pill kpi-icon-amber"><Building2 :size="17" /></span>
       </div>
       <div class="kpi-value-row">
-        <span class="kpi-number" :style="!kpiData.hasSettlementData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ kpiData.settlementHa }}</span>
+        <span class="kpi-number" :style="!kpiData.hasSettlementData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ !kpiData.hasSettlementData && (selectedYear === '2025' || selectedYear === '2026') ? 'Data Tidak Tersedia' : kpiData.settlementHa }}</span>
         <span v-if="kpiData.settlementUnit" class="kpi-unit">{{ kpiData.settlementUnit }}</span>
       </div>
       <div class="kpi-subtext">
-        <span>{{ kpiData.settlementSub }}</span>
-      </div>
-    </article>
-
-    <article class="kpi-card">
-      <div class="kpi-top-row">
-        <span class="kpi-label">Kelengkapan Data</span>
-        <span class="kpi-icon-pill kpi-icon-green"><CheckCircle2 :size="17" /></span>
-      </div>
-      <div class="kpi-value-row">
-        <span class="kpi-number">{{ kpiData.completenessPct }}</span>
-        <span class="kpi-unit">%</span>
-      </div>
-      <div class="kpi-subtext">
-        <span>{{ kpiData.statusNote }}</span>
+        <span>{{ kpiData.settlementSub || '2020–2023 lengkap (75 Kalurahan) · 2024 parsial (13/17 Kapanewon)' }}</span>
       </div>
     </article>
   </section>
 
-  <!-- Baris Filter Wilayah & Ringkasan Terkait (Proporsi Risiko & Top 10 Kalurahan Rawan) -->
-  <div class="overview-filter-summary-row">
-    <!-- Filter Panel Kiri -->
-    <aside class="filter-panel-card" aria-label="Panel Filter">
-      <div class="panel-header-row">
-        <span class="panel-title">
-          <Filter :size="15" />
-          <span>Filter Wilayah & Periode</span>
-        </span>
-        <button
-          class="btn-reset-ghost"
-          :disabled="activeChips.length === 0"
-          @click="resetAllFilters"
-        >
-          <RotateCcw :size="11" /> Reset
-        </button>
-      </div>
-
-      <!-- Active Chips -->
-      <div v-if="activeChips.length > 0" class="active-chips-wrap">
-        <span v-for="chip in activeChips" :key="chip.id" class="filter-chip">
-          <span>{{ chip.label }}</span>
-          <button class="chip-remove-btn" :aria-label="'Hapus ' + chip.label" @click="removeChip(chip.id)">
-            <X :size="10" />
-          </button>
-        </span>
-      </div>
-
-      <!-- Tahun -->
-      <div class="filter-group">
-        <label class="filter-group-label" for="filter-year">
-          <span>Tahun Analisis</span>
-          <Info :size="12" title="Filter tahun berlaku untuk curah hujan & permukiman" />
-        </label>
-        <div class="custom-select-wrap">
-          <select
-            id="filter-year"
-            v-model="selectedYear"
-            class="custom-select"
-            style="width: 100%"
-            @change="onGlobalYearChange"
-          >
-            <option value="all">Semua Tahun (2019–2026)</option>
-            <option v-for="y in yearList" :key="y.value" :value="y.value" :disabled="!y.available">
-              {{ y.label }}
-            </option>
-          </select>
-          <ChevronDown :size="14" class="custom-select-chevron" />
-        </div>
-      </div>
-
-      <!-- Jenis Analisis (Radio) -->
-      <div class="filter-group">
-        <span class="filter-group-label">Jenis Analisis</span>
-        <div class="radio-pill-group">
-          <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'all' }">
-            <input v-model="selectedAnalysisType" type="radio" value="all" class="radio-pill-input" @change="applyFilters" />
-            <span class="radio-custom-dot"></span>
-            <span>Semua Analisis Terpadu</span>
-          </label>
-          <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'rainfall' }">
-            <input v-model="selectedAnalysisType" type="radio" value="rainfall" class="radio-pill-input" @change="applyFilters" />
-            <span class="radio-custom-dot"></span>
-            <span>Fokus Curah Hujan</span>
-          </label>
-          <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'settlement' }">
-            <input v-model="selectedAnalysisType" type="radio" value="settlement" class="radio-pill-input" @change="applyFilters" />
-            <span class="radio-custom-dot"></span>
-            <span>Fokus Permukiman Rawan</span>
-          </label>
-          <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'risk' }">
-            <input v-model="selectedAnalysisType" type="radio" value="risk" class="radio-pill-input" @change="applyFilters" />
-            <span class="radio-custom-dot"></span>
-            <span>Fokus Risiko Banjir</span>
-          </label>
-          <label class="radio-pill-item" :class="{ 'is-selected': selectedAnalysisType === 'stations' }">
-            <input v-model="selectedAnalysisType" type="radio" value="stations" class="radio-pill-input" @change="applyFilters" />
-            <span class="radio-custom-dot"></span>
-            <span>Fokus Stasiun Hujan</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Tingkat Wilayah (Toggle) -->
-      <div class="filter-group">
-        <span class="filter-group-label">Tingkat Wilayah</span>
-        <div class="grain-toggle-wrap">
-          <button
-            type="button"
-            class="grain-toggle-btn"
-            :class="{ 'is-active': selectedGrain === 'kalurahan' }"
-            @click="handleGrainChange('kalurahan')"
-          >
-            Kalurahan
-          </button>
-          <button
-            type="button"
-            class="grain-toggle-btn"
-            :class="{ 'is-active': selectedGrain === 'kapanewon' }"
-            @click="handleGrainChange('kapanewon')"
-          >
-            Kapanewon
-          </button>
-        </div>
-      </div>
-
-      <!-- Cascading Kapanewon -->
-      <div class="filter-group">
-        <label class="filter-group-label" for="filter-kapanewon">Pilih Kapanewon</label>
-        <div class="custom-select-wrap">
-          <select
-            id="filter-kapanewon"
-            v-model="selectedKapanewon"
-            class="custom-select"
-            style="width: 100%"
-            @change="onKapanewonChange"
-          >
-            <option value="all">Semua Kapanewon (17)</option>
-            <option v-for="k in kapanewonList" :key="k" :value="k">{{ k }}</option>
-          </select>
-          <ChevronDown :size="14" class="custom-select-chevron" />
-        </div>
-      </div>
-
-      <!-- Cascading Kalurahan -->
-      <div v-if="selectedGrain === 'kalurahan'" class="filter-group">
-        <label class="filter-group-label" for="filter-kalurahan">Pilih Kalurahan</label>
-        <div class="custom-select-wrap">
-          <select
-            id="filter-kalurahan"
-            v-model="selectedKalurahan"
-            class="custom-select"
-            style="width: 100%"
-            @change="onKalurahanChange"
-          >
-            <option value="all">Semua Kalurahan ({{ availableKalurahanList.length }})</option>
-            <option v-for="k in availableKalurahanList" :key="k" :value="k">{{ k }}</option>
-          </select>
-          <ChevronDown :size="14" class="custom-select-chevron" />
-        </div>
-      </div>
-
-      <!-- Dropdown / Popup Kelas Risiko Banjir -->
-      <div v-if="selectedAnalysisType === 'all' || selectedAnalysisType === 'risk'" ref="riskDropdownRef" class="filter-group risk-filter-group">
-        <div class="filter-group-header-row">
-          <span class="filter-group-label">Kelas Risiko Banjir</span>
-          <span v-if="selectedRiskClasses.length < 3" class="filter-status-pill">
-            {{ selectedRiskClasses.length }} Terpilih
+  <!-- Ringkasan Terkait (Proporsi Risiko & Top 10 Kalurahan Rawan) -->
+  <section class="overview-summary-stack" aria-label="Ringkasan Proporsi Risiko dan Kalurahan Prioritas">
+      <article class="donut-card">
+        <div class="panel-header-row">
+          <span class="panel-title">
+            <ShieldAlert :size="15" />
+            <span>Proporsi Kelas Risiko</span>
+          </span>
+          <span v-if="riskBreakdown.isSmallSample" class="small-sample-warning" title="Sampel kecil: persentase hanya menggambarkan wilayah terpilih">
+            <AlertTriangle :size="12" /> n = {{ riskBreakdown.total }} (Sampel Kecil)
           </span>
         </div>
+        <div v-if="riskBreakdown.total === 0" class="empty-data-alert" style="margin: 16px 0; padding: 20px 14px;">
+          <div style="display: flex; align-items: center; gap: 6px; color: #D97706; font-size: 13px; font-weight: 700;">
+            <AlertTriangle :size="16" />
+            <span>Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
+          </div>
+        </div>
+        <template v-else>
+          <div class="donut-chart-container">
+            <canvas id="risk-donut-chart" aria-label="Grafik Donut Risiko"></canvas>
+          </div>
+          <div class="donut-legend-list">
+            <div class="donut-legend-item">
+              <div class="donut-legend-item-left">
+                <span class="risk-color-dot dot-high"></span>
+                <span>Tinggi</span>
+              </div>
+              <span class="donut-legend-item-val">{{ riskBreakdown.counts.tinggi }} ({{ riskBreakdown.percentages.tinggi }}%)</span>
+            </div>
+            <div class="donut-legend-item">
+              <div class="donut-legend-item-left">
+                <span class="risk-color-dot dot-medium"></span>
+                <span>Sedang</span>
+              </div>
+              <span class="donut-legend-item-val">{{ riskBreakdown.counts.sedang }} ({{ riskBreakdown.percentages.sedang }}%)</span>
+            </div>
+            <div class="donut-legend-item">
+              <div class="donut-legend-item-left">
+                <span class="risk-color-dot dot-low"></span>
+                <span>Rendah</span>
+              </div>
+              <span class="donut-legend-item-val">{{ riskBreakdown.counts.rendah }} ({{ riskBreakdown.percentages.rendah }}%)</span>
+            </div>
+          </div>
+          <p class="static-note-caption">
+            Klasifikasi berasal dari data risiko statis (249 poligon WFS Geoportal Bantul).
+          </p>
+        </template>
+      </article>
 
-        <div class="risk-dropdown-container">
+      <article class="top10-card">
+        <div class="panel-header-row">
+          <span class="panel-title">
+            <Building2 :size="15" />
+            <span>Top 10 Kalurahan Rawan</span>
+          </span>
+          <button type="button" class="module-link-btn" @click="$emit('navigate', 'risk')">
+            <span>Detail Risiko</span>
+            <ArrowRight :size="13" />
+          </button>
+        </div>
+        <div class="top10-table-wrap">
+          <table class="top10-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Kalurahan</th>
+                <th>Kelas</th>
+                <th style="text-align: right">Record</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="top10KalurahanList.length === 0">
+                <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px 12px; font-size: 12px;">
+                  Data tidak tersedia untuk wilayah/periode yang dipilih.
+                </td>
+              </tr>
+              <tr
+                v-for="(item, idx) in top10KalurahanList"
+                :key="item.kalurahan"
+                tabindex="0"
+                role="button"
+                :aria-label="`Zoom peta ke Kalurahan ${item.kalurahan}, Kapanewon ${item.kapanewon}`"
+                title="Klik atau tekan Enter/Spasi untuk zoom ke peta"
+                @click="flyToKalurahan(item.kalurahan)"
+                @keydown.enter.prevent="flyToKalurahan(item.kalurahan)"
+                @keydown.space.prevent="flyToKalurahan(item.kalurahan)"
+              >
+                <td class="top10-rank-num">{{ idx + 1 }}</td>
+                <td>
+                  <span class="top10-name-cell">{{ item.kalurahan }}</span>
+                  <span class="top10-kap-sub">{{ item.kapanewon }}</span>
+                </td>
+                <td><span class="badge-risk" :class="item.badgeClass">{{ item.riskClass }}</span></td>
+                <td style="text-align: right; font-weight: 700">{{ item.recordCount }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+  </section>
+
+  <!-- Komponen Peta Geospasial Kabupaten Bantul (Lebar Penuh & 4 Layer Independen) -->
+  <section class="map-card full-width" aria-label="Peta Geospasial 4 Layer Independen">
+    <div class="map-topbar-multilayers">
+      <div class="map-title-wrap">
+        <span class="map-title">
+          <Layers :size="16" />
+          <span>Pemetaan Spasial 4 Layer Independen</span>
+        </span>
+        <span class="map-subtitle">
+          {{ activeRegionName }} · Layer risiko bersifat statis, layer hujan berupa estimasi IDW 2025 (8 stasiun), filter tahun hanya berlaku untuk curah hujan &amp; permukiman.
+        </span>
+      </div>
+
+      <div class="map-topbar-actions">
+        <!-- Kontrol Kelas Risiko Banjir di Area Peta -->
+        <div ref="riskDropdownRef" class="risk-dropdown-container map-risk-dropdown">
           <button
             type="button"
-            class="risk-dropdown-trigger"
+            class="layer-action-btn risk-map-trigger"
             :class="{ 'is-open': isRiskDropdownOpen, 'has-filter': selectedRiskClasses.length < 3 }"
             aria-haspopup="dialog"
             :aria-expanded="isRiskDropdownOpen"
+            title="Filter kelas risiko banjir pada peta dan ringkasan"
             @click="toggleRiskDropdown"
           >
-            <div class="risk-trigger-left">
-              <ShieldAlert :size="14" class="risk-trigger-icon" />
-              <span class="risk-trigger-text">{{ riskFilterSummary }}</span>
-              <div class="risk-trigger-dots" title="Kelas risiko aktif">
-                <span
-                  v-for="cat in availableRiskCategories"
-                  :key="cat.id"
-                  class="risk-color-dot"
-                  :class="[cat.dotClass, { 'is-inactive': !selectedRiskClasses.includes(cat.id) }]"
-                ></span>
-              </div>
-            </div>
-            <ChevronUp v-if="isRiskDropdownOpen" :size="14" class="custom-select-chevron" />
-            <ChevronDown v-else :size="14" class="custom-select-chevron" />
+            <ShieldAlert :size="13" />
+            <span>{{ riskFilterSummary }}</span>
+            <ChevronUp v-if="isRiskDropdownOpen" :size="12" />
+            <ChevronDown v-else :size="12" />
           </button>
 
           <div
             v-if="isRiskDropdownOpen"
-            class="risk-dropdown-popup"
+            class="risk-dropdown-popup map-risk-popup"
             role="dialog"
             aria-label="Filter Kelas Risiko Banjir"
             @click.stop
@@ -1737,164 +1991,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Filter Stasiun Hujan -->
-      <div v-if="selectedAnalysisType === 'stations'" class="filter-group">
-        <div class="filter-group-header-row">
-          <label class="filter-group-label" for="filter-station-focus">Stasiun Hujan</label>
-          <span v-if="selectedStation !== 'all'" class="filter-status-pill">1 Terpilih</span>
-        </div>
-        <div class="custom-select-wrap">
-          <select
-            id="filter-station-focus"
-            v-model="selectedStation"
-            class="custom-select"
-            style="width: 100%"
-            @change="applyFilters"
-          >
-            <option value="all">Semua Stasiun ({{ stationList.length || 9 }})</option>
-            <option v-for="st in stationList" :key="st" :value="st">{{ st }}</option>
-          </select>
-          <ChevronDown :size="14" class="custom-select-chevron" />
-        </div>
-      </div>
-
-      <div class="filter-action-buttons">
-        <button type="button" class="btn-apply-filter" title="Terapkan filter ke peta dan grafik" @click="applyFilters">
-          <Filter :size="13" /> Terapkan Filter
-        </button>
-        <button
-          type="button"
-          class="btn-reset-filter-beranda"
-          title="Kembalikan semua filter Beranda ke kondisi default"
-          :disabled="!isGlobalFilterActive"
-          @click="resetGlobalFilters"
-        >
-          <RotateCcw :size="13" />
-        </button>
-      </div>
-
-      <!-- Accordion Informasi Data -->
-      <div class="filter-accordion">
-        <button type="button" class="accordion-header" @click="showDataInfoAccordion = !showDataInfoAccordion">
-          <span>Informasi Dataset & Periode</span>
-          <ChevronUp v-if="showDataInfoAccordion" :size="14" />
-          <ChevronDown v-else :size="14" />
-        </button>
-        <div v-if="showDataInfoAccordion" class="accordion-content">
-          <div class="info-data-item"><strong>Curah Hujan:</strong> 2021–2025 (9 stasiun pemantau).</div>
-          <div class="info-data-item"><strong>Permukiman:</strong> 2020–2023 (historis 75 Kalurahan).</div>
-          <div class="info-data-item"><strong>Risiko Banjir:</strong> 249 record atribut (tanpa dimensi waktu).</div>
-          <div class="info-data-item"><strong>Geospasial:</strong> 75/75 poligon Kalurahan EPSG:4326 (100% Valid).</div>
-        </div>
-      </div>
-    </aside>
-
-    <!-- Ringkasan Terkait: Proporsi Risiko & Top 10 Kalurahan Rawan -->
-    <div class="overview-summary-stack right-column-stack">
-      <article class="donut-card">
-        <div class="panel-header-row">
-          <span class="panel-title">
-            <ShieldAlert :size="15" />
-            <span>Proporsi Kelas Risiko</span>
-          </span>
-          <span v-if="riskBreakdown.isSmallSample" class="small-sample-warning" title="Sampel kecil: persentase hanya menggambarkan wilayah terpilih">
-            <AlertTriangle :size="12" /> n = {{ riskBreakdown.total }} (Sampel Kecil)
-          </span>
-        </div>
-        <div v-if="riskBreakdown.total === 0" class="empty-data-alert" style="margin: 16px 0; padding: 20px 14px;">
-          <div style="display: flex; align-items: center; gap: 6px; color: #D97706; font-size: 13px; font-weight: 700;">
-            <AlertTriangle :size="16" />
-            <span>Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
-          </div>
-        </div>
-        <template v-else>
-          <div class="donut-chart-container">
-            <canvas id="risk-donut-chart" aria-label="Grafik Donut Risiko"></canvas>
-          </div>
-          <div class="donut-legend-list">
-            <div class="donut-legend-item">
-              <div class="donut-legend-item-left">
-                <span class="risk-color-dot dot-high"></span>
-                <span>Tinggi</span>
-              </div>
-              <span class="donut-legend-item-val">{{ riskBreakdown.counts.tinggi }} ({{ riskBreakdown.percentages.tinggi }}%)</span>
-            </div>
-            <div class="donut-legend-item">
-              <div class="donut-legend-item-left">
-                <span class="risk-color-dot dot-medium"></span>
-                <span>Sedang</span>
-              </div>
-              <span class="donut-legend-item-val">{{ riskBreakdown.counts.sedang }} ({{ riskBreakdown.percentages.sedang }}%)</span>
-            </div>
-            <div class="donut-legend-item">
-              <div class="donut-legend-item-left">
-                <span class="risk-color-dot dot-low"></span>
-                <span>Rendah</span>
-              </div>
-              <span class="donut-legend-item-val">{{ riskBreakdown.counts.rendah }} ({{ riskBreakdown.percentages.rendah }}%)</span>
-            </div>
-          </div>
-        </template>
-      </article>
-
-      <article class="top10-card">
-        <div class="panel-header-row">
-          <span class="panel-title">
-            <Building2 :size="15" />
-            <span>Top 10 Kalurahan Rawan</span>
-          </span>
-        </div>
-        <div class="top10-table-wrap">
-          <table class="top10-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Kalurahan</th>
-                <th>Kelas</th>
-                <th style="text-align: right">Record</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="top10KalurahanList.length === 0">
-                <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px 12px; font-size: 12px;">
-                  Data tidak tersedia untuk wilayah/periode yang dipilih.
-                </td>
-              </tr>
-              <tr
-                v-for="(item, idx) in top10KalurahanList"
-                :key="item.kalurahan"
-                title="Klik untuk zoom ke peta"
-                @click="flyToKalurahan(item.kalurahan)"
-              >
-                <td class="top10-rank-num">{{ idx + 1 }}</td>
-                <td>
-                  <span class="top10-name-cell">{{ item.kalurahan }}</span>
-                  <span class="top10-kap-sub">{{ item.kapanewon }}</span>
-                </td>
-                <td><span class="badge-risk" :class="item.badgeClass">{{ item.riskClass }}</span></td>
-                <td style="text-align: right; font-weight: 700">{{ item.recordCount }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </article>
-    </div>
-  </div>
-
-  <!-- Komponen Peta Geospasial Kabupaten Bantul (Lebar Penuh & 4 Layer Independen) -->
-  <section class="map-card full-width" aria-label="Peta Geospasial 4 Layer Independen">
-    <div class="map-topbar-multilayers">
-      <div class="map-title-wrap">
-        <span class="map-title">
-          <Layers :size="16" />
-          <span>Pemetaan Spasial 4 Layer Independen</span>
-        </span>
-        <span class="map-subtitle">{{ activeRegionName }} · Sumber API/WFS terpisah, dapat diaktifkan & diinspeksi mandiri</span>
-      </div>
-
-      <div class="map-topbar-actions">
         <button type="button" class="layer-action-btn" @click="toggleAllLayers(true)" title="Aktifkan seluruh 4 layer spasial">
           Semua Aktif
         </button>
@@ -1934,10 +2031,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="layer-chip-meta">
-          <span class="layer-meta-badge" title="Jumlah fitur">{{ layer.featureCount }} Fitur</span>
-          <span class="layer-meta-badge" title="Sistem Koordinat Spasial">{{ layer.crs }}</span>
-          <span class="layer-meta-badge layer-source-badge" :title="layer.source + ' (' + layer.typeName + ')'">
-            {{ layer.shortName }} ({{ layer.status.split(' ')[0] }})
+          <span class="layer-meta-badge" title="Jumlah fitur peta">{{ layer.featureCount }} Fitur</span>
+          <span class="layer-meta-badge" title="Periode referensi data">{{ layer.period }}</span>
+          <span class="layer-meta-badge layer-source-badge" :title="layer.source + ' (' + layer.crs + ' · ' + layer.typeName + ')'">
+            {{ layer.statusLabel }}
           </span>
         </div>
       </div>
@@ -1972,7 +2069,7 @@ onBeforeUnmount(() => {
 
         <!-- Legenda Layer 1: Curah Hujan -->
         <div v-if="effectiveLayers.rainfall" class="legend-group">
-          <span class="legend-group-title">🌧️ Curah Hujan (API Validated)</span>
+          <span class="legend-group-title">🌧️ Curah Hujan (Estimasi IDW 2025 · mm/tahun)</span>
           <div class="legend-items-row">
             <span class="legend-item"><span class="legend-dot" style="background: #1E3A8A"></span> &ge; 2.800 mm</span>
             <span class="legend-item"><span class="legend-dot" style="background: #1D4ED8"></span> 2.400–2.800</span>
@@ -2015,9 +2112,9 @@ onBeforeUnmount(() => {
 
         <!-- Legenda Layer 4: Stasiun/Pos Hujan -->
         <div v-if="effectiveLayers.stations" class="legend-group">
-          <span class="legend-group-title">📡 Stasiun Pemantau (WFS {{ activeStationFeaturesCount }} Titik)</span>
+          <span class="legend-group-title">📡 Stasiun Spasial (WFS {{ activeStationFeaturesCount }} Titik)</span>
           <div class="legend-items-row">
-            <span class="legend-item"><span class="legend-dot" style="background: #06B6D4"></span> Pos Hujan Terpetakan (Point)</span>
+            <span class="legend-item"><span class="legend-dot" style="background: #06B6D4"></span> Pos Hujan Terpetakan (9 dari 22 Indikator)</span>
           </div>
         </div>
       </div>
@@ -2027,10 +2124,16 @@ onBeforeUnmount(() => {
     <div v-if="showLayerMetadataModal" class="metadata-modal-overlay" @click.self="showLayerMetadataModal = false">
       <div class="metadata-modal-card" role="dialog" aria-modal="true" aria-label="Metadata 4 Layer Geospasial">
         <div class="modal-header">
-          <span class="modal-title"><Layers :size="16" /> Spesifikasi 4 Layer Geospasial Independen</span>
-          <button type="button" class="modal-close-btn" aria-label="Tutup" @click="showLayerMetadataModal = false">
-            <X :size="16" />
-          </button>
+          <span class="modal-title"><Layers :size="16" /> Spesifikasi Metadata Layer Geospasial</span>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; cursor: pointer;">
+              <input v-model="showOnlyActiveLayersInModal" type="checkbox" />
+              <span>Hanya Layer Aktif ({{ activeLayerMetadataList.length }})</span>
+            </label>
+            <button type="button" class="modal-close-btn" aria-label="Tutup" @click="showLayerMetadataModal = false">
+              <X :size="16" />
+            </button>
+          </div>
         </div>
         <div class="modal-body">
           <div class="metadata-table-responsive">
@@ -2038,28 +2141,40 @@ onBeforeUnmount(() => {
               <thead>
                 <tr>
                   <th>Layer</th>
-                  <th>Sumber Data</th>
-                  <th>WFS TypeName / Endpoint</th>
-                  <th>Jumlah Fitur</th>
-                  <th>Tipe Geometri</th>
-                  <th>CRS</th>
-                  <th>Status Data</th>
+                  <th>Sumber &amp; TypeName</th>
+                  <th>Periode</th>
+                  <th>Format &amp; CRS</th>
+                  <th>Satuan</th>
+                  <th>Metode Pengolahan</th>
+                  <th>Status &amp; Kategori</th>
+                  <th>Pembaruan</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="l in layerMetadataList" :key="l.key">
+                <tr v-for="l in (showOnlyActiveLayersInModal && activeLayerMetadataList.length > 0 ? activeLayerMetadataList : layerMetadataList)" :key="l.key">
                   <td>
                     <div style="display: flex; align-items: center; gap: 6px;">
                       <span class="layer-indicator-dot" :style="{ background: l.themeColor }"></span>
-                      <strong>{{ l.number }}: {{ l.title }}</strong>
+                      <strong>{{ l.number }}: {{ l.shortName }}</strong>
                     </div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">{{ l.featureCount }} Fitur &middot; {{ l.geometryType }}</div>
                   </td>
-                  <td>{{ l.source }}</td>
-                  <td><code>{{ l.typeName }}</code></td>
-                  <td><span class="badge-count">{{ l.featureCount }} Fitur</span></td>
-                  <td>{{ l.geometryType }}</td>
-                  <td><span class="badge-crs">{{ l.crs }}</span></td>
-                  <td><span class="badge-status-pill">{{ l.status }}</span></td>
+                  <td>
+                    <div>{{ l.source }}</div>
+                    <code style="font-size: 10.5px;">{{ l.typeName }}</code>
+                  </td>
+                  <td>{{ l.period }}</td>
+                  <td>
+                    <div>{{ l.dataFormat }}</div>
+                    <span class="badge-crs">{{ l.crs }}</span>
+                  </td>
+                  <td>{{ l.unit }}</td>
+                  <td style="max-width: 220px; font-size: 11.5px;">{{ l.method }}</td>
+                  <td>
+                    <span class="badge-status-pill">{{ l.status }}</span>
+                    <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 2px;">{{ l.dataCategory }}</div>
+                  </td>
+                  <td style="font-size: 11px;">{{ l.lastUpdated || 'Waktu pembaruan layer tidak tersedia' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -2080,7 +2195,9 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div class="custom-select-wrap">
+          <label for="home-station-filter" class="sr-only">Filter Stasiun Tren Curah Hujan</label>
           <select
+            id="home-station-filter"
             v-model="selectedStation"
             class="custom-select"
             style="padding: 4px 22px 4px 8px; font-size: 11px"
@@ -2105,14 +2222,23 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="!homeRainfallTrendContext.hasObservationTrend" class="empty-data-alert" style="margin: 16px; padding: 20px 14px;">
         <span style="font-size: 12px; font-weight: 700; color: #D97706;">Data observasi stasiun tidak tersedia untuk Kapanewon {{ homeRainfallTrendContext.parentKapanewon }}.</span>
-        <span class="empty-data-sub" style="font-size: 11px; margin-top: 4px;">Kapanewon ini belum memiliki stasiun/pos pengamatan tervalidasi; grafik tidak menampilkan tren observasi buatan.</span>
+        <span class="empty-data-sub" style="font-size: 11px; margin-top: 4px;">Tidak terdapat indikator observasi untuk Kapanewon {{ homeRainfallTrendContext.parentKapanewon }} pada 22 indikator API Satu Data maupun 9 titik spasial WFS; grafik tidak menampilkan tren observasi buatan.</span>
       </div>
       <div v-else class="chart-canvas-wrap">
         <canvas id="rainfall-trend-chart" aria-label="Tren Curah Hujan"></canvas>
       </div>
+      <p v-if="rainfallPartialCoverageNote" class="chart-scope-note" style="color: #B45309;">
+        {{ rainfallPartialCoverageNote }}
+      </p>
+      <p class="chart-scope-note">
+        Catatan cakupan: KPI Beranda menghitung rata-rata 22 indikator API, sedangkan grafik tren menggunakan 9 titik spasial WFS (perbedaan cakupan dapat menghasilkan angka berbeda, mis. 2022: 3.098,28 mm/tahun vs 3.121,4 mm/tahun).
+      </p>
       <div class="chart-card-foot">
-        <span>{{ homeRainfallTrendContext.foot }}</span>
-        <span>Satuan: Milimeter (mm/tahun)</span>
+        <span>{{ homeRainfallTrendContext.foot }} · Satuan: mm/tahun</span>
+        <button type="button" class="module-link-btn" @click="$emit('navigate', 'rainfall')">
+          <span>Eksplorasi Curah Hujan</span>
+          <ArrowRight :size="12" />
+        </button>
       </div>
     </article>
 
@@ -2120,7 +2246,7 @@ onBeforeUnmount(() => {
       <div class="chart-card-header">
         <div class="chart-title-group">
           <span class="chart-card-title">Estimasi Permukiman Rawan</span>
-          <span class="chart-card-sub">Dinamika luasan zona banjir 2020–2023</span>
+          <span class="chart-card-sub">Arsip luasan terdampak 2020–2023 (ha) · 75 Kalurahan</span>
         </div>
       </div>
       <div v-if="!settlementAnalysisStats.hasData" class="empty-data-alert" style="margin: 16px; padding: 20px 14px;">
@@ -2131,8 +2257,11 @@ onBeforeUnmount(() => {
         <canvas id="settlement-trend-chart" aria-label="Tren Permukiman Rawan"></canvas>
       </div>
       <div class="chart-card-foot">
-        <span>Cakupan: 75 Kalurahan Bantul</span>
-        <span>Satuan: Hektar (ha)</span>
+        <span>Arsip 75 Kalurahan · Satuan: Hektar (ha)</span>
+        <button type="button" class="module-link-btn" @click="$emit('navigate', 'geospatial')">
+          <span>Eksplorasi Permukiman</span>
+          <ArrowRight :size="12" />
+        </button>
       </div>
     </article>
 
@@ -2140,30 +2269,59 @@ onBeforeUnmount(() => {
       <div class="chart-card-header">
         <div class="chart-title-group">
           <span class="chart-card-title">Sebaran Risiko per Kapanewon</span>
-          <span class="chart-card-sub">Komposisi 17 Kapanewon menurut kelas risiko</span>
+          <span class="chart-card-sub">Komposisi 17 Kapanewon · Data statis 249 poligon TRISK</span>
         </div>
       </div>
       <div class="chart-canvas-wrap">
         <canvas id="kapanewon-stacked-chart" aria-label="Sebaran Risiko Kapanewon"></canvas>
       </div>
       <div class="chart-card-foot">
-        <span>Dataset: 249 Record Terintegrasi</span>
-        <span>Proporsi Akumulatif TRISK</span>
+        <span>Statis WFS · 3 Kelas Risiko (Tinggi/Sedang/Rendah)</span>
+        <button type="button" class="module-link-btn" @click="$emit('navigate', 'risk')">
+          <span>Eksplorasi Risiko</span>
+          <ArrowRight :size="12" />
+        </button>
       </div>
     </article>
   </section>
 
-  <!-- Cara Membaca & Batasan Data -->
-  <article class="methodology-notice-card">
-    <Info :size="18" class="methodology-icon" />
-    <div class="methodology-body">
-      <span class="methodology-title">Cara Membaca & Batasan Metodologi Dashboard</span>
-      <p class="methodology-text">
-        Visualisasi ini menyajikan data analitik historis deskriptif dan <strong>bukan sistem peramalan atau peringatan dini banjir waktu nyata</strong>.
-        Data risiko bersifat statis berdasarkan dokumen teknis tanpa dimensi waktu tahunan. Filter tahun berlaku untuk tren curah hujan (2021–2025) dan permukiman (2020–2023).
-      </p>
+  <!-- B.6 Informasi Sumber Data & Keterbatasan Sistem -->
+  <section class="sources-limitations-card" aria-label="Informasi Sumber Data dan Keterbatasan Sistem">
+    <div class="sources-lim-header">
+      <div class="exec-summary-title-wrap">
+        <Info :size="17" class="methodology-icon" />
+        <h2 class="methodology-title">Informasi Sumber Data &amp; Keterbatasan Sistem</h2>
+      </div>
+      <div class="sources-lim-actions">
+        <button type="button" class="module-link-btn" @click="$emit('navigate', 'analytics')">
+          <span>Analisis Lintas Indikator</span>
+          <ArrowRight :size="12" />
+        </button>
+        <button type="button" class="module-link-btn" @click="$emit('navigate', 'quality')">
+          <span>Buka Sumber Data</span>
+          <ArrowRight :size="12" />
+        </button>
+      </div>
     </div>
-  </article>
+
+    <div class="sources-lim-grid">
+      <div class="sources-lim-item">
+        <strong>Curah Hujan (Observasi):</strong> 22 indikator API Satu Data Bantul periode 2021–2025 (13 DPUPKP, 9 BPP) dengan 9 stasiun berkoordinat spasial WFS.
+      </div>
+      <div class="sources-lim-item">
+        <strong>Peta Curah Hujan (Estimasi IDW):</strong> Nilai per Kalurahan merupakan estimasi spasial IDW Power-2 tahun 2025 berdasarkan 8 stasiun spasial valid.
+      </div>
+      <div class="sources-lim-item">
+        <strong>Risiko Banjir (Statis):</strong> 249 poligon zona risiko dari WFS Geoportal Bantul tanpa dimensi waktu tahunan (klasifikasi 3 kelas: Tinggi, Sedang, Rendah).
+      </div>
+      <div class="sources-lim-item">
+        <strong>Permukiman Rawan (Arsip):</strong> Arsip lengkap 2020–2023 (75 Kalurahan) dan data 2024 parsial (13/17 Kapanewon). Data tahun 2026 belum tersedia.
+      </div>
+      <div class="sources-lim-item sources-lim-item-wide">
+        <strong>Keterbatasan Data &amp; Informasi:</strong> Dashboard ini belum mencakup data elevasi DEM rinci, jaringan sungai terintegrasi, data genangan aktual historis, serta belum terhubung ke sumber/API berita resmi instansi. Visualisasi bersifat historis deskriptif dan <strong>bukan sistem peringatan dini banjir waktu nyata</strong>.
+      </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
@@ -2234,5 +2392,16 @@ onBeforeUnmount(() => {
 
 .map-layer-error-badge .btn-retry-sm:hover {
   background: #DC2626;
+}
+
+.chart-scope-note {
+  margin: 0 16px 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 </style>

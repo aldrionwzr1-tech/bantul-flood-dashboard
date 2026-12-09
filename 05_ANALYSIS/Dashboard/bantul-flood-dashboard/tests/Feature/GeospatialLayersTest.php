@@ -10,18 +10,26 @@ class GeospatialLayersTest extends TestCase
     {
         $response = $this->getJson('/api/geospatial/layers');
 
+        $expectedKeys = [
+            'id', 'title', 'shortName', 'source', 'typeName', 'featureCount',
+            'status', 'statusLabel', 'dataCategory', 'period', 'dataFormat',
+            'crs', 'geometryType', 'unit', 'method', 'lastUpdated', 'endpoint', 'description',
+        ];
+
         $response->assertOk()
             ->assertJsonStructure([
                 'layers' => [
-                    'rainfall' => ['id', 'title', 'source', 'typeName', 'featureCount', 'status', 'crs', 'geometryType', 'endpoint'],
-                    'risk' => ['id', 'title', 'source', 'typeName', 'featureCount', 'status', 'crs', 'geometryType', 'endpoint'],
-                    'settlement' => ['id', 'title', 'source', 'typeName', 'featureCount', 'status', 'crs', 'geometryType', 'endpoint'],
-                    'stations' => ['id', 'title', 'source', 'typeName', 'featureCount', 'status', 'crs', 'geometryType', 'endpoint'],
+                    'rainfall' => $expectedKeys,
+                    'risk' => $expectedKeys,
+                    'settlement' => $expectedKeys,
+                    'stations' => $expectedKeys,
                 ],
             ]);
 
         $payload = $response->json();
-        $this->assertSame('VALIDATED_API', $payload['layers']['rainfall']['status']);
+        $this->assertSame('ESTIMASI_SPASIAL_IDW', $payload['layers']['rainfall']['status']);
+        $this->assertSame('2025', $payload['layers']['rainfall']['period']);
+        $this->assertSame('mm/tahun', $payload['layers']['rainfall']['unit']);
         $this->assertSame('API_PRIMARY', $payload['layers']['risk']['status']);
         $this->assertSame('API_PRIMARY', $payload['layers']['settlement']['status']);
         $this->assertSame('API_PRIMARY', $payload['layers']['stations']['status']);

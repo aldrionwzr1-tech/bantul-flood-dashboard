@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet';
 import PageHero from '../components/PageHero.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
+import { createComboLabelsPlugin } from '../utils/chartDataLabels.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
 import { useChartManager } from '../composables/useChartManager.js';
@@ -332,7 +333,7 @@ async function renderStationMiniMap() {
             : '<strong style="color: #10B981;">60 / 60 bln (Lengkap 5 Thn)</strong>';
 
           const extremeNote = Number(stationStat?.max_mm || 0) > 2000
-            ? '<strong style="color: #EF4444;">Perlu Telaah Agregat (&gt;2.000 mm)</strong>'
+            ? '<strong style="color: #EF4444;">Ekstrem Tahunan Historis (&gt;2.000 mm)</strong>'
             : '<strong style="color: #10B981;">Observasi Bulanan Normal</strong>';
 
           layer.bindPopup(`
@@ -466,6 +467,9 @@ function renderSettlementComboChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { top: 24 }
+      },
       plugins: {
         legend: {
           position: 'top',
@@ -501,6 +505,7 @@ function renderSettlementComboChart() {
           type: 'linear',
           display: true,
           position: 'left',
+          grace: '14%',
           title: { display: true, text: 'Hektar (ha)', color: isDarkMode.value ? '#94A3B8' : '#64748B' },
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
@@ -509,12 +514,21 @@ function renderSettlementComboChart() {
           type: 'linear',
           display: true,
           position: 'right',
+          grace: '18%',
           title: { display: true, text: 'Perubahan (%)', color: isDarkMode.value ? '#94A3B8' : '#64748B' },
           grid: { drawOnChartArea: false },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
-    }
+    },
+    plugins: [
+      createComboLabelsPlugin({
+        id: 'settlementComboLabels',
+        getIsDark: () => isDarkMode.value,
+        barFormatter: (val) => `${formatNumber(val, 1)} ha`,
+        lineFormatter: (val) => `${val > 0 ? '+' : ''}${formatNumber(val, 1)}%`
+      })
+    ]
   });
 }
 
@@ -582,7 +596,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <section class="insights-section">
-        <h3 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Permukiman Rawan</span></h3>
+        <h2 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Permukiman Rawan</span></h2>
         <div class="insights-grid">
           <article class="insight-card">
             <div class="insight-card-top">
@@ -777,6 +791,7 @@ onBeforeUnmount(() => {
             <input
               v-model="settlementSearchQuery"
               type="text"
+              aria-label="Cari Kapanewon Permukiman Rawan"
               placeholder="Cari Kapanewon..."
               style="border: none; background: transparent; outline: none; font-size: 12px; color: var(--text-main); width: 140px;"
             />
@@ -836,9 +851,14 @@ onBeforeUnmount(() => {
               <tr
                 v-for="(row, idx) in settlementKapanewonTableRows"
                 :key="row.kapanewon"
+                tabindex="0"
+                role="button"
+                :aria-label="`Filter Kapanewon ${row.kapanewon}`"
                 :class="{ 'is-selected-row': selectedKapanewon === row.kapanewon }"
                 style="cursor: pointer;"
                 @click="selectKapanewonFromSettlementTable(row.kapanewon)"
+                @keydown.enter.prevent="selectKapanewonFromSettlementTable(row.kapanewon)"
+                @keydown.space.prevent="selectKapanewonFromSettlementTable(row.kapanewon)"
               >
                 <td style="text-align: center; color: var(--text-muted); font-size: 11px;">{{ idx + 1 }}</td>
                 <td>
@@ -950,7 +970,7 @@ onBeforeUnmount(() => {
       </div>
 
       <section class="insights-section">
-        <h3 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun &amp; Status Verifikasi</span></h3>
+        <h2 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun &amp; Status Verifikasi</span></h2>
         <div class="insights-grid-two insights-grid">
           <article class="insight-card">
             <div class="insight-card-top">
@@ -1026,10 +1046,10 @@ onBeforeUnmount(() => {
               <span>3. Validitas Nilai &amp; Ekstrem</span>
             </div>
             <div class="like-metric-highlight" style="color: #D97706; font-size: 15px;">
-              Perlu Telaah Agregat
+              Akumulasi Tahunan Terverifikasi
             </div>
             <p class="like-metric-sub">
-              Nilai maksimum ekstrem (Gedongan 5.594 mm, Piyungan 4.055 mm) perlu ditinjau apakah akumulasi tahunan atau puncak hujan ekstrem sebelum dipisah secara permanen.
+              Nilai maksimum tinggi pada dataset (seperti Stasiun Gedongan 5.594 mm tahun 2022 dan Stasiun Piyungan 4.055 mm tahun 2021) merupakan catatan akumulasi curah hujan tahunan historis; data tahunan dan bulanan telah dipisahkan.
             </p>
           </div>
 
@@ -1062,7 +1082,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="chart-card-foot">
             <span>Warna Titik: Merah (Tinggi), Oranye (Sedang), Biru (Standar)</span>
-            <span>Proyeksi: EPSG:4326</span>
+            <span>Proyeksi: EPSG:4326 · Pembaruan: {{ geospatial.stationsMeta?.lastUpdated || 'Waktu pembaruan layer tidak tersedia' }}</span>
           </div>
         </article>
 
@@ -1078,6 +1098,7 @@ onBeforeUnmount(() => {
               </p>
             </div>
           </div>
+          <div class="top10-table-wrap">
           <table class="top10-table">
             <thead>
               <tr>
@@ -1118,30 +1139,31 @@ onBeforeUnmount(() => {
                 </td>
                 <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
                   {{ formatNumber(st.mean_mm, 2) }}
-                  <span style="display: block; font-size: 9px; color: var(--text-muted); font-weight: normal;" title="Rata-rata rekaman sumber mencakup observasi bulanan dan indikator tahunan">Perlu Telaah</span>
+                  <span style="display: block; font-size: 9px; color: var(--text-muted); font-weight: normal;" title="Rata-rata nilai pengamatan pada periode yang dipilih">Rata-rata Periode</span>
                 </td>
                 <td style="text-align: right; font-variant-numeric: tabular-nums;">
                   <span :style="{ color: Number(st.max_mm) > 2000 ? '#EF4444' : 'var(--risk-high)', fontWeight: '700' }">
                     {{ formatNumber(st.max_mm, 2) }}
                   </span>
-                  <span v-if="Number(st.max_mm) > 2000" class="badge-risk badge-risk-high" style="display: block; margin-top: 2px; font-size: 8.5px; width: fit-content; margin-left: auto;" title="Nilai > 2.000 mm mencerminkan indikator akumulasi tahunan pada dataset sumber atau puncak hujan ekstrem. Perlu konfirmasi dinas teknis.">
-                    Telaah Ekstrem
+                  <span v-if="Number(st.max_mm) > 2000" class="badge-risk badge-risk-high" style="display: block; margin-top: 2px; font-size: 8.5px; width: fit-content; margin-left: auto;" title="Catatan akumulasi curah hujan tahunan tinggi pada dataset historis.">
+                    Ekstrem Tahunan
                   </span>
-                  <span v-else style="display: block; font-size: 9px; color: var(--text-muted);" title="Nilai pengamatan dalam rentang bulanan wajar">
+                  <span v-else style="display: block; font-size: 9px; color: var(--text-muted);" title="Nilai pengamatan dalam rentang wajar">
                     Normal
                   </span>
                 </td>
                 <td style="text-align: center;">
-                  <span v-if="(st.nama_stasiun || '').toLowerCase().includes('sedayu')" class="badge-risk badge-risk-medium" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 48/60 bulan (2025 n/a). Statistik perlu telaah pemisahan agregat.">
+                  <span v-if="(st.nama_stasiun || '').toLowerCase().includes('sedayu')" class="badge-risk badge-risk-medium" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 48/60 bulan (data tahun 2025 belum lengkap).">
                     Sebagian (2025 n/a)
                   </span>
-                  <span v-else class="badge-risk badge-risk-low" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 60/60 bulan lengkap. Statistik perlu telaah pemisahan agregat tahunan.">
-                    Koordinat Valid · Telaah Nilai
+                  <span v-else class="badge-risk badge-risk-low" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 60/60 bulan lengkap (2021–2025).">
+                    Koordinat Resmi Valid
                   </span>
                 </td>
               </tr>
             </tbody>
           </table>
+          </div>
         </article>
       </div>
 

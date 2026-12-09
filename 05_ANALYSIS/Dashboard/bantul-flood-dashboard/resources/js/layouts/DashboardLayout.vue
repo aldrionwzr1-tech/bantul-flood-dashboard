@@ -60,8 +60,6 @@ const emit = defineEmits([
   'update:sidebarOpen',
   'logo-error',
   'toggle-theme',
-  'year-change',
-  'kapanewon-change',
   'retry'
 ]);
 
@@ -100,17 +98,19 @@ defineExpose({
 
     <!-- Main Application Shell -->
     <main class="main-shell">
-      <!-- Top Header Bar (Dinamis Sesuai Halaman) -->
+      <!-- Top Header Bar (Navigasi Utama & Kontrol Halaman) -->
       <Navbar
         :active-view="activeView"
         :active-title="activeTitle"
-        :year-list="yearList"
+        :modules="modules"
+        :logo-url="logoUrl"
+        :logo-error="logoError"
         :valid-kal-geo="validKalGeo"
         :total-kal="totalKal"
+        @navigate="$emit('navigate', $event)"
+        @logo-error="$emit('logo-error')"
         @open-sidebar="$emit('update:sidebarOpen', true)"
         @toggle-theme="$emit('toggle-theme')"
-        @year-change="$emit('year-change')"
-        @kapanewon-change="$emit('kapanewon-change')"
       />
 
       <!-- Page Content Wrapper -->

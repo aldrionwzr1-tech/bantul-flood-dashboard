@@ -256,20 +256,37 @@ class DashboardController extends Controller
 
     public function getLayersMetadata(): array
     {
+        $idwLastUpdated = null;
+        try {
+            $idwGen = \App\Models\FactCurahHujanInterpolasi::query()->max('generated_at');
+            if ($idwGen) {
+                $idwLastUpdated = (string) $idwGen;
+            }
+        } catch (\Throwable) {
+            $idwLastUpdated = null;
+        }
+
         return [
             'rainfall' => [
                 'id' => 'rainfall',
-                'title' => 'Layer 1 — Curah Hujan',
-                'shortName' => 'Curah Hujan',
+                'title' => 'Layer 1 — Estimasi Curah Hujan Wilayah',
+                'shortName' => 'Curah Hujan (IDW)',
                 'source' => 'API Satu Data Bantul (data.bantulkab.go.id)',
                 'sourceUrl' => 'https://data.bantulkab.go.id',
-                'typeName' => 'satu_data:curah_hujan_bulanan',
+                'typeName' => 'derived:idw_curah_hujan_tahunan_2025',
                 'featureCount' => 75,
-                'status' => 'VALIDATED_API',
+                'status' => 'ESTIMASI_SPASIAL_IDW',
+                'statusLabel' => 'Estimasi Spasial IDW',
+                'dataCategory' => 'Hasil Pemodelan / Estimasi Spasial',
+                'period' => '2025',
+                'dataFormat' => 'Vector (GeoJSON)',
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'MultiPolygon',
+                'unit' => 'mm/tahun',
+                'method' => 'Interpolasi IDW Power-2 menggunakan 8 stasiun spasial valid tahun 2025',
+                'lastUpdated' => $idwLastUpdated,
                 'endpoint' => '/api/geospatial/layers/rainfall',
-                'description' => 'Estimasi curah hujan tahunan (mm) per 75 Kalurahan berdasarkan interpolasi spasial 9 stasiun pemantau.',
+                'description' => 'Estimasi spasial curah hujan tahunan tahun 2025 (mm/tahun) per 75 Kalurahan hasil interpolasi IDW Power-2 dari 8 stasiun spasial valid (bukan pengukuran langsung pada setiap Kalurahan).',
             ],
             'risk' => [
                 'id' => 'risk',
@@ -280,10 +297,17 @@ class DashboardController extends Controller
                 'typeName' => 'geonode:trisk_banjir',
                 'featureCount' => 249,
                 'status' => 'API_PRIMARY',
+                'statusLabel' => 'Data Statis WFS',
+                'dataCategory' => 'Hasil Pemodelan / Zonasi Statis',
+                'period' => 'Statis (tanpa tahun referensi)',
+                'dataFormat' => 'Vector (GeoJSON)',
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'MultiPolygon',
+                'unit' => 'Skor / Kelas Risiko (TRISK 2–6), Luas (ha)',
+                'method' => 'Zonasi poligon mikro langsung dari GeoServer WFS tanpa deduplikasi',
+                'lastUpdated' => null,
                 'endpoint' => '/api/geospatial/layers/risk',
-                'description' => '249 zona poligon tingkat risiko banjir (grain poligon zona risiko, tanpa deduplikasi).',
+                'description' => '249 zona poligon tingkat risiko banjir dari WFS Geoportal Bantul (data statis tanpa tahun referensi, grain poligon zona risiko).',
             ],
             'settlement' => [
                 'id' => 'settlement',
@@ -294,24 +318,38 @@ class DashboardController extends Controller
                 'typeName' => 'statistik:stk_Luas_kwsn_permukiman_rwn_bnjr_mnrt_kalurahan',
                 'featureCount' => 75,
                 'status' => 'API_PRIMARY',
+                'statusLabel' => 'Data Historis & Berjalan',
+                'dataCategory' => 'Data Historis & Analisis Statistik Resmi',
+                'period' => 'Arsip 2020–2023; Data Berjalan 2024',
+                'dataFormat' => 'Vector (GeoJSON)',
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'MultiPolygon',
+                'unit' => 'Hektar (ha)',
+                'method' => 'Agregasi luas kawasan permukiman rawan banjir menurut 75 Kalurahan (WFS statistik)',
+                'lastUpdated' => null,
                 'endpoint' => '/api/geospatial/layers/settlement',
-                'description' => 'Luas kawasan permukiman rawan banjir menurut 75 Kalurahan Kabupaten Bantul tervalidasi 100%.',
+                'description' => 'Luas kawasan permukiman rawan banjir menurut 75 Kalurahan Kabupaten Bantul (arsip historis 2020–2023 dan data berjalan terbaru 2024).',
             ],
             'stations' => [
                 'id' => 'stations',
-                'title' => 'Layer 4 — Stasiun/Pos Hujan',
+                'title' => 'Layer 4 — Stasiun Hujan Spasial',
                 'shortName' => 'Stasiun Hujan',
                 'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
                 'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
                 'typeName' => 'geonode:poshujan_pt_5k',
                 'featureCount' => 9,
                 'status' => 'API_PRIMARY',
+                'statusLabel' => 'Titik Referensi Aktual',
+                'dataCategory' => 'Data Referensi Lokasi Aktual',
+                'period' => 'Statis (lokasi titik pengamatan)',
+                'dataFormat' => 'Vector (GeoJSON)',
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'Point',
+                'unit' => 'Koordinat Geografis (WGS 84)',
+                'method' => '9 titik spasial resmi WFS (bagian dari 22 indikator observasi API Satu Data)',
+                'lastUpdated' => null,
                 'endpoint' => '/api/geospatial/layers/stations',
-                'description' => '9 titik sebaran pos dan stasiun pemantau curah hujan terpetakan spasial.',
+                'description' => '9 titik stasiun/pos hujan berkoordinat spasial WFS Geoportal (berbeda dari total 22 indikator observasi curah hujan pada API Satu Data Bantul).',
             ],
         ];
     }

@@ -46,7 +46,7 @@ const defaultMenus = [
   { id: 'overview', label: 'Beranda', icon: Activity, aliases: ['overview'] },
   { id: 'risk', label: 'Risiko Banjir', icon: ShieldAlert, aliases: ['risk'] },
   { id: 'rainfall', label: 'Curah Hujan', icon: CloudRain, aliases: ['rainfall'] },
-  { id: 'geospatial', label: 'Peta Geospasial', icon: MapPinned, aliases: ['geospatial', 'settlement', 'stations'] },
+  { id: 'geospatial', label: 'Permukiman Rawan', icon: MapPinned, aliases: ['geospatial', 'settlement', 'stations'] },
   { id: 'analytics', label: 'Analisis Data', icon: GitFork, aliases: ['analytics', 'relation'] },
   { id: 'quality', label: 'Sumber Data', icon: Database, aliases: ['quality', 'about'] }
 ];
@@ -83,7 +83,14 @@ function handleNavigate(id) {
         class="sidebar-brand-wallpaper-strip"
         :style="{ backgroundImage: `url('${wallpaperUrl}')` }"
       ></div>
-      <a class="brand-wrapper" href="#" @click.prevent="handleNavigate('overview')">
+      <a
+        class="brand-wrapper"
+        :class="{ 'is-active': activeView === 'executive-summary' }"
+        :aria-current="activeView === 'executive-summary' ? 'page' : undefined"
+        title="Buka Ringkasan Eksekutif Bantul Flood Intelligence"
+        href="#"
+        @click.prevent="handleNavigate('executive-summary')"
+      >
         <!-- Logo with Error Fallback "BF" (52x52px, rounded 12px, 12% bg) -->
         <img
           v-if="!logoError"

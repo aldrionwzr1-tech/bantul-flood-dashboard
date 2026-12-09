@@ -79,42 +79,49 @@ const heroMetricsAbout = computed(() => [
               <td>Geoportal BPBD / Pemkab Bantul</td>
               <td>WFS 1.0.0 (OWS GeoServer GeoJSON)</td>
               <td>EPSG:4326 (WGS 84 Poligon)</td>
-              <td><span class="badge-status-pill badge-status-primary">API_PRIMARY (WFS)</span></td>
+              <td><span class="badge-status-pill badge-status-primary">Sumber Peta WFS (API_PRIMARY)</span></td>
             </tr>
             <tr>
               <td><strong>geonode:poshujan_pt_5k</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Sebaran Pos Pemantau Hujan Spasial</span></td>
               <td>Geoportal DPUPKP / Pemkab Bantul</td>
               <td>WFS 1.0.0 (OWS GeoServer GeoJSON)</td>
               <td>EPSG:4326 (9 Titik Koordinat Resmi)</td>
-              <td><span class="badge-status-pill badge-status-primary">API_PRIMARY (WFS)</span></td>
+              <td><span class="badge-status-pill badge-status-primary">Sumber Peta WFS (API_PRIMARY)</span></td>
             </tr>
             <tr>
-              <td><strong>satu_data:curah_hujan_bulanan</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Deret Waktu Curah Hujan Bulanan &amp; Tahunan</span></td>
-              <td>Portal Satu Data Bantul (DPUPKP &amp; BPP/DKPP)</td>
-              <td>REST API / Tabular Series (data.bantulkab.go.id)</td>
-              <td>Tabular Observasi (22 Pos: 9 Terpetakan, 13 Non-Koordinat)</td>
-              <td><span class="badge-status-pill badge-status-validated">VALIDATED_API</span></td>
+              <td><strong>satu_data:curah_hujan_bulanan</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Deret Waktu Curah Hujan Bulanan &amp; Tahunan (API: data.bantulkab.go.id/api/indikator)</span></td>
+              <td>Portal Satu Data Bantul (13 Indikator DPUPKP &amp; 9 Indikator BPP)</td>
+              <td>REST API JSON (Sumber Mentah) &rarr; Tabel Tervalidasi (2021–2025)</td>
+              <td>Tabular Observasi (22 Indikator: 9 Terpetakan WFS, 13 Non-Koordinat)</td>
+              <td><span class="badge-status-pill badge-status-validated">Data API Tervalidasi (VALIDATED_API)</span></td>
             </tr>
             <tr>
               <td><strong>dim_wilayah (Master Wilayah Terstandarisasi)</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Registri Baku 75 Kalurahan &amp; 17 Kapanewon</span></td>
               <td>Ekstraksi Fitur WFS Risiko &amp; Standarisasi BPS/Pemkab</td>
               <td>In-Memory Master Registry (Backend Service)</td>
               <td>Tabular Administrasi (Kode &amp; Toponimi Baku)</td>
-              <td><span class="badge-status-pill badge-status-standardized">TERSTANDARISASI</span></td>
+              <td><span class="badge-status-pill badge-status-standardized">Wilayah Terstandarisasi</span></td>
             </tr>
             <tr>
               <td><strong>statistik:stk_Luas_kwsn_permukiman_rwn_bnjr_mnrt_kalurahan</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Kawasan Permukiman Rawan Banjir Kalurahan</span></td>
               <td>Geoportal DPUPKP Kabupaten Bantul</td>
               <td>WFS 1.0.0 (OWS GeoServer GeoJSON)</td>
               <td>EPSG:4326 (75 Kalurahan Valid 100%)</td>
-              <td><span class="badge-status-pill badge-status-primary">API_PRIMARY (WFS)</span></td>
+              <td><span class="badge-status-pill badge-status-primary">Sumber Peta WFS (API_PRIMARY)</span></td>
+            </tr>
+            <tr>
+              <td><strong>derived:idw_curah_hujan_tahunan_2025</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Estimasi Spasial Curah Hujan IDW 2025 (Hasil Olahan — Bukan Pengukuran Langsung)</span></td>
+              <td>Olahan Internal (Input: API Satu Data Bantul &amp; 8 Stasiun Spasial Valid WFS 2025)</td>
+              <td>Interpolasi Spasial IDW Power-2 (Output: 75 Kalurahan, Periode 2025)</td>
+              <td>EPSG:4326 (75 Poligon Kalurahan, mm/tahun)</td>
+              <td><span class="badge-status-pill badge-status-bridge">Hasil Olahan Estimasi (ESTIMASI_SPASIAL_IDW)</span></td>
             </tr>
             <tr>
               <td><strong>integrated_risk_settlement_bridge</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Penyesuaian Relasi Risiko Zonasi Mikro ke Kalurahan</span></td>
               <td>Pipeline Integrasi Bantul Flood Intelligence (Diskominfo)</td>
               <td>Cross-Sector Relational Bridge (In-Memory Join)</td>
               <td>Atribut Validasi (Unit Analisis Zonasi Mikro)</td>
-              <td><span class="badge-status-pill badge-status-bridge">STAGE_3_INTEGRATED</span></td>
+              <td><span class="badge-status-pill badge-status-bridge">Integrasi Lintas Sektor (STAGE_3_INTEGRATED)</span></td>
             </tr>
           </tbody>
         </table>
@@ -141,17 +148,25 @@ const heroMetricsAbout = computed(() => [
               <td><strong>Indikator TRISK Banjir</strong></td>
               <td>Kajian Risiko Statis BPBD</td>
               <td>Skor Indeks (1–3 Kategori; 1.0–5.0 Komposit)</td>
-              <td>249 Zonasi Mikro (Mencakup 72 Kalurahan)</td>
-              <td>249/249 Fitur Geometri Valid (3 Kalurahan Tanpa Rekaman Risiko BPBD)</td>
+              <td>249 Zonasi Mikro (Mencakup 75 Kalurahan)</td>
+              <td>249/249 Fitur Geometri Valid (Mencakup 75 Kalurahan)</td>
               <td><span class="badge-status-pill badge-status-bridge">Lulus Skema &amp; WFS (QC_ONLY)</span></td>
             </tr>
             <tr>
               <td><strong>Curah Hujan Bulanan &amp; Tahunan</strong></td>
-              <td>2021–2025 (5 Tahun Observasi)</td>
+              <td>2021–2025 (5 Tahun Observasi · Data 2026 Belum Tersedia)</td>
               <td>Milimeter (mm)</td>
-              <td>22 Pos Observasi (1.320 Titik Data Bulanan)</td>
-              <td>22 Pos Observasi (9 Stasiun Terpetakan Spasial, 13 Pos Non-Koordinat)</td>
-              <td><span class="badge-status-pill badge-status-validated">Lulus Validasi Numerik API</span></td>
+              <td>22 Indikator API (13 DPUPKP, 9 BPP) · 1.430 Total Record (1.320 Bulanan, 110 Tahunan)</td>
+              <td>1.430 total record = 1.064 data valid (termasuk 111 nilai nol valid, bukan kategori terpisah) + 366 data NULL/no-data · 9 berkoordinat WFS</td>
+              <td><span class="badge-status-pill badge-status-validated">Data API Tervalidasi (Sumber Observasi)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Estimasi Spasial Curah Hujan IDW 2025</strong><br><span style="font-size: 10.5px; color: var(--text-muted);"><code>derived:idw_curah_hujan_tahunan_2025</code></span></td>
+              <td>2025 (Estimasi Tahunan)</td>
+              <td>Milimeter/tahun (mm/tahun)</td>
+              <td>75 Kalurahan (Input Spasial: 8 Stasiun Valid 2025)</td>
+              <td>75/75 Kalurahan terestimasi IDW Power-2 (bukan pengukuran sensor langsung pada setiap Kalurahan)</td>
+              <td><span class="badge-status-pill badge-status-bridge">Hasil Olahan / Estimasi Spasial IDW</span></td>
             </tr>
             <tr>
               <td><strong>Kawasan Permukiman Rawan</strong></td>
@@ -385,6 +400,15 @@ const heroMetricsAbout = computed(() => [
             <div class="limitation-text">
               <strong>Bukan Batas Administrasi Hukum atau Kajian Lapangan Mikro</strong>
               <p>Poligon 249 zona risiko mikro difungsikan sebagai unit kontrol kualitas analitik (QC_ONLY) dan tidak menggantikan batas peta administrasi hukum wilayah maupun survei teknis tapak lapangan.</p>
+            </div>
+          </div>
+          <div class="limitation-item is-negative">
+            <span class="limitation-idx">!</span>
+            <div class="limitation-text">
+              <strong>Keterbatasan Cakupan &amp; Ketersediaan Data Saat Ini</strong>
+              <p>
+                Pada kondisi ketersediaan data saat ini: (1) data curah hujan tahun <strong>2026 belum tersedia</strong>; (2) data permukiman <strong>2024 baru mencakup 13 dari 17 Kapanewon</strong>, sementara 4 Kapanewon masih menunggu survei (<strong>Dlingo, Piyungan, Pleret, dan Sedayu</strong>); (3) data risiko banjir tidak memiliki dimensi tahun (statis); (4) hanya <strong>9 dari 22 indikator API</strong> curah hujan yang memiliki titik spasial WFS, dan interpolasi <strong>IDW 2025 menggunakan 8 stasiun valid</strong>; serta (5) saat ini <strong>belum tersedia</strong> data <strong>DEM/elevasi</strong>, <strong>data genangan banjir aktual historis</strong>, <strong>jaringan sungai terintegrasi</strong>, dan <strong>telemetri debit sungai</strong>.
+              </p>
             </div>
           </div>
         </div>

@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageHero from '../components/PageHero.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
 import { createBarLabelsPlugin, createDonutLabelsPlugin } from '../utils/chartDataLabels.js';
+import SourceMeta from '../components/SourceMeta.vue';
+import { buildRiskAnalysisStats } from '../utils/riskAnalysisStats.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
 import { useChartManager } from '../composables/useChartManager.js';
@@ -22,10 +24,6 @@ const props = defineProps({
   wallpaperUrl: {
     type: String,
     default: '/images/Wallpaper%20Wisata%20Bantul.jpg'
-  },
-  riskAnalysisStats: {
-    type: Object,
-    required: true
   }
 });
 
@@ -37,11 +35,7 @@ const RISK_CHART_IDS = [
 
 const { sources } = useDashboardData();
 const {
-  selectedKapanewon,
-  selectedKalurahan,
-  selectedRiskClasses,
-  kapanewonList,
-  activeRegionName
+  kapanewonList
 } = useDashboardFilters();
 const { replaceChart, destroyChart } = useChartManager();
 const { isDarkMode } = useTheme();
@@ -51,15 +45,58 @@ const searchRiskText = ref('');
 const sortRiskBy = ref('records'); // 'records' | 'score' | 'high_records' | 'name'
 const filterRiskClass = ref('all'); // 'all' | 'high' | 'medium' | 'low'
 const filterRiskKapanewon = ref('all'); // 'all' | kapanewonName
+const filterRiskKalurahan = ref('all'); // 'all' | kalurahanName
+
+const localRegionName = computed(() => {
+  if (filterRiskKalurahan.value !== 'all') return `Kalurahan ${filterRiskKalurahan.value}`;
+  if (filterRiskKapanewon.value !== 'all') return `Kapanewon ${filterRiskKapanewon.value}`;
+
+  return 'Kabupaten Bantul';
+});
+
+// Filter wilayah LOKAL halaman Risiko Banjir (tidak menyentuh filter global).
+const localRiskRecords = computed(() => {
+  let records = sources.value.riskRecords ?? [];
+  if (filterRiskKapanewon.value !== 'all') {
+    records = records.filter(r => normKey(r.kecamatan) === normKey(filterRiskKapanewon.value));
+  }
+  if (filterRiskKalurahan.value !== 'all') {
+    records = records.filter(r => normKey(r.desa) === normKey(filterRiskKalurahan.value));
+  }
+
+  return records;
+});
+
+const riskAnalysisStats = computed(() => buildRiskAnalysisStats(localRiskRecords.value));
+
+const riskKalurahanFilterOptions = computed(() => {
+  const rows = riskKalurahanList.value ?? [];
+  const filtered = filterRiskKapanewon.value === 'all'
+    ? rows
+    : rows.filter(r => normKey(r.kapanewon) === normKey(filterRiskKapanewon.value));
+
+  return [...new Set(filtered.map(r => r.kalurahan))].sort((a, b) => a.localeCompare(b, 'id-ID'));
+});
+
+watch(filterRiskKapanewon, () => {
+  if (filterRiskKalurahan.value !== 'all' && ! riskKalurahanFilterOptions.value.includes(filterRiskKalurahan.value)) {
+    filterRiskKalurahan.value = 'all';
+  }
+});
+
+function resetRiskLocalFilters() {
+  filterRiskKapanewon.value = 'all';
+  filterRiskKalurahan.value = 'all';
+}
 
 const heroMetricsRisk = computed(() => {
-  const stats = props.riskAnalysisStats;
+  const stats = riskAnalysisStats.value;
   if (!stats || !stats.hasData) {
     return [
       {
         label: 'Jumlah Record Sumber',
         value: 'Data tidak tersedia',
-        note: `Tidak ada data risiko di ${activeRegionName.value}`
+        note: `Tidak ada data risiko di ${localRegionName.value}`
       },
       {
         label: 'Wilayah Unik',
@@ -83,7 +120,7 @@ const heroMetricsRisk = computed(() => {
     {
       label: 'Jumlah Record Sumber',
       value: `${stats.totalRecords} Record`,
-      note: selectedKalurahan.value !== 'all' ? `Kalurahan ${selectedKalurahan.value}` : selectedKapanewon.value !== 'all' ? `Kapanewon ${selectedKapanewon.value}` : '249 Poligon Mikro (Grain Spasial)'
+      note: filterRiskKalurahan.value !== 'all' ? `Kalurahan ${filterRiskKalurahan.value}` : filterRiskKapanewon.value !== 'all' ? `Kapanewon ${filterRiskKapanewon.value}` : '249 Poligon Mikro (Grain Spasial)'
     },
     {
       label: 'Wilayah Unik',
@@ -178,14 +215,8 @@ const filteredRiskTableList = computed(() => {
     result = result.filter(r => r.riskClass === 'Rendah');
   }
 
-  if (selectedRiskClasses.value.length < 3) {
-    result = result.filter(r => selectedRiskClasses.value.includes(r.riskClass));
-  }
-
-  if (selectedKalurahan.value !== 'all') {
-    result = result.filter(r => normKey(r.kalurahan) === normKey(selectedKalurahan.value));
-  } else if (selectedKapanewon.value !== 'all') {
-    result = result.filter(r => normKey(r.kapanewon) === normKey(selectedKapanewon.value));
+  if (filterRiskKalurahan.value !== 'all') {
+    result = result.filter(r => normKey(r.kalurahan) === normKey(filterRiskKalurahan.value));
   } else if (kapFilter && kapFilter !== 'all') {
     result = result.filter(r => r.kapanewon.toLowerCase() === kapFilter.toLowerCase());
   }
@@ -217,7 +248,7 @@ function destroyRiskCharts() {
 }
 
 function renderRiskDetailCharts() {
-  const stats = props.riskAnalysisStats;
+  const stats = riskAnalysisStats.value;
   if (!stats || !stats.totalRecords) {
     destroyRiskCharts();
     return;
@@ -391,7 +422,7 @@ onMounted(() => {
 });
 
 watch(
-  [() => props.riskAnalysisStats, isDarkMode],
+  [riskAnalysisStats, isDarkMode],
   () => {
     nextTick(() => {
       renderRiskDetailCharts();
@@ -421,7 +452,7 @@ onBeforeUnmount(() => {
       <span>Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
     </div>
     <p class="empty-data-sub">
-      Tidak ditemukan catatan risiko banjir untuk {{ activeRegionName }}.
+      Tidak ditemukan catatan risiko banjir untuk {{ localRegionName }}.
     </p>
   </div>
 
@@ -577,6 +608,7 @@ onBeforeUnmount(() => {
         <div class="chart-canvas-wrap">
           <canvas id="risk-class-distribution-chart" aria-label="Grafik Distribusi Kelas Risiko"></canvas>
         </div>
+        <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:trisk_banjir" period="Data statis" style="margin-top: 8px;" />
         <div class="trisk-breakdown-chips">
           <span class="trisk-chip" title="Kelas Risiko Tinggi (TRISK 5 & 6)">
             <span class="risk-color-dot dot-high"></span>
@@ -607,6 +639,7 @@ onBeforeUnmount(() => {
         <div class="chart-canvas-wrap">
           <canvas id="risk-kapanewon-ranking-chart" aria-label="Grafik Peringkat Rata-rata TRISK"></canvas>
         </div>
+        <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:trisk_banjir" period="Data statis" style="margin-top: 8px;" />
       </article>
 
       <!-- Grafik 3: Jumlah Record Sumber per Kapanewon (Q1) -->
@@ -623,6 +656,7 @@ onBeforeUnmount(() => {
         <div class="chart-canvas-wrap">
           <canvas id="risk-kapanewon-records-chart" aria-label="Grafik Record per Kapanewon"></canvas>
         </div>
+        <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:trisk_banjir" period="Data statis" style="margin-top: 8px;" />
       </article>
     </div>
 
@@ -729,6 +763,16 @@ onBeforeUnmount(() => {
             <option value="all">Semua Kapanewon (17)</option>
             <option v-for="k in kapanewonList" :key="k" :value="k">{{ k }}</option>
           </select>
+
+          <label for="risk-kalurahan-filter" class="sr-only">Filter Wilayah Kalurahan Risiko Banjir</label>
+          <select id="risk-kalurahan-filter" v-model="filterRiskKalurahan" class="custom-select" style="padding: 5px 22px 5px 10px;">
+            <option value="all">Semua Kalurahan{{ filterRiskKapanewon !== 'all' ? ` (${riskKalurahanFilterOptions.length})` : '' }}</option>
+            <option v-for="k in riskKalurahanFilterOptions" :key="k" :value="k">{{ k }}</option>
+          </select>
+
+          <button type="button" class="filter-pill-btn" @click="resetRiskLocalFilters">
+            Reset Filter
+          </button>
 
           <label for="risk-sort-by" class="sr-only">Urutkan Tabel Risiko Banjir</label>
           <select id="risk-sort-by" v-model="sortRiskBy" class="custom-select" style="padding: 5px 22px 5px 10px;">

@@ -335,7 +335,7 @@ ls -la /var/run/php/php8.3-fpm.sock
 # Test PHP
 sudo -u www-data php8.3 -r "echo 'PHP OK';"
 
-# Test koneksi database SQLite
+# Test koneksi database (PostgreSQL/PostGIS)
 sudo -u www-data php8.3 artisan tinker --execute="echo DB::connection()->getPdo() ? 'DB OK' : 'FAIL';"
 ```
 

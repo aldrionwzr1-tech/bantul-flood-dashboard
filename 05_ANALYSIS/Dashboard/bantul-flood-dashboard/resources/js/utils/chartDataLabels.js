@@ -1,4 +1,5 @@
-import { formatNumber } from './formatters';
+import { formatNumber } from './formatters.js';
+import { clampLabelX } from './chartMath.js';
 
 function resolveColor(isDark, lightColor = '#0F172A', darkColor = '#F8FAFC') {
   return isDark ? darkColor : lightColor;
@@ -146,9 +147,15 @@ export function createBarLabelsPlugin({
           } else {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
-            ctx.fillStyle = textColor;
+            const textWidth = ctx.measureText(label).width;
+            const xPos = clampLabelX(bar.x, textWidth, chartArea);
             const yPos = Math.max(chartArea.top + 10, bar.y - 5);
-            ctx.fillText(label, bar.x, yPos);
+
+            // Latar pill agar label tetap terbaca di atas batang/gridline.
+            ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)';
+            ctx.fillRect(xPos - textWidth / 2 - 2, yPos - 11, textWidth + 4, 12);
+            ctx.fillStyle = textColor;
+            ctx.fillText(label, xPos, yPos);
           }
         });
       });
@@ -304,6 +311,7 @@ export function createComboLabelsPlugin({
   getIsDark = () => false,
   barFormatter = (val) => `${formatNumber(val, 1)} ha`,
   lineFormatter = (val) => `${val > 0 ? '+' : ''}${formatNumber(val, 1)}%`,
+  barPosition = 'above',
 } = {}) {
   return {
     id,
@@ -311,7 +319,7 @@ export function createComboLabelsPlugin({
       const { ctx, chartArea } = chart;
       const isDark = Boolean(getIsDark());
       const textColor = resolveColor(isDark);
-      const pillBg = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+      const pillBg = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.95)';
 
       ctx.save();
       ctx.font = '700 10.5px Inter, system-ui, sans-serif';
@@ -328,19 +336,24 @@ export function createComboLabelsPlugin({
           const val = Number(raw);
           const label = barFormatter(val, idx);
           const barH = Math.abs(bar.base - bar.y);
+          const textW = ctx.measureText(label).width;
+          const x = Math.min(Math.max(bar.x, chartArea.left + textW / 2 + 3), chartArea.right - textW / 2 - 3);
 
-          if (barH >= 24) {
+          if (barPosition !== 'above' && barH >= 24) {
             ctx.textBaseline = 'top';
             ctx.fillStyle = '#FFFFFF';
             const yInside = bar.y + 6;
-            ctx.fillText(label, bar.x, yInside);
-            barLabelBoxes.push({ x: bar.x, y: yInside + 6 });
+            ctx.fillText(label, x, yInside);
+            barLabelBoxes.push({ x, y: yInside + 6 });
           } else {
+            // Label luas selalu di atas batang dengan latar pill agar tidak menabrak warna batang.
+            const yAbove = Math.max(chartArea.top + 12, bar.y - 6);
             ctx.textBaseline = 'bottom';
+            ctx.fillStyle = pillBg;
+            ctx.fillRect(x - textW / 2 - 3, yAbove - 12, textW + 6, 13);
             ctx.fillStyle = textColor;
-            const yAbove = Math.max(chartArea.top + 12, bar.y - 4);
-            ctx.fillText(label, bar.x, yAbove);
-            barLabelBoxes.push({ x: bar.x, y: yAbove - 6 });
+            ctx.fillText(label, x, yAbove);
+            barLabelBoxes.push({ x, y: yAbove - 6 });
           }
         });
       }
@@ -354,24 +367,25 @@ export function createComboLabelsPlugin({
           const val = Number(raw);
           const label = lineFormatter(val, idx);
           const textW = ctx.measureText(label).width;
+          const x = Math.min(Math.max(pt.x, chartArea.left + textW / 2 + 4), chartArea.right - textW / 2 - 4);
 
-          let y = pt.y - 9;
+          let y = pt.y - 12;
           if (y < chartArea.top + 12) {
             y = pt.y + 18;
           }
           const nearBarLabel = barLabelBoxes.some(
-            (b) => Math.abs(b.x - pt.x) < 30 && Math.abs(b.y - y) < 14
+            (b) => Math.abs(b.x - x) < 34 && Math.abs(b.y - y) < 16
           );
           if (nearBarLabel) {
-            y = pt.y < chartArea.top + 36 ? pt.y + 19 : pt.y - 16;
+            y = pt.y < chartArea.top + 40 ? pt.y + 22 : pt.y - 18;
           }
 
           ctx.fillStyle = pillBg;
-          ctx.fillRect(pt.x - textW / 2 - 3, y - 11, textW + 6, 13);
+          ctx.fillRect(x - textW / 2 - 3, y - 11, textW + 6, 13);
 
           ctx.textBaseline = 'bottom';
           ctx.fillStyle = isDark ? '#FCA5A5' : '#DC2626';
-          ctx.fillText(label, pt.x, y);
+          ctx.fillText(label, x, y);
         });
       }
 

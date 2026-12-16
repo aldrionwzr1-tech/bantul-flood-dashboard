@@ -152,3 +152,78 @@ export function clearGeospatialCache(layerKey = null) {
 export function getGeospatialCache(layerKey) {
   return layerGeoJsonCache[layerKey];
 }
+
+/**
+ * Mengirim permintaan pembaruan data manual.
+ * Tidak melakukan sinkronisasi di sisi klien; hanya memanggil endpoint backend.
+ */
+export async function triggerDataUpdate(sources = ['rainfall', 'wfs'], options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  };
+  if (options.token) {
+    headers['X-Update-Token'] = String(options.token);
+  }
+
+  try {
+    const res = await fetch('/api/data-sources/update', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sources })
+    });
+    const payload = await res.json().catch(() => ({}));
+
+    return {
+      ok: res.ok,
+      status: res.status,
+      conflict: res.status === 409,
+      payload
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      conflict: false,
+      payload: {},
+      error: err?.message ?? 'NETWORK_ERROR'
+    };
+  }
+}
+
+/**
+ * Membaca status siklus pembaruan dari PostgreSQL melalui API internal.
+ */
+export async function fetchDataUpdateStatus() {
+  const res = await fetch('/api/data-sources/status', {
+    headers: { Accept: 'application/json' }
+  });
+  if (! res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Riwayat berita pembaruan data dari PostgreSQL (terbaru lebih dahulu).
+ * Error HTTP dilempar terstruktur dengan properti status.
+ */
+export async function fetchUpdateNews({ limit = 5, offset = 0 } = {}) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset)
+  });
+
+  const res = await fetch(`/api/update-news?${params.toString()}`, {
+    headers: { Accept: 'application/json' }
+  });
+
+  if (! res.ok) {
+    const error = new Error(`HTTP ${res.status}`);
+    error.status = res.status;
+    throw error;
+  }
+
+  return res.json();
+}

@@ -64,7 +64,9 @@ class MonitoringAndAlertingTest extends TestCase
             'timestamp' => now()->toIso8601String(),
         ]);
 
-        $logPath = storage_path('logs/satu_data_sync-'.date('Y-m-d').'.log');
+        // Gunakan jam aplikasi (Carbon) agar nama file daily log konsisten
+        // dengan driver logging, termasuk saat timezone aplikasi bukan default PHP.
+        $logPath = storage_path('logs/satu_data_sync-'.now()->format('Y-m-d').'.log');
         $this->assertFileExists($logPath);
 
         $content = file_get_contents($logPath);

@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { useDashboardFilters } from './useDashboardFilters.js';
 import { useDashboardData } from './useDashboardData.js';
 import { normKey } from '../utils/formatters.js';
+import { getIdwYear } from '../utils/periodMetadata.js';
 
 // Module-scoped singleton state
 const activeLayers = ref({
@@ -46,28 +47,34 @@ export function useMapLayers() {
 
   const layerMetadataList = computed(() => {
     const geoLayers = geospatial.value?.layers || {};
+    const idwYear = getIdwYear(geospatial.value, sources.value, '');
+    const idwLabel = idwYear || 'Belum tersedia';
+    const idwYearStatus = String(geoLayers?.rainfall?.yearStatus ?? '').toUpperCase();
+    const idwPartialNote = idwYearStatus === 'PARTIAL' ? ' (status tahun: PARSIAL)' : '';
     const defs = [
       {
         key: 'rainfall',
         number: 'Layer 1',
         title: 'Estimasi Curah Hujan Wilayah',
         shortName: 'Curah Hujan (IDW)',
-        fullName: 'Estimasi Curah Hujan Wilayah (IDW Power-2 Tahun 2025)',
+        fullName: `Estimasi Curah Hujan Wilayah (IDW Power-2 Tahun ${idwLabel})`,
         source: 'API Satu Data Bantul (data.bantulkab.go.id)',
-        typeName: 'derived:idw_curah_hujan_tahunan_2025',
+        typeName: idwYear ? `derived:idw_curah_hujan_tahunan_${idwYear}` : 'derived:idw_curah_hujan_tahunan',
         featureCount: filteredKalurahanFeatureCount.value,
         status: 'ESTIMASI_SPASIAL_IDW',
-        statusLabel: 'Estimasi Spasial IDW',
+        statusLabel: `Estimasi Spasial IDW${idwPartialNote}`,
         dataCategory: 'Hasil Pemodelan / Estimasi Spasial',
-        period: '2025',
+        period: idwLabel,
         dataFormat: 'Vector (GeoJSON)',
         crs: 'EPSG:4326',
         geometryType: 'MultiPolygon',
         unit: 'mm/tahun',
-        method: 'Interpolasi IDW Power-2 menggunakan 8 stasiun spasial valid tahun 2025',
+        method: idwYear ? `Interpolasi IDW Power-2 tahun ${idwYear}${idwPartialNote}` : 'Interpolasi IDW Power-2 (data belum tersedia)',
         lastUpdated: null,
         themeColor: '#2563EB',
-        description: 'Estimasi spasial curah hujan tahunan tahun 2025 (mm/tahun) per 75 Kalurahan hasil interpolasi IDW Power-2 dari 8 stasiun spasial valid (bukan pengukuran langsung pada setiap Kalurahan).',
+        description: idwYear
+          ? `Estimasi spasial curah hujan tahunan tahun ${idwYear} (mm/tahun) per ${filteredKalurahanFeatureCount.value} Kalurahan hasil interpolasi IDW Power-2 (bukan pengukuran langsung pada setiap Kalurahan).${idwPartialNote}`
+          : 'Estimasi spasial curah hujan tahunan belum tersedia pada database.',
       },
       {
         key: 'risk',
@@ -103,15 +110,15 @@ export function useMapLayers() {
         status: 'API_PRIMARY',
         statusLabel: 'Data Historis & Berjalan',
         dataCategory: 'Data Historis & Analisis Statistik Resmi',
-        period: selectedYear.value !== 'all' ? `Tahun ${selectedYear.value}` : 'Arsip 2020–2023; Data Berjalan 2024',
+        period: selectedYear.value !== 'all' ? `Tahun ${selectedYear.value}` : (geoLayers.settlement?.period || 'Historis'),
         dataFormat: 'Vector (GeoJSON)',
         crs: 'EPSG:4326',
         geometryType: 'MultiPolygon',
         unit: 'Hektar (ha)',
-        method: 'Agregasi luas kawasan permukiman rawan banjir menurut 75 Kalurahan (WFS statistik)',
+        method: `Agregasi luas kawasan permukiman rawan banjir menurut ${filteredKalurahanFeatureCount.value} Kalurahan (WFS statistik)`,
         lastUpdated: null,
         themeColor: '#8B5CF6',
-        description: 'Luas kawasan permukiman rawan banjir menurut 75 Kalurahan Kabupaten Bantul (arsip historis 2020–2023 dan data berjalan terbaru 2024).',
+        description: geoLayers.settlement?.description || `Luas kawasan permukiman rawan banjir menurut ${filteredKalurahanFeatureCount.value} Kalurahan Kabupaten Bantul.`,
       },
       {
         key: 'stations',
@@ -139,14 +146,24 @@ export function useMapLayers() {
 
     return defs.map(def => {
       const apiMeta = geoLayers[def.key] || {};
+      const apiStatusLabel = String(apiMeta.statusLabel || '').trim();
+      const apiYearStatus = String(apiMeta.yearStatus || '').toUpperCase();
+      const yearStatusNote = def.key === 'rainfall'
+        ? (apiYearStatus ? `Kelayakan IDW: ${apiYearStatus}` : '')
+        : (def.key === 'settlement' && apiMeta.yearCoverage
+          ? `Cakupan ${apiMeta.yearCoverage.year}: ${apiMeta.yearCoverage.covered}/${apiMeta.yearCoverage.total} Kapanewon`
+          : (apiYearStatus ? `Status tahun: ${apiYearStatus}` : ''));
+      const baseStatusLabel = apiStatusLabel || def.statusLabel;
       return {
         ...def,
         shortName: apiMeta.shortName || def.shortName,
         source: apiMeta.source || def.source,
         typeName: apiMeta.typeName || def.typeName,
-        featureCount: apiMeta.featureCount ?? def.featureCount,
+        featureCount: apiMeta.available === false
+          ? 0
+          : (apiMeta.mapFeatureCount ?? apiMeta.featureCount ?? def.featureCount),
         status: apiMeta.status || def.status,
-        statusLabel: apiMeta.statusLabel || def.statusLabel,
+        statusLabel: yearStatusNote ? `${baseStatusLabel} · ${yearStatusNote}` : baseStatusLabel,
         dataCategory: apiMeta.dataCategory || def.dataCategory,
         period: apiMeta.period || def.period,
         dataFormat: apiMeta.dataFormat || def.dataFormat,

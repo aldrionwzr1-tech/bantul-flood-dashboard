@@ -3,6 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet';
 import PageHero from '../components/PageHero.vue';
 import { MONTH_NAMES, normKey, formatNumber } from '../utils/formatters.js';
+import { extractRainfallYears, extractSettlementYears, findAreaEstimate, formatPeriodRange, getIdwLayerAvailability, getIdwStationCount, getIdwYear, getIndicatorCount, getLatestYear } from '../utils/periodMetadata.js';
+import { computeStackTotals, resolveStackedLabelMode } from '../utils/chartMath.js';
+import { createBarLabelsPlugin, createLineLabelsPlugin } from '../utils/chartDataLabels.js';
+import { MAP_LAYER_SOURCES } from '../utils/dataSourceCatalog.js';
+import SourceMeta from '../components/SourceMeta.vue';
 import { AVAILABLE_RISK_CATEGORIES, getRiskCategory, getRiskColor } from '../utils/riskCalculators.js';
 import { useTheme } from '../composables/useTheme.js';
 import { useChartManager } from '../composables/useChartManager.js';
@@ -60,7 +65,24 @@ const emit = defineEmits(['navigate']);
 
 const { isDarkMode } = useTheme();
 const { replaceChart, destroyChart, centerTextPlugin } = useChartManager();
-const { sources, analytics, loading, loadLayerData } = useDashboardData();
+const { sources, analytics, geospatial, meta, loading, loadLayerData } = useDashboardData();
+
+const rainfallYears = computed(() => extractRainfallYears(sources.value, analytics.value));
+const rainfallPeriodRange = computed(() => formatPeriodRange(rainfallYears.value, 'Belum tersedia'));
+const settlementYears = computed(() => extractSettlementYears(sources.value, analytics.value, geospatial.value));
+const settlementTrendYears = computed(() => {
+  const fromTrend = (analytics.value?.settlement ?? sources.value?.settlement ?? [])
+    .map(r => String(r?.tahun ?? ''))
+    .filter(y => /^\d{4}$/.test(y));
+  return fromTrend.length > 0 ? fromTrend : settlementYears.value;
+});
+const settlementPeriodRange = computed(() => formatPeriodRange(settlementYears.value, 'Belum tersedia'));
+const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
+const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
+const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
+const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
+const idwLayerAvailability = computed(() => getIdwLayerAvailability(geospatial.value));
+const indicatorCount = computed(() => getIndicatorCount(meta.value, sources.value, 22));
 const {
   selectedYear,
   selectedKapanewon,
@@ -269,30 +291,46 @@ const annualStats = computed(() => {
     byYear.get(tahun).push(val);
   });
 
-  let peakYear = null;
-  let peakMean = null;
-  byYear.forEach((vals, yr) => {
-    const yrMean = vals.reduce((a, b) => a + b, 0) / vals.length;
-    if (peakMean === null || yrMean > peakMean) {
-      peakMean = yrMean;
-      peakYear = yr;
-    }
+  const yearStatusMap = new Map(
+    (analytics.value.annual ?? []).map(r => [String(r?.tahun ?? ''), String(r?.year_status ?? 'UNKNOWN').toUpperCase()])
+  );
+  const yearStatusOf = (yr) => yearStatusMap.get(String(yr)) ?? 'UNKNOWN';
+  const isPartialYearRow = (yr) => yearStatusOf(yr) === 'PARTIAL';
+  const isUnknownYearRow = (yr) => yearStatusOf(yr) === 'UNKNOWN';
+  const yearStatusSuffix = (yr) => isPartialYearRow(yr)
+    ? ' (Parsial)'
+    : (isUnknownYearRow(yr) ? ' (Status tidak diketahui)' : '');
+
+  const yearEntries = Array.from(byYear.entries()).map(([yr, vals]) => ({
+    yr,
+    mean: vals.reduce((a, b) => a + b, 0) / vals.length
+  }));
+  const fullEntries = yearEntries.filter(e => yearStatusOf(e.yr) === 'FULL');
+  const peakPool = fullEntries.length > 0 ? fullEntries : yearEntries;
+  let peak = null;
+  peakPool.forEach(e => {
+    if (!peak || e.mean > peak.mean) peak = e;
   });
+  const peakYear = peak?.yr ?? null;
+  const peakMean = peak?.mean ?? null;
+  const peakIsPartial = fullEntries.length === 0 && yearEntries.length > 0;
 
   const overallMean = totalSum / validRows.length;
   const scopeLabel = selectedStation.value !== 'all'
     ? selectedStation.value
-    : (activeRainfallParentKapanewon.value ? `Kapanewon ${activeRainfallParentKapanewon.value}` : '22 indikator API, 2021–2025');
+    : (activeRainfallParentKapanewon.value ? `Kapanewon ${activeRainfallParentKapanewon.value}` : `${indicatorCount.value} indikator API, ${rainfallPeriodRange.value}`);
 
   return {
     hasData: true,
-    label: isYearSelected ? 'Curah Hujan Tahun Terpilih' : 'Tahun Curah Hujan Tertinggi',
+    label: isYearSelected
+      ? `Curah Hujan Tahun ${selectedYear.value}${yearStatusSuffix(selectedYear.value)}`
+      : `Tahun Curah Hujan Tertinggi${peakIsPartial ? ' (Tanpa Tahun Penuh)' : ' (Data Penuh)'}`,
     peakYear,
     peakVal: formatNumber(peakMean, 2),
     meanVal: formatNumber(overallMean, 2),
     scopeNote: isYearSelected
-      ? `Tahun ${selectedYear.value} · ${scopeLabel}`
-      : `Rata-rata periode: ${formatNumber(overallMean, 2)} mm/tahun (${scopeLabel})`
+      ? `Tahun ${selectedYear.value} · ${scopeLabel}${isPartialYearRow(selectedYear.value) ? ' · Kelengkapan statistik parsial (bukan tahun penuh)' : (isUnknownYearRow(selectedYear.value) ? ' · Status kelengkapan tidak tersedia' : '')}`
+      : `Rata-rata periode: ${formatNumber(overallMean, 2)} mm/tahun (${scopeLabel}) · Puncak diprioritaskan dari tahun berstatus FULL`
   };
 });
 
@@ -479,6 +517,8 @@ function toggleAllLayers(state = true) {
   mapToggleAllLayers(state, () => syncLayersVisibility());
 }
 
+const layerSourceShort = (key) => MAP_LAYER_SOURCES[key]?.system ?? '';
+
 function syncLayersVisibility() {
   syncLayersWithMap(mainMap, {
     rainfall: rainfallLayerGroup,
@@ -543,11 +583,15 @@ async function renderMap() {
     if (rainfallData && rainfallData.features?.length) {
       rainfallLayerGroup = L.geoJSON(rainfallData, {
         style: (feature) => {
-          const ch = Number(feature.properties?.curah_hujan_mm) || 2200;
-          let fillColor = '#93C5FD';
-          if (ch >= 2800) fillColor = '#1E3A8A';
-          else if (ch >= 2400) fillColor = '#1D4ED8';
-          else if (ch >= 2000) fillColor = '#3B82F6';
+          const rawCh = feature.properties?.curah_hujan_mm;
+          const ch = (rawCh === null || rawCh === undefined || rawCh === '') ? null : Number(rawCh);
+          let fillColor = '#94A3B8'; // netral bila nilai tidak tersedia (bukan angka tebakan)
+          if (ch !== null && Number.isFinite(ch)) {
+            if (ch >= 2800) fillColor = '#1E3A8A';
+            else if (ch >= 2400) fillColor = '#1D4ED8';
+            else if (ch >= 2000) fillColor = '#3B82F6';
+            else fillColor = '#93C5FD';
+          }
           return {
             color: '#1E3A8A',
             weight: 1.2,
@@ -560,9 +604,9 @@ async function renderMap() {
           const p = feature.properties ?? {};
           const name = p.wilayah || p.namobj || 'Kalurahan';
           const ch = p.curah_hujan_mm ?? '-';
-          const kat = p.kategori_curah_hujan ?? 'Sedang';
+          const kat = p.kategori_curah_hujan ?? 'Tidak tersedia';
           const dist = p.jarak_stasiun_km ?? '-';
-          const tahun = p.tahun ?? 2025;
+          const tahun = p.tahun ?? (idwYear.value || 'terbaru');
 
           layer.bindTooltip(`🌧️ <b>Kalurahan ${name}</b><br/>Estimasi IDW (${tahun}): <b>${ch} mm/tahun</b> (${kat})`, { sticky: true });
 
@@ -571,7 +615,7 @@ async function renderMap() {
               <div class="popup-title">🌧️ Estimasi Curah Hujan — Kalurahan ${name}</div>
               <div class="popup-row"><span>Estimasi IDW (${tahun}):</span> <strong>${ch} mm/tahun</strong> (${kat})</div>
               <div class="popup-row"><span>Stasiun Terdekat:</span> <strong>${dist} km</strong></div>
-              <div class="popup-row"><span>Metode:</span> <strong>IDW Power-2 (8 Stasiun Valid)</strong></div>
+              <div class="popup-row"><span>Metode:</span> <strong>IDW Power-2 ({{ idwStationLabel }} Stasiun Valid)</strong></div>
               <div class="popup-row"><span>Sumber Data:</span> <strong>API Satu Data Bantul</strong></div>
               <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">ESTIMASI_SPASIAL_IDW</span></div>
               <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
@@ -615,7 +659,11 @@ async function renderMap() {
           const skor = Number(p.skor_trisk) || (p.trisk >= 5 ? 3 : p.trisk >= 4 ? 2 : 1);
           const kat = skor === 3 ? 'Tinggi' : skor === 2 ? 'Sedang' : 'Rendah';
           const badgeClass = skor === 3 ? 'badge-risk-high' : skor === 2 ? 'badge-risk-medium' : 'badge-risk-verylow';
-          const luas = p.luas_23 || p.luas || '-';
+          const luasRaw = p.luas_23 ?? p.luas;
+          const luasNum = Number(luasRaw);
+          const luas = Number.isFinite(luasNum) && luasNum > 0
+            ? `${formatNumber(luasNum / 10000, 2)} ha`
+            : 'Data belum tersedia';
           const ipt = p.ipt_1 || p.ipt || '-';
           const tkap = p.tkap || '-';
 
@@ -626,7 +674,7 @@ async function renderMap() {
               <div class="popup-title">⚠️ Zona Risiko Banjir (${riskId})</div>
               <div class="popup-row"><span>Wilayah:</span> <strong>${desa}</strong>, Kapanewon ${kec}</div>
               <div class="popup-row"><span>Tingkat Risiko:</span> <span class="badge-risk ${badgeClass}">${kat} (Skor ${skor})</span></div>
-              <div class="popup-row"><span>Luas Zona:</span> <strong>${luas} ha</strong></div>
+              <div class="popup-row"><span>Luas Zona:</span> <strong>${luas}</strong></div>
               <div class="popup-row"><span>Indeks (IPT / TKAP):</span> <strong>${ipt} / ${tkap}</strong></div>
               <div class="popup-row"><span>Sumber Data:</span> <strong>WFS geonode:trisk_banjir</strong></div>
               <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">Data Statis WFS (Geoportal Bantul)</span></div>
@@ -726,8 +774,10 @@ async function renderMap() {
 }
 
 function resolveSettlementFeatureMetrics(props = {}) {
-  const targetYear = selectedYear.value === 'all' ? '2023' : String(selectedYear.value);
-  const yearLabel = selectedYear.value === 'all' ? '2023 (Arsip Lengkap Terbaru)' : targetYear;
+  const targetYear = selectedYear.value === 'all' ? (latestSettlementYear.value || '') : String(selectedYear.value);
+  const yearLabel = targetYear
+    ? (selectedYear.value === 'all' ? `${targetYear} (Data Terbaru)` : targetYear)
+    : 'Tahun belum tersedia';
   const raw = props[`tahun_${targetYear}`];
   const isValid = raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw));
   const luas = isValid ? Number(raw) : null;
@@ -1064,7 +1114,7 @@ function renderDonutChart() {
   };
 
   replaceChart('risk-donut-chart', {
-    type: 'doughnut',
+    type: 'pie',
     data: {
       labels: ['Tinggi', 'Sedang', 'Rendah'],
       datasets: [{
@@ -1078,9 +1128,8 @@ function renderDonutChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      cutout: '66%',
       layout: {
-        padding: { top: 20, bottom: 20, left: 68, right: 68 }
+        padding: { top: 24, bottom: 24, left: 80, right: 80 }
       },
       plugins: {
         legend: { display: false },
@@ -1096,7 +1145,7 @@ function renderDonutChart() {
         }
       }
     },
-    plugins: [centerTextPlugin, donutSliceLabelsPlugin]
+    plugins: [donutSliceLabelsPlugin]
   });
 }
 
@@ -1112,12 +1161,18 @@ function getValidRainfallNum(record) {
 const homeIdwEstimate = computed(() => {
   const estimates = sources.value.areaRainfallEstimates ?? [];
   if (selectedKalurahan.value !== 'all') {
-    const kalNorm = normKey(selectedKalurahan.value);
-    return estimates.find(e => (e.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' && normKey(e.wilayah) === kalNorm) || null;
+    return findAreaEstimate(estimates, {
+      tingkatWilayah: 'KALURAHAN',
+      wilayah: selectedKalurahan.value,
+      tahun: idwYear.value
+    });
   }
   if (selectedKapanewon.value !== 'all') {
-    const kapNorm = normKey(selectedKapanewon.value);
-    return estimates.find(e => (e.tingkat_wilayah || '').toUpperCase() === 'KAPANEWON' && normKey(e.wilayah) === kapNorm) || null;
+    return findAreaEstimate(estimates, {
+      tingkatWilayah: 'KAPANEWON',
+      wilayah: selectedKapanewon.value,
+      tahun: idwYear.value
+    });
   }
   return null;
 });
@@ -1200,7 +1255,7 @@ const rainfallPartialCoverageNote = computed(() => {
   if (!ctxInfo.hasObservationTrend || ctxInfo.mode !== 'kapanewon') return '';
   const allRecords = sources.value.rainfallRecords ?? [];
   const kapNorm = normKey(ctxInfo.parentKapanewon);
-  const yrs = ['2021', '2022', '2023', '2024', '2025'];
+  const yrs = rainfallYears.value;
   const avail = [];
   const missing = [];
   yrs.forEach(yr => {
@@ -1233,11 +1288,16 @@ function renderRainfallTrendChart() {
     const y = Number(r.tahun);
     if (y >= 2000) yearSet.add(String(y));
   });
+  const fallbackYears = (props.yearList ?? [])
+    .map(entry => String(entry?.value ?? entry))
+    .filter(Boolean);
   const years = yearSet.size > 0
     ? Array.from(yearSet).sort((a, b) => Number(a) - Number(b))
-    : ['2021', '2022', '2023', '2024', '2025'];
+    : (fallbackYears.length > 0
+      ? fallbackYears.sort((a, b) => Number(a) - Number(b))
+      : [...rainfallYears.value]);
 
-  const labels = years;
+  const labels = years.map(y => `Tahun ${y}`);
   let data = [];
   let datasetLabel = 'Rata-rata Stasiun Spasial Kabupaten Bantul (mm/tahun)';
 
@@ -1337,8 +1397,9 @@ function renderRainfallTrendChart() {
         backgroundColor: 'rgba(37, 99, 235, 0.1)',
         borderWidth: 2.5,
         pointBackgroundColor: '#2563EB',
-        pointRadius: 4,
-        tension: 0.3,
+        pointRadius: 6,
+        pointHoverRadius: 8,
+        tension: 0.35,
         fill: true,
         spanGaps: false
       }]
@@ -1347,7 +1408,7 @@ function renderRainfallTrendChart() {
       responsive: true,
       maintainAspectRatio: false,
       layout: {
-        padding: { top: 22, right: 16, left: 10 }
+        padding: { top: 36, right: 16, left: 10 }
       },
       plugins: {
         legend: { display: false }
@@ -1358,13 +1419,19 @@ function renderRainfallTrendChart() {
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         },
         y: {
-          grace: '14%',
+          grace: '20%',
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
     },
-    plugins: [lineValueLabelsPlugin]
+    plugins: [
+      createLineLabelsPlugin({
+        id: 'homeRainfallLineLabels',
+        getIsDark: () => isDarkMode.value,
+        formatter: (val) => formatNumber(val, 1)
+      })
+    ]
   });
 }
 
@@ -1377,7 +1444,7 @@ function renderSettlementTrendChart() {
 
   const longKal = sources.value.settlementKalurahanLong ?? [];
   const longKap = sources.value.settlementKapanewonLong ?? [];
-  const labels = ['2020', '2021', '2022', '2023'];
+  const labels = settlementTrendYears.value;
   let data = [];
 
   if (selectedKalurahan.value !== 'all') {
@@ -1499,6 +1566,11 @@ function renderKapanewonRiskStackedChart() {
     datasetLow.push(low);
   });
 
+  const stackedLabelMode = resolveStackedLabelMode({
+    kapanewon: selectedKapanewon.value,
+    kalurahan: selectedKalurahan.value
+  });
+
   const stackedBarLabelsPlugin = {
     id: 'stackedBarLabels',
     afterDatasetsDraw(chart) {
@@ -1515,6 +1587,7 @@ function renderKapanewonRiskStackedChart() {
         const meta = chart.getDatasetMeta(dsIdx);
         if (!meta?.data?.length) return;
         meta.data.forEach((bar, barIdx) => {
+          if (stackedLabelMode !== 'full') return;
           const val = Number(ds.data[barIdx] || 0);
           if (val <= 0) return;
           const segH = Math.abs(bar.base - bar.y);
@@ -1524,13 +1597,48 @@ function renderKapanewonRiskStackedChart() {
             ctx.fillText(String(val), bar.x, yMid);
           } else {
             // Segmen kecil: tampilkan di atas ujung atas batang bertumpuk tanpa bertumpuk
-            const topMeta = chart.getDatasetMeta(2)?.data?.[barIdx] || bar;
-            const yOut = Math.max(topMeta.y - 7 - outsideOffsets[barIdx] * 10, chartArea.top + 8);
+            let topY = bar.y;
+            chart.data.datasets.forEach((stackDs, stackIdx) => {
+              if ((Number(stackDs?.data?.[barIdx]) || 0) <= 0) return;
+              const el = chart.getDatasetMeta(stackIdx)?.data?.[barIdx];
+              if (el && Number.isFinite(el.y)) topY = Math.min(topY, el.y);
+            });
+            const yOut = Math.max(topY - 10 - outsideOffsets[barIdx] * 12, chartArea.top + 8);
             outsideOffsets[barIdx] += 1;
-            ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
+
+            const color = typeof ds.backgroundColor === 'string'
+              ? ds.backgroundColor
+              : (isDarkMode.value ? '#F8FAFC' : '#0F172A');
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = isDarkMode.value ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.95)';
+            ctx.strokeText(String(val), bar.x, yOut);
+            ctx.fillStyle = color;
             ctx.fillText(String(val), bar.x, yOut);
           }
         });
+      });
+      ctx.restore();
+
+      // Total per tumpukan di atas batang (label segmen tetap dipertahankan).
+      ctx.save();
+      kaps.forEach((_, idx) => {
+        const total = computeStackTotals(chart.data.datasets, idx);
+        if (total <= 0) return;
+
+        let topY = chartArea.bottom;
+        chart.data.datasets.forEach((ds, dsIdx) => {
+          if ((Number(ds?.data?.[idx]) || 0) <= 0) return;
+          const element = chart.getDatasetMeta(dsIdx)?.data?.[idx];
+          if (element && Number.isFinite(element.y)) topY = Math.min(topY, element.y);
+        });
+
+        const x = chart.getDatasetMeta(0)?.data?.[idx]?.x;
+        if (! Number.isFinite(topY) || ! Number.isFinite(x)) return;
+
+        const y = Math.max(topY - 8 - outsideOffsets[idx] * 10, chartArea.top + 10);
+        ctx.fillStyle = isDarkMode.value ? '#F8FAFC' : '#0F172A';
+        ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(String(total), x, y);
       });
       ctx.restore();
     }
@@ -1676,7 +1784,7 @@ onBeforeUnmount(() => {
     :is-overview="true"
     eyebrow="DISKOMINFO KABUPATEN BANTUL · INFORMASI PUBLIK & ANALITIK HISTORIS"
     title="Ikhtisar Risiko & Hidrometeorologi Banjir Kabupaten Bantul"
-    description="Ringkasan kondisi risiko banjir, curah hujan historis (2021–2025), dan arsip permukiman terdampak (2020–2023) untuk mendukung pemahaman publik serta mitigasi bencana."
+    :description="`Ringkasan kondisi risiko banjir, curah hujan historis (${rainfallPeriodRange}), dan arsip permukiman terdampak (${settlementPeriodRange}) untuk mendukung pemahaman publik serta mitigasi bencana.`"
     :metrics="heroMetricsOverview"
     :wallpaper-url="wallpaperUrl"
   />
@@ -1715,15 +1823,14 @@ onBeforeUnmount(() => {
       <div class="exec-summary-item">
         <span class="exec-item-label">Curah Hujan (Observasi &amp; Estimasi)</span>
         <p class="exec-item-text">
-          Data pengamatan stasiun tersedia untuk periode <strong>2021–2025</strong> (22 indikator API; 9 stasiun berkoordinat spasial).
-          Peta curah hujan menampilkan <strong>estimasi spasial IDW 2025</strong> dari 8 stasiun valid, bukan pengukuran langsung di tiap Kalurahan.
+          Data pengamatan stasiun tersedia untuk periode <strong>{{ rainfallPeriodRange }}</strong> ({{ indicatorCount }} indikator API; 9 stasiun berkoordinat spasial).
+          Peta curah hujan menampilkan <strong>estimasi spasial IDW {{ idwYear || 'terbaru' }}</strong> dari stasiun spasial valid, bukan pengukuran langsung di tiap Kalurahan.
         </p>
       </div>
       <div class="exec-summary-item">
         <span class="exec-item-label">Permukiman Rawan (Arsip Historis)</span>
         <p class="exec-item-text">
-          Data arsip luasan permukiman rawan tersedia lengkap untuk <strong>2020–2023</strong> (75 Kalurahan),
-          sedangkan tahun <strong>2024 bersifat parsial</strong> (13 dari 17 Kapanewon; 4 Kapanewon menunggu survei). Data 2026 belum tersedia.
+          Data luasan kawasan permukiman rawan banjir tersedia untuk periode <strong>{{ settlementPeriodRange }}</strong> (75 Kalurahan · 17 Kapanewon, data terbaru {{ latestSettlementYear || 'belum tersedia' }}).
         </p>
       </div>
     </div>
@@ -1783,11 +1890,11 @@ onBeforeUnmount(() => {
         <span class="kpi-icon-pill kpi-icon-amber"><Building2 :size="17" /></span>
       </div>
       <div class="kpi-value-row">
-        <span class="kpi-number" :style="!kpiData.hasSettlementData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ !kpiData.hasSettlementData && (selectedYear === '2025' || selectedYear === '2026') ? 'Data Tidak Tersedia' : kpiData.settlementHa }}</span>
+        <span class="kpi-number" :style="!kpiData.hasSettlementData ? 'font-size: 15px; color: var(--text-muted);' : ''">{{ kpiData.settlementHa }}</span>
         <span v-if="kpiData.settlementUnit" class="kpi-unit">{{ kpiData.settlementUnit }}</span>
       </div>
       <div class="kpi-subtext">
-        <span>{{ kpiData.settlementSub || '2020–2023 lengkap (75 Kalurahan) · 2024 parsial (13/17 Kapanewon)' }}</span>
+        <span>{{ kpiData.settlementSub || ('Periode tersedia: ' + settlementPeriodRange) }}</span>
       </div>
     </article>
   </section>
@@ -1812,8 +1919,13 @@ onBeforeUnmount(() => {
         </div>
         <template v-else>
           <div class="donut-chart-container">
-            <canvas id="risk-donut-chart" aria-label="Grafik Donut Risiko"></canvas>
+            <canvas id="risk-donut-chart" aria-label="Grafik Pie Komposisi Risiko"></canvas>
           </div>
+          <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:trisk_banjir" period="Data statis" style="margin: 6px 0;" />
+          <button type="button" class="module-link-btn" style="margin: 0 0 8px 0;" @click="$emit('navigate', 'risk')">
+            <span>Lihat detail di halaman Risiko Banjir</span>
+            <ArrowRight :size="12" />
+          </button>
           <div class="donut-legend-list">
             <div class="donut-legend-item">
               <div class="donut-legend-item-left">
@@ -1904,7 +2016,7 @@ onBeforeUnmount(() => {
           <span>Pemetaan Spasial 4 Layer Independen</span>
         </span>
         <span class="map-subtitle">
-          {{ activeRegionName }} · Layer risiko bersifat statis, layer hujan berupa estimasi IDW 2025 (8 stasiun), filter tahun hanya berlaku untuk curah hujan &amp; permukiman.
+          {{ activeRegionName }} · Layer risiko bersifat statis, layer hujan berupa estimasi IDW {{ idwYear || 'terbaru' }}, filter tahun hanya berlaku untuk curah hujan &amp; permukiman.
         </span>
       </div>
 
@@ -2033,6 +2145,7 @@ onBeforeUnmount(() => {
         <div class="layer-chip-meta">
           <span class="layer-meta-badge" title="Jumlah fitur peta">{{ layer.featureCount }} Fitur</span>
           <span class="layer-meta-badge" title="Periode referensi data">{{ layer.period }}</span>
+          <span v-if="layerSourceShort(layer.key)" class="layer-meta-badge" title="Sistem sumber data">{{ layerSourceShort(layer.key) }}</span>
           <span class="layer-meta-badge layer-source-badge" :title="layer.source + ' (' + layer.crs + ' · ' + layer.typeName + ')'">
             {{ layer.statusLabel }}
           </span>
@@ -2055,6 +2168,11 @@ onBeforeUnmount(() => {
         <button class="btn-retry-sm" @click="renderMap">Muat Ulang Peta</button>
       </div>
 
+      <!-- Empty-state: metadata IDW tidak cocok dengan berkas peta -->
+      <div v-if="idwLayerAvailability.year && !idwLayerAvailability.available" class="map-layer-error-badge" role="status">
+        <span>{{ idwLayerAvailability.reason }}</span>
+      </div>
+
       <div class="map-floating-controls">
         <button class="map-control-btn" title="Perbesar" aria-label="Zoom in" @click="zoomInMap">+</button>
         <button class="map-control-btn" title="Perkecil" aria-label="Zoom out" @click="zoomOutMap">−</button>
@@ -2069,7 +2187,7 @@ onBeforeUnmount(() => {
 
         <!-- Legenda Layer 1: Curah Hujan -->
         <div v-if="effectiveLayers.rainfall" class="legend-group">
-          <span class="legend-group-title">🌧️ Curah Hujan (Estimasi IDW 2025 · mm/tahun)</span>
+          <span class="legend-group-title">🌧️ Curah Hujan (Estimasi IDW {{ idwYear || 'Terbaru' }} · mm/tahun)</span>
           <div class="legend-items-row">
             <span class="legend-item"><span class="legend-dot" style="background: #1E3A8A"></span> &ge; 2.800 mm</span>
             <span class="legend-item"><span class="legend-dot" style="background: #1D4ED8"></span> 2.400–2.800</span>
@@ -2191,7 +2309,7 @@ onBeforeUnmount(() => {
         <div class="chart-title-group">
           <span class="chart-card-title">Tren Curah Hujan Tahunan</span>
           <span class="chart-card-sub">
-            {{ homeRainfallTrendContext.subtitle }} &middot; 2021–2025 (mm)
+            {{ homeRainfallTrendContext.subtitle }} &middot; {{ rainfallPeriodRange }} (mm)
           </span>
         </div>
         <div class="custom-select-wrap">
@@ -2224,7 +2342,7 @@ onBeforeUnmount(() => {
         <span style="font-size: 12px; font-weight: 700; color: #D97706;">Data observasi stasiun tidak tersedia untuk Kapanewon {{ homeRainfallTrendContext.parentKapanewon }}.</span>
         <span class="empty-data-sub" style="font-size: 11px; margin-top: 4px;">Tidak terdapat indikator observasi untuk Kapanewon {{ homeRainfallTrendContext.parentKapanewon }} pada 22 indikator API Satu Data maupun 9 titik spasial WFS; grafik tidak menampilkan tren observasi buatan.</span>
       </div>
-      <div v-else class="chart-canvas-wrap">
+      <div v-else class="chart-canvas-wrap" style="height: 240px">
         <canvas id="rainfall-trend-chart" aria-label="Tren Curah Hujan"></canvas>
       </div>
       <p v-if="rainfallPartialCoverageNote" class="chart-scope-note" style="color: #B45309;">
@@ -2240,13 +2358,14 @@ onBeforeUnmount(() => {
           <ArrowRight :size="12" />
         </button>
       </div>
+      <SourceMeta system="Satu Data Bantul (API resmi)" dataset="Observasi curah hujan stasiun" :period="rainfallPeriodRange" style="margin-top: 6px;" />
     </article>
 
     <article class="analytics-chart-card">
       <div class="chart-card-header">
         <div class="chart-title-group">
           <span class="chart-card-title">Estimasi Permukiman Rawan</span>
-          <span class="chart-card-sub">Arsip luasan terdampak 2020–2023 (ha) · 75 Kalurahan</span>
+          <span class="chart-card-sub">Arsip luasan terdampak {{ settlementPeriodRange }} (ha) · 75 Kalurahan</span>
         </div>
       </div>
       <div v-if="!settlementAnalysisStats.hasData" class="empty-data-alert" style="margin: 16px; padding: 20px 14px;">
@@ -2263,6 +2382,7 @@ onBeforeUnmount(() => {
           <ArrowRight :size="12" />
         </button>
       </div>
+      <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="Data permukiman per Kalurahan/Kapanewon" :period="settlementPeriodRange" style="margin-top: 6px;" />
     </article>
 
     <article class="analytics-chart-card">
@@ -2282,6 +2402,7 @@ onBeforeUnmount(() => {
           <ArrowRight :size="12" />
         </button>
       </div>
+      <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:trisk_banjir" period="Data statis" style="margin-top: 6px;" />
     </article>
   </section>
 
@@ -2306,16 +2427,16 @@ onBeforeUnmount(() => {
 
     <div class="sources-lim-grid">
       <div class="sources-lim-item">
-        <strong>Curah Hujan (Observasi):</strong> 22 indikator API Satu Data Bantul periode 2021–2025 (13 DPUPKP, 9 BPP) dengan 9 stasiun berkoordinat spasial WFS.
+        <strong>Curah Hujan (Observasi):</strong> {{ indicatorCount }} indikator API Satu Data Bantul periode {{ rainfallPeriodRange }} (13 DPUPKP, 9 BPP) dengan 9 stasiun berkoordinat spasial WFS.
       </div>
       <div class="sources-lim-item">
-        <strong>Peta Curah Hujan (Estimasi IDW):</strong> Nilai per Kalurahan merupakan estimasi spasial IDW Power-2 tahun 2025 berdasarkan 8 stasiun spasial valid.
+        <strong>Peta Curah Hujan (Estimasi IDW):</strong> Nilai per Kalurahan merupakan estimasi spasial IDW Power-2 tahun {{ idwYear || 'terbaru' }} berdasarkan stasiun spasial valid.
       </div>
       <div class="sources-lim-item">
         <strong>Risiko Banjir (Statis):</strong> 249 poligon zona risiko dari WFS Geoportal Bantul tanpa dimensi waktu tahunan (klasifikasi 3 kelas: Tinggi, Sedang, Rendah).
       </div>
       <div class="sources-lim-item">
-        <strong>Permukiman Rawan (Arsip):</strong> Arsip lengkap 2020–2023 (75 Kalurahan) dan data 2024 parsial (13/17 Kapanewon). Data tahun 2026 belum tersedia.
+        <strong>Permukiman Rawan (Arsip):</strong> Data periode {{ settlementPeriodRange }} untuk 75 Kalurahan dan 17 Kapanewon (terbaru {{ latestSettlementYear || 'belum tersedia' }}).
       </div>
       <div class="sources-lim-item sources-lim-item-wide">
         <strong>Keterbatasan Data &amp; Informasi:</strong> Dashboard ini belum mencakup data elevasi DEM rinci, jaringan sungai terintegrasi, data genangan aktual historis, serta belum terhubung ke sumber/API berita resmi instansi. Visualisasi bersifat historis deskriptif dan <strong>bukan sistem peringatan dini banjir waktu nyata</strong>.

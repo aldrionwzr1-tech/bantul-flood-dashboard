@@ -20,6 +20,7 @@ class VulnerableSettlementService
     protected int $timeout;
     protected int $cacheTtl;
     protected ?string $analysisRoot;
+    protected string $geospatialStorageDir;
     protected string $sourceMode = 'UNKNOWN';
     protected bool $isFallback = false;
 
@@ -31,7 +32,8 @@ class VulnerableSettlementService
         ?string $kapanewonUrl = null,
         ?int $timeout = null,
         ?int $cacheTtl = null,
-        ?string $analysisRoot = null
+        ?string $analysisRoot = null,
+        ?string $geospatialStorageDir = null
     ) {
         $this->kalurahanUrl = $kalurahanUrl ?? config(
             'bantul.geoserver_wfs_settlement_kalurahan_url',
@@ -44,6 +46,7 @@ class VulnerableSettlementService
         $this->timeout = $timeout ?? (int) config('bantul.wfs_timeout', 30);
         $this->cacheTtl = $cacheTtl ?? (int) config('bantul.wfs_cache_ttl', 3600);
         $this->analysisRoot = $analysisRoot ?? config('bantul.analysis_root');
+        $this->geospatialStorageDir = $geospatialStorageDir ?? storage_path('app/geospatial');
     }
 
     /**
@@ -125,7 +128,10 @@ class VulnerableSettlementService
                 return $fallback;
             }
 
-            throw new RuntimeException('Data permukiman Kalurahan tidak tersedia: '.$e->getMessage(), 503, $e);
+            $this->sourceMode = 'UNAVAILABLE';
+            $this->isFallback = true;
+
+            return ['type' => 'FeatureCollection', 'features' => []];
         }
     }
 
@@ -185,24 +191,93 @@ class VulnerableSettlementService
                 return $fallback;
             }
 
-            throw new RuntimeException('Data permukiman Kapanewon tidak tersedia: '.$e->getMessage(), 503, $e);
+            $this->sourceMode = 'UNAVAILABLE';
+            $this->isFallback = true;
+
+            return ['type' => 'FeatureCollection', 'features' => []];
         }
     }
 
     /**
      * Mengembalikan metadata sumber data permukiman rawan untuk transparansi dashboard.
      */
+    public function getDatabaseYears(?string $level = null): array
+    {
+        try {
+            $query = FactPermukimanRawan::query();
+            if ($level !== null) {
+                $query->where('level_wilayah', $level);
+            }
+            $years = $query->distinct()->orderBy('tahun')->pluck('tahun')->map(fn ($y) => (int) $y)->all();
+            if (! empty($years)) {
+                return $years;
+            }
+        } catch (Throwable) {
+            // Fallback ke konstanta historis jika DB tidak tersedia
+        }
+
+        return self::YEARS;
+    }
+
+    public function getLatestYear(?string $level = 'KAPANEWON'): ?int
+    {
+        $years = $this->getDatabaseYears($level);
+
+        return ! empty($years) ? max($years) : null;
+    }
+
     public function getSourceMetadata(): array
     {
+        $years = $this->getDatabaseYears();
+        $minYear = ! empty($years) ? min($years) : min(self::YEARS);
+        $maxYear = ! empty($years) ? max($years) : max(self::YEARS);
+        $periodRange = $minYear === $maxYear ? (string) $minYear : "{$minYear}–{$maxYear}";
+
+        $activeYears = [];
+        try {
+            $summary = $this->getSettlementAnnualSummary();
+            foreach ($summary as $row) {
+                $activeYears[] = (int) $row['tahun'];
+            }
+        } catch (Throwable) {
+            //
+        }
+        if (empty($activeYears)) {
+            $activeYears = self::ACTIVE_TREND_YEARS;
+        }
+        $activeMin = min($activeYears);
+        $activeMax = max($activeYears);
+        $activeRange = $activeMin === $activeMax ? (string) $activeMin : "{$activeMin}–{$activeMax}";
+        $dataPeriod = "{$periodRange} (Tren Aktif: {$activeRange})";
+
         if ($this->sourceMode === 'DATABASE') {
+            $recordCount = 0;
+            $kalCount = 0;
+            $kapCount = 0;
+            try {
+                $recordCount = FactPermukimanRawan::count();
+                $kalCount = DimKalurahan::count();
+                $kapCount = DimKapanewon::count();
+            } catch (Throwable) {
+                //
+            }
+            $yearSpan = count($years);
+
             return [
                 'name' => 'Permukiman Rawan Banjir (Kalurahan & Kapanewon)',
                 'provider' => 'PostgreSQL — fact_permukiman_rawan / dim_kalurahan / dim_kapanewon',
                 'source_mode' => 'DATABASE',
                 'is_fallback' => false,
-                'source_status_detail' => 'Data permukiman rawan dimuat langsung dari database lokal terverifikasi (828 record, 75 Kalurahan × 9 Tahun + 17 Kapanewon × 9 Tahun).',
+                'source_status_detail' => sprintf(
+                    'Data permukiman rawan dimuat langsung dari database lokal terverifikasi (%d record, %d Kalurahan × %d Tahun + %d Kapanewon × %d Tahun).',
+                    $recordCount,
+                    $kalCount,
+                    $yearSpan,
+                    $kapCount,
+                    $yearSpan
+                ),
                 'last_successful_sync' => null,
-                'data_period' => '2016–2024 (Tren Aktif: 2020–2023)',
+                'data_period' => $dataPeriod,
             ];
         }
 
@@ -217,7 +292,7 @@ class VulnerableSettlementService
                     ? 'Data WFS dimuat dari cache respons resmi terverifikasi.'
                     : 'Data diperoleh langsung dari layanan aktif WFS Geoportal Kabupaten Bantul.'),
             'last_successful_sync' => null,
-            'data_period' => '2016–2024 (Tren Aktif: 2020–2023)',
+            'data_period' => $dataPeriod,
         ];
     }
 
@@ -234,10 +309,11 @@ class VulnerableSettlementService
                 return null;
             }
 
-            // Ambil data permukiman per kalurahan (semua tahun)
+            // Ambil data permukiman per kalurahan (semua tahun aktual + baseline)
             $permukimanByKode = FactPermukimanRawan::where('level_wilayah', 'KALURAHAN')
                 ->get()
                 ->groupBy('kode_wilayah');
+            $allYears = $this->getDatabaseYears('KALURAHAN');
 
             $features = [];
             foreach ($rows as $row) {
@@ -254,8 +330,7 @@ class VulnerableSettlementService
                         ? (string) $pm->luas_permukiman_rawan_ha
                         : null;
                 }
-                // Pastikan semua tahun (2016-2024) tersedia, null jika tidak ada data
-                foreach (self::YEARS as $yr) {
+                foreach ($allYears as $yr) {
                     $yearProps["tahun_{$yr}"] ??= null;
                 }
                 ksort($yearProps);
@@ -305,10 +380,11 @@ class VulnerableSettlementService
                 return null;
             }
 
-            // Ambil data permukiman per kapanewon (semua tahun)
+            // Ambil data permukiman per kapanewon (semua tahun aktual + baseline)
             $permukimanByKode = FactPermukimanRawan::where('level_wilayah', 'KAPANEWON')
                 ->get()
                 ->groupBy('kode_wilayah');
+            $allYears = $this->getDatabaseYears('KAPANEWON');
 
             $features = [];
             foreach ($rows as $row) {
@@ -325,8 +401,7 @@ class VulnerableSettlementService
                         ? (string) $pm->luas_permukiman_rawan_ha
                         : null;
                 }
-                // Pastikan semua tahun (2016-2024) tersedia, null jika tidak ada data
-                foreach (self::YEARS as $yr) {
+                foreach ($allYears as $yr) {
                     $yearProps["tahun_{$yr}"] ??= null;
                 }
                 ksort($yearProps);
@@ -742,6 +817,119 @@ class VulnerableSettlementService
     }
 
     /**
+     * Audit konsistensi nilai permukiman per Kapanewon untuk satu tahun.
+     * Membedakan nilai valid, nol, kosong, dan NULL tanpa mengubah data.
+     *
+     * @return array{year: int, rows: array<int, array<string, mixed>>, summary: array<string, int>, total_kapanewon: int}
+     */
+    public function auditSettlementYear(int $year): array
+    {
+        $kapanewonLong = $this->getKapanewonLong();
+        $kalurahanLong = $this->getKalurahanLong();
+
+        $kapRawByKey = [];
+        foreach ($kapanewonLong as $row) {
+            if ((int) ($row['tahun'] ?? 0) === $year) {
+                $kapRawByKey[$this->normalizeRegionKey((string) ($row['wilayah'] ?? ''))] = $row['luas_permukiman_raw'] ?? null;
+            }
+        }
+
+        $kapNameByKode = DimKapanewon::query()->pluck('nama_kapanewon', 'kode_kapanewon');
+        $kapNames = array_values(array_unique($kapNameByKode->values()->all()));
+
+        $parentByKalurahan = [];
+        foreach (DimKalurahan::query()->get(['nama_kalurahan', 'kode_kapanewon']) as $dim) {
+            $parent = $kapNameByKode[(string) $dim->kode_kapanewon] ?? null;
+            if ($parent !== null) {
+                $parentByKalurahan[$this->normalizeRegionKey((string) $dim->nama_kalurahan)] = $parent;
+            }
+        }
+
+        $kalByKap = [];
+        foreach ($kalurahanLong as $row) {
+            if ((int) ($row['tahun'] ?? 0) !== $year) {
+                continue;
+            }
+            $kalKey = $this->normalizeRegionKey((string) ($row['wilayah'] ?? ''));
+            $kapName = $parentByKalurahan[$kalKey] ?? null;
+            if ($kapName === null) {
+                continue;
+            }
+            $kalByKap[$kapName][] = $row['luas_permukiman_raw'] ?? null;
+        }
+
+        $rows = [];
+        $summary = [];
+        foreach ($kapNames as $kapName) {
+            $values = $kalByKap[$kapName] ?? [];
+            $kapRaw = $kapRawByKey[$this->normalizeRegionKey($kapName)] ?? null;
+            $classification = self::classifySettlementCoverage($kapRaw, $values);
+
+            $nullCount = count(array_filter($values, static fn ($v) => $v === null));
+            $emptyCount = count(array_filter($values, static fn ($v) => $v === ''));
+            $zeroCount = count(array_filter($values, static fn ($v) => $v !== null && $v !== '' && is_numeric($v) && (float) $v === 0.0));
+            $numericValues = array_filter($values, static fn ($v) => $v !== null && $v !== '' && is_numeric($v));
+            $sum = array_sum(array_map('floatval', $numericValues));
+
+            $rows[] = [
+                'kapanewon' => $kapName,
+                'kapanewon_raw' => $kapRaw,
+                'kalurahan_count' => count($values),
+                'kalurahan_null' => $nullCount,
+                'kalurahan_empty' => $emptyCount,
+                'kalurahan_zero' => $zeroCount,
+                'kalurahan_value' => count($numericValues) - $zeroCount,
+                'kalurahan_sum' => round((float) $sum, 2),
+                'classification' => $classification,
+            ];
+            $summary[$classification] = ($summary[$classification] ?? 0) + 1;
+        }
+
+        return ['year' => $year, 'rows' => $rows, 'summary' => $summary, 'total_kapanewon' => count($rows)];
+    }
+
+    /**
+     * Klasifikasi konsistensi antara nilai Kapanewon dan deret nilai Kalurahan.
+     *
+     * @param  array<int, mixed>  $kalurahanValues
+     */
+    public static function classifySettlementCoverage(mixed $kapanewonRaw, array $kalurahanValues): string
+    {
+        $count = count($kalurahanValues);
+        $zeroCount = count(array_filter($kalurahanValues, static fn ($v) => $v !== null && $v !== '' && is_numeric($v) && (float) $v === 0.0));
+        $numericValues = array_filter($kalurahanValues, static fn ($v) => $v !== null && $v !== '' && is_numeric($v));
+        $sum = array_sum(array_map('floatval', $numericValues));
+
+        $kapIsMissing = $kapanewonRaw === null || $kapanewonRaw === '';
+        $kapValue = $kapIsMissing ? null : (is_numeric($kapanewonRaw) ? (float) $kapanewonRaw : null);
+
+        if ($kapIsMissing) {
+            if ($count === 0) {
+                return 'NO_KALURAHAN_ROWS';
+            }
+            if ($zeroCount === $count) {
+                return 'KAPANEWON_MISSING_KALURAHAN_ZERO';
+            }
+
+            return $sum > 0 ? 'KAPANEWON_MISSING_KALURAHAN_VALUE' : 'KAPANEWON_MISSING_KALURAHAN_MIXED';
+        }
+
+        if ($kapValue === 0.0 && (float) $sum === 0.0) {
+            return 'CONSISTENT_ZERO';
+        }
+        if ($kapValue !== null && abs($sum - $kapValue) < 0.01) {
+            return 'CONSISTENT';
+        }
+
+        return 'SUM_MISMATCH';
+    }
+
+    private function normalizeRegionKey(string $name): string
+    {
+        return strtolower(preg_replace('/\s+/', '', trim($name)) ?? '');
+    }
+
+    /**
      * Mengembalikan string GeoJSON untuk layer spasial permukiman (75 Kalurahan).
      */
     public function getSettlementLayerGeoJsonString(bool $forceRefresh = false): string
@@ -760,7 +948,7 @@ class VulnerableSettlementService
             ? 'settlement_kapanewon_2023.geojson'
             : 'settlement_kalurahan_2023.geojson';
 
-        $storageCandidate = storage_path('app/geospatial/'.$fileName);
+        $storageCandidate = $this->geospatialStorageDir.DIRECTORY_SEPARATOR.$fileName;
         if (is_file($storageCandidate)) {
             try {
                 $content = @file_get_contents($storageCandidate);
@@ -772,6 +960,24 @@ class VulnerableSettlementService
                 }
             } catch (Throwable) {
                 // Next candidate
+            }
+        }
+
+        $fallbackDir = (string) config('bantul.geospatial_fallback_dir', '');
+        if ($fallbackDir !== '' && is_dir($fallbackDir)) {
+            $candidate = rtrim($fallbackDir, '/\\').DIRECTORY_SEPARATOR.$fileName;
+            if (is_file($candidate)) {
+                try {
+                    $content = @file_get_contents($candidate);
+                    if ($content !== false) {
+                        $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+                        if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
+                            return $data;
+                        }
+                    }
+                } catch (Throwable) {
+                    // Next candidate
+                }
             }
         }
 

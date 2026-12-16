@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Services\AppCycleSyncService;
+use App\Services\DataSourceMetadataService;
 use App\Services\FloodRiskService;
+use App\Services\PortalRainfallDataService;
 use App\Services\RainfallDataService;
 use App\Services\RainfallStationService;
 use App\Services\VulnerableSettlementService;
@@ -18,13 +20,17 @@ class DashboardController extends Controller
         protected ?VulnerableSettlementService $settlementService = null,
         protected ?RainfallStationService $stationService = null,
         protected ?RainfallDataService $rainfallService = null,
-        protected ?AppCycleSyncService $cycleSyncService = null
+        protected ?AppCycleSyncService $cycleSyncService = null,
+        protected ?DataSourceMetadataService $dataSourceMetadataService = null,
+        protected ?PortalRainfallDataService $portalRainfallService = null
     ) {
         $this->floodRiskService ??= app(FloodRiskService::class);
         $this->settlementService ??= app(VulnerableSettlementService::class);
         $this->stationService ??= app(RainfallStationService::class);
         $this->rainfallService ??= app(RainfallDataService::class);
         $this->cycleSyncService ??= app(AppCycleSyncService::class);
+        $this->dataSourceMetadataService ??= app(DataSourceMetadataService::class);
+        $this->portalRainfallService ??= app(PortalRainfallDataService::class);
     }
 
     public function index(): View
@@ -40,8 +46,9 @@ class DashboardController extends Controller
 
             $settlementKalurahanLong = $this->settlementService->getKalurahanLong();
             $settlementKapanewonLong = $this->settlementService->getKapanewonLong();
-            $kalurahanTabular = $this->settlementService->getKalurahanTabular(2023);
-            $kapanewonTabular = $this->settlementService->getKapanewonTabular(2023);
+            $latestSettlementYear = $this->settlementService->getLatestYear() ?? 2023;
+            $kalurahanTabular = $this->settlementService->getKalurahanTabular($latestSettlementYear);
+            $kapanewonTabular = $this->settlementService->getKapanewonTabular($latestSettlementYear);
             $settlementAnnual = $this->settlementService->getSettlementAnnualSummary();
             $settlementTrend = $this->settlementService->getSettlementTrend();
             $settlementCompleteness = $this->settlementService->getSettlementCompleteness();
@@ -98,6 +105,12 @@ class DashboardController extends Controller
                 || $settlementMeta['is_fallback']
                 || $stationMeta['is_fallback'];
 
+            $layersMetadata = $this->getLayersMetadata();
+            $dataSourceMetadata = $this->dataSourceMetadataService->getAll();
+            $portalRainfall = $this->portalRainfallService->getLatest();
+            $riskFeatureCount = (int) ($layersMetadata['risk']['featureCount'] ?? 0);
+            $kalFeatureCount = (int) ($layersMetadata['settlement']['featureCount'] ?? 0);
+
             return response()->json([
                 'sources' => [
                     'annual' => $annualRainfall,
@@ -120,6 +133,7 @@ class DashboardController extends Controller
                     'riskKalurahanSummary' => $riskKalurahanSummary,
                     'riskKapanewonSummary' => $riskKapanewonSummary,
                     'rainfallRecords' => $this->sanitizeRainfallRecords($rainfallRecords),
+                    'portalRainfall' => $portalRainfall,
                 ],
                 'analytics' => [
                     'annual' => $this->rainfallService->getAnnualAnalytics(),
@@ -134,15 +148,15 @@ class DashboardController extends Controller
                     'stations' => $stationsGeoJson,
                     'kalurahan' => $kalurahanGeoJson,
                     'kapanewon' => $kapanewonGeoJson,
-                    'layers' => $this->getLayersMetadata(),
+                    'layers' => $layersMetadata,
                 ],
                 'stage6Quality' => $stage6Quality,
                 'limitations' => [
-                    'riskGeometryCount' => 249,
+                    'riskGeometryCount' => $riskFeatureCount,
                     'truncatedSettlementGeometries' => 0,
-                    'kalurahanValidCount' => 75,
-                    'kalurahanTotalCount' => 75,
-                    'validKalurahanRatio' => '75/75',
+                    'kalurahanValidCount' => $kalFeatureCount,
+                    'kalurahanTotalCount' => $kalFeatureCount,
+                    'validKalurahanRatio' => "{$kalFeatureCount}/{$kalFeatureCount}",
                     'riskCrsConfirmed' => true,
                     'riskMapStatus' => 'API_PRIMARY',
                     'tahap6Status' => 'FINAL_WITH_DOCUMENTED_SOURCE_LIMITATION',
@@ -155,6 +169,7 @@ class DashboardController extends Controller
                     'last_synced_at' => $lastSuccessIso,
                     'updated_at_display' => $updatedAtDisplay,
                     'is_fallback' => $isAnyFallback,
+                    'dataSources' => $dataSourceMetadata,
                     'sources' => [
                         'rainfall' => $rainfallMeta,
                         'risk' => $riskMeta,
@@ -256,14 +271,113 @@ class DashboardController extends Controller
 
     public function getLayersMetadata(): array
     {
+        $idwYear = null;
+        $idwIsPartial = false;
         $idwLastUpdated = null;
+        $idwFeatureCount = 0;
+        $idwStationCount = 0;
+        $idwFileInfo = ['available' => false, 'tahun' => null, 'is_partial' => false, 'feature_count' => 0];
+        $riskFeatureCount = 0;
+        $kalFeatureCount = 0;
+        $stationFeatureCount = 0;
+        $settlementMinYear = null;
+        $settlementMaxYear = null;
+
         try {
-            $idwGen = \App\Models\FactCurahHujanInterpolasi::query()->max('generated_at');
-            if ($idwGen) {
-                $idwLastUpdated = (string) $idwGen;
+            // Pilih tahun IDW utama: tahun penuh terbaru diprioritaskan, tahun parsial
+            // hanya dipakai bila tidak ada tahun penuh sama sekali (selaras dengan guard interpolasi).
+            $preferredIdw = \App\Models\FactCurahHujanInterpolasi::preferredYear();
+
+            if ($preferredIdw !== null) {
+                $idwYear = $preferredIdw['tahun'];
+                $idwIsPartial = $preferredIdw['is_partial'];
+                $maxGen = \App\Models\FactCurahHujanInterpolasi::query()
+                    ->where('tahun', $idwYear)
+                    ->max('generated_at');
+                $idwLastUpdated = $maxGen ? (string) $maxGen : null;
+                $idwFeatureCount = \App\Models\FactCurahHujanInterpolasi::query()
+                    ->where('tahun', $idwYear)
+                    ->where('tingkat_wilayah', 'KALURAHAN')
+                    ->count();
+                $idwStationCount = (int) (\App\Models\FactCurahHujanInterpolasi::query()
+                    ->where('tahun', $idwYear)
+                    ->max('jumlah_stasiun_pengamat') ?? 0);
+            }
+
+            // Pastikan berkas GeoJSON yang disajikan berasal dari tahun & status yang sama.
+            $idwFileInfo = $this->rainfallService->getRainfallLayerFileInfo();
+
+            $riskFeatureCount = \App\Models\FactRisikoBanjir::count();
+            $kalFeatureCount = \App\Models\DimKalurahan::count();
+            $stationFeatureCount = \App\Models\DimStasiun::count();
+
+            $settlementBounds = \App\Models\FactPermukimanRawan::query()
+                ->where('level_wilayah', 'KALURAHAN')
+                ->selectRaw('MIN(tahun) as min_tahun, MAX(tahun) as max_tahun')
+                ->first();
+            if ($settlementBounds && $settlementBounds->min_tahun !== null && $settlementBounds->max_tahun !== null) {
+                $settlementMinYear = (int) $settlementBounds->min_tahun;
+                $settlementMaxYear = (int) $settlementBounds->max_tahun;
             }
         } catch (\Throwable) {
-            $idwLastUpdated = null;
+            // Fallback aman jika database tidak tersedia
+        }
+
+        $indicatorCount = $this->rainfallService->getIndicatorCount();
+
+        $idwTypeName = $idwYear !== null ? "derived:idw_curah_hujan_tahunan_{$idwYear}" : 'derived:idw_curah_hujan_tahunan';
+        $idwPeriod = $idwYear !== null ? (string) $idwYear : 'Belum tersedia';
+        $idwYearStatus = $idwYear === null ? null : ($idwIsPartial ? 'PARTIAL' : 'FULL');
+        $idwStatusEstimasi = $idwYear === null
+            ? null
+            : ($idwIsPartial ? 'ESTIMASI_SPASIAL_PARSIAL' : 'ESTIMASI_SPASIAL_TIDAK_RESMI');
+        $idwPartialSuffix = $idwIsPartial ? ' (status tahun: PARSIAL, belum seluruh periode terisi)' : '';
+        $idwMethod = $idwYear !== null
+            ? "Interpolasi IDW Power-2 menggunakan {$idwStationCount} stasiun spasial valid tahun {$idwYear}{$idwPartialSuffix}"
+            : 'Interpolasi IDW Power-2 (data belum tersedia)';
+        $idwDescription = $idwYear !== null
+            ? "Estimasi spasial curah hujan tahunan tahun {$idwYear} (mm/tahun) per {$idwFeatureCount} Kalurahan hasil interpolasi IDW Power-2 dari {$idwStationCount} stasiun spasial valid (bukan pengukuran langsung pada setiap Kalurahan).{$idwPartialSuffix}"
+            : 'Estimasi spasial curah hujan tahunan belum tersedia pada database.';
+
+        $idwMapAvailable = (bool) ($idwFileInfo['available'] ?? false);
+        $idwGeojsonPeriod = ($idwFileInfo['tahun'] ?? null) !== null ? (string) $idwFileInfo['tahun'] : null;
+        $idwGeojsonMatches = $idwMapAvailable && $idwYear !== null && (int) $idwFileInfo['tahun'] === (int) $idwYear;
+        $idwStatusLabel = $idwMapAvailable ? 'Estimasi Spasial IDW' : 'Peta IDW Tidak Tersedia';
+        if (! $idwMapAvailable) {
+            $idwDescription .= ' Berkas peta GeoJSON untuk tahun ini tidak tersedia atau tidak cocok; peta menampilkan empty-state dan tidak memakai data tahun lain.';
+        }
+
+        $settlementYearStatus = null;
+        $settlementYearCoverage = null;
+        if ($settlementMaxYear !== null) {
+            $settlementTotalKapanewon = \App\Models\DimKapanewon::count();
+            $settlementCoveredKapanewon = \App\Models\FactPermukimanRawan::query()
+                ->where('level_wilayah', 'KAPANEWON')
+                ->where('tahun', $settlementMaxYear)
+                ->whereNotNull('luas_permukiman_rawan_ha')
+                ->distinct()
+                ->count('kode_wilayah');
+            $settlementYearCoverage = [
+                'year' => $settlementMaxYear,
+                'covered' => $settlementCoveredKapanewon,
+                'total' => $settlementTotalKapanewon,
+            ];
+            $settlementYearStatus = ($settlementTotalKapanewon > 0 && $settlementCoveredKapanewon >= $settlementTotalKapanewon)
+                ? 'FULL'
+                : 'PARTIAL';
+        }
+
+        if ($settlementMinYear !== null && $settlementMaxYear !== null) {
+            $settlementPeriod = $settlementMinYear === $settlementMaxYear
+                ? (string) $settlementMaxYear
+                : "Historis {$settlementMinYear}–{$settlementMaxYear} (Terbaru {$settlementMaxYear})";
+            $settlementCoverageNote = $settlementYearStatus === 'PARTIAL' && $settlementYearCoverage !== null
+                ? " Cakupan tahun terbaru: {$settlementYearCoverage['covered']}/{$settlementYearCoverage['total']} Kapanewon (parsial)."
+                : '';
+            $settlementDescription = "Luas kawasan permukiman rawan banjir menurut {$kalFeatureCount} Kalurahan Kabupaten Bantul (periode {$settlementMinYear}–{$settlementMaxYear}, data terbaru {$settlementMaxYear}).{$settlementCoverageNote}";
+        } else {
+            $settlementPeriod = 'Belum tersedia';
+            $settlementDescription = 'Data kawasan permukiman rawan banjir belum tersedia pada database.';
         }
 
         return [
@@ -273,20 +387,28 @@ class DashboardController extends Controller
                 'shortName' => 'Curah Hujan (IDW)',
                 'source' => 'API Satu Data Bantul (data.bantulkab.go.id)',
                 'sourceUrl' => 'https://data.bantulkab.go.id',
-                'typeName' => 'derived:idw_curah_hujan_tahunan_2025',
-                'featureCount' => 75,
+                'typeName' => $idwTypeName,
+                'featureCount' => $idwFeatureCount,
+                'stationCount' => $idwStationCount,
                 'status' => 'ESTIMASI_SPASIAL_IDW',
-                'statusLabel' => 'Estimasi Spasial IDW',
+                'statusLabel' => $idwStatusLabel,
+                'statusEstimasi' => $idwStatusEstimasi,
+                'yearStatus' => $idwYearStatus,
+                'isPartial' => $idwIsPartial,
+                'available' => $idwMapAvailable,
+                'geojsonPeriod' => $idwGeojsonPeriod,
+                'geojsonMatchesPeriod' => $idwGeojsonMatches,
+                'mapFeatureCount' => $idwMapAvailable ? (int) ($idwFileInfo['feature_count'] ?? 0) : 0,
                 'dataCategory' => 'Hasil Pemodelan / Estimasi Spasial',
-                'period' => '2025',
+                'period' => $idwPeriod,
                 'dataFormat' => 'Vector (GeoJSON)',
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'MultiPolygon',
                 'unit' => 'mm/tahun',
-                'method' => 'Interpolasi IDW Power-2 menggunakan 8 stasiun spasial valid tahun 2025',
+                'method' => $idwMethod,
                 'lastUpdated' => $idwLastUpdated,
                 'endpoint' => '/api/geospatial/layers/rainfall',
-                'description' => 'Estimasi spasial curah hujan tahunan tahun 2025 (mm/tahun) per 75 Kalurahan hasil interpolasi IDW Power-2 dari 8 stasiun spasial valid (bukan pengukuran langsung pada setiap Kalurahan).',
+                'description' => $idwDescription,
             ],
             'risk' => [
                 'id' => 'risk',
@@ -295,7 +417,7 @@ class DashboardController extends Controller
                 'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
                 'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
                 'typeName' => 'geonode:trisk_banjir',
-                'featureCount' => 249,
+                'featureCount' => $riskFeatureCount,
                 'status' => 'API_PRIMARY',
                 'statusLabel' => 'Data Statis WFS',
                 'dataCategory' => 'Hasil Pemodelan / Zonasi Statis',
@@ -307,7 +429,7 @@ class DashboardController extends Controller
                 'method' => 'Zonasi poligon mikro langsung dari GeoServer WFS tanpa deduplikasi',
                 'lastUpdated' => null,
                 'endpoint' => '/api/geospatial/layers/risk',
-                'description' => '249 zona poligon tingkat risiko banjir dari WFS Geoportal Bantul (data statis tanpa tahun referensi, grain poligon zona risiko).',
+                'description' => "{$riskFeatureCount} zona poligon tingkat risiko banjir dari WFS Geoportal Bantul (data statis tanpa tahun referensi, grain poligon zona risiko).",
             ],
             'settlement' => [
                 'id' => 'settlement',
@@ -316,19 +438,21 @@ class DashboardController extends Controller
                 'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
                 'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
                 'typeName' => 'statistik:stk_Luas_kwsn_permukiman_rwn_bnjr_mnrt_kalurahan',
-                'featureCount' => 75,
+                'featureCount' => $kalFeatureCount,
                 'status' => 'API_PRIMARY',
                 'statusLabel' => 'Data Historis & Berjalan',
+                'yearStatus' => $settlementYearStatus,
+                'yearCoverage' => $settlementYearCoverage,
                 'dataCategory' => 'Data Historis & Analisis Statistik Resmi',
-                'period' => 'Arsip 2020–2023; Data Berjalan 2024',
+                'period' => $settlementPeriod,
                 'dataFormat' => 'Vector (GeoJSON)',
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'MultiPolygon',
                 'unit' => 'Hektar (ha)',
-                'method' => 'Agregasi luas kawasan permukiman rawan banjir menurut 75 Kalurahan (WFS statistik)',
+                'method' => "Agregasi luas kawasan permukiman rawan banjir menurut {$kalFeatureCount} Kalurahan (WFS statistik)",
                 'lastUpdated' => null,
                 'endpoint' => '/api/geospatial/layers/settlement',
-                'description' => 'Luas kawasan permukiman rawan banjir menurut 75 Kalurahan Kabupaten Bantul (arsip historis 2020–2023 dan data berjalan terbaru 2024).',
+                'description' => $settlementDescription,
             ],
             'stations' => [
                 'id' => 'stations',
@@ -337,7 +461,7 @@ class DashboardController extends Controller
                 'source' => 'WFS Geoportal Bantul (geoportal.bantulkab.go.id)',
                 'sourceUrl' => 'https://geoportal.bantulkab.go.id/geoserver/ows',
                 'typeName' => 'geonode:poshujan_pt_5k',
-                'featureCount' => 9,
+                'featureCount' => $stationFeatureCount,
                 'status' => 'API_PRIMARY',
                 'statusLabel' => 'Titik Referensi Aktual',
                 'dataCategory' => 'Data Referensi Lokasi Aktual',
@@ -346,10 +470,10 @@ class DashboardController extends Controller
                 'crs' => 'EPSG:4326',
                 'geometryType' => 'Point',
                 'unit' => 'Koordinat Geografis (WGS 84)',
-                'method' => '9 titik spasial resmi WFS (bagian dari 22 indikator observasi API Satu Data)',
+                'method' => "{$stationFeatureCount} titik spasial resmi WFS (bagian dari {$indicatorCount} indikator observasi API Satu Data)",
                 'lastUpdated' => null,
                 'endpoint' => '/api/geospatial/layers/stations',
-                'description' => '9 titik stasiun/pos hujan berkoordinat spasial WFS Geoportal (berbeda dari total 22 indikator observasi curah hujan pada API Satu Data Bantul).',
+                'description' => "{$stationFeatureCount} titik stasiun/pos hujan berkoordinat spasial WFS Geoportal (berbeda dari total {$indicatorCount} indikator observasi curah hujan pada API Satu Data Bantul).",
             ],
         ];
     }

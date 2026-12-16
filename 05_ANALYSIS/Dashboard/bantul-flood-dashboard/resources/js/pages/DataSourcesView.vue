@@ -2,6 +2,9 @@
 import { computed } from 'vue';
 import PageHero from '../components/PageHero.vue';
 import { useDashboardData } from '../composables/useDashboardData.js';
+import { normKey } from '../utils/formatters.js';
+import { normalizeDataSourceMetadata } from '../utils/dataSourceMetadata.js';
+import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIdwStationCount, getIdwYear, getLatestYear, summarizeSettlementYear } from '../utils/periodMetadata.js';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -22,7 +25,64 @@ const props = defineProps({
   }
 });
 
-const { limitations } = useDashboardData();
+const { sources, analytics, geospatial, limitations, meta } = useDashboardData();
+
+const rainfallYears = computed(() => extractRainfallYears(sources.value, analytics.value));
+const rainfallPeriodRange = computed(() => formatPeriodRange(rainfallYears.value, 'Belum tersedia'));
+const latestRainfallYear = computed(() => getLatestYear(rainfallYears.value, ''));
+const settlementYears = computed(() => extractSettlementYears(sources.value, analytics.value, geospatial.value));
+const settlementPeriodRange = computed(() => formatPeriodRange(settlementYears.value, 'Belum tersedia'));
+const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
+const settlementTrendRange = computed(() =>
+  formatPeriodRange((analytics.value.settlement ?? []).map((r) => String(r.tahun)), 'Belum tersedia')
+);
+const settlementKapanewonNames = computed(() => Array.from(new Set(
+  (sources.value.dimWilayah ?? [])
+    .map((d) => String(d?.kecamatan ?? '').trim())
+    .filter(Boolean)
+)));
+const settlementCoverage = computed(() => {
+  const total = settlementKapanewonNames.value.length;
+  const summary = summarizeSettlementYear(
+    sources.value.settlementKapanewonLong ?? [],
+    latestSettlementYear.value,
+    total
+  );
+  const validSet = new Set(summary.validNames.map(normKey));
+  const pending = settlementKapanewonNames.value.filter((name) => !validSet.has(normKey(name)));
+  return {
+    ...summary,
+    totalCount: total,
+    pending,
+    pct: total > 0 ? ((summary.validCount / total) * 100).toFixed(1) : '0.0',
+    status: summary.validCount >= total && total > 0 ? 'Tervalidasi Penuh' : 'Data Berjalan'
+  };
+});
+const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
+const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
+const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
+const idwTypeName = computed(() => {
+  const fromMeta = geospatial.value?.layers?.rainfall?.typeName;
+  if (fromMeta) return fromMeta;
+  return idwYear.value
+    ? `derived:idw_curah_hujan_tahunan_${idwYear.value}`
+    : 'derived:idw_curah_hujan_tahunan';
+});
+const rainfallAvailabilityNote = computed(() => latestRainfallYear.value
+  ? `data curah hujan terbaru tersedia hingga tahun ${latestRainfallYear.value}`
+  : 'data curah hujan belum tersedia');
+
+const dataSourceRows = computed(() => normalizeDataSourceMetadata(meta.value?.dataSources ?? []));
+
+const toneStyle = (tone) => {
+  const map = {
+    ok: 'background: rgba(16,185,129,.12); color: #047857; border: 1px solid rgba(16,185,129,.35);',
+    warn: 'background: rgba(245,158,11,.14); color: #B45309; border: 1px solid rgba(245,158,11,.35);',
+    danger: 'background: rgba(239,68,68,.12); color: #B91C1C; border: 1px solid rgba(239,68,68,.35);',
+    muted: 'background: rgba(100,116,139,.12); color: #475569; border: 1px solid rgba(100,116,139,.35);'
+  };
+  return map[tone] ?? map.muted;
+};
 
 const heroMetricsQuality = computed(() => {
   const validKal = limitations.value?.kalurahanValidCount ?? 75;
@@ -91,7 +151,7 @@ const heroMetricsAbout = computed(() => [
             <tr>
               <td><strong>satu_data:curah_hujan_bulanan</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Deret Waktu Curah Hujan Bulanan &amp; Tahunan (API: data.bantulkab.go.id/api/indikator)</span></td>
               <td>Portal Satu Data Bantul (13 Indikator DPUPKP &amp; 9 Indikator BPP)</td>
-              <td>REST API JSON (Sumber Mentah) &rarr; Tabel Tervalidasi (2021–2025)</td>
+              <td>REST API JSON (Sumber Mentah) &rarr; Tabel Tervalidasi ({{ rainfallPeriodRange }})</td>
               <td>Tabular Observasi (22 Indikator: 9 Terpetakan WFS, 13 Non-Koordinat)</td>
               <td><span class="badge-status-pill badge-status-validated">Data API Tervalidasi (VALIDATED_API)</span></td>
             </tr>
@@ -110,9 +170,9 @@ const heroMetricsAbout = computed(() => [
               <td><span class="badge-status-pill badge-status-primary">Sumber Peta WFS (API_PRIMARY)</span></td>
             </tr>
             <tr>
-              <td><strong>derived:idw_curah_hujan_tahunan_2025</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Estimasi Spasial Curah Hujan IDW 2025 (Hasil Olahan — Bukan Pengukuran Langsung)</span></td>
-              <td>Olahan Internal (Input: API Satu Data Bantul &amp; 8 Stasiun Spasial Valid WFS 2025)</td>
-              <td>Interpolasi Spasial IDW Power-2 (Output: 75 Kalurahan, Periode 2025)</td>
+              <td><strong>{{ idwTypeName }}</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Estimasi Spasial Curah Hujan IDW {{ idwYear || 'terbaru' }} (Hasil Olahan — Bukan Pengukuran Langsung)</span></td>
+              <td>Olahan Internal (Input: API Satu Data Bantul &amp; {{ idwStationLabel }} Stasiun Spasial Valid WFS {{ idwYear || 'terbaru' }})</td>
+              <td>Interpolasi Spasial IDW Power-2 (Output: 75 Kalurahan, Periode {{ idwYear || 'terbaru' }})</td>
               <td>EPSG:4326 (75 Poligon Kalurahan, mm/tahun)</td>
               <td><span class="badge-status-pill badge-status-bridge">Hasil Olahan Estimasi (ESTIMASI_SPASIAL_IDW)</span></td>
             </tr>
@@ -154,31 +214,31 @@ const heroMetricsAbout = computed(() => [
             </tr>
             <tr>
               <td><strong>Curah Hujan Bulanan &amp; Tahunan</strong></td>
-              <td>2021–2025 (5 Tahun Observasi · Data 2026 Belum Tersedia)</td>
+              <td>{{ rainfallPeriodRange }} ({{ rainfallYears.length }} Tahun Observasi · Data terbaru {{ latestRainfallYear || 'Belum tersedia' }})</td>
               <td>Milimeter (mm)</td>
               <td>22 Indikator API (13 DPUPKP, 9 BPP) · 1.430 Total Record (1.320 Bulanan, 110 Tahunan)</td>
               <td>1.430 total record = 1.064 data valid (termasuk 111 nilai nol valid, bukan kategori terpisah) + 366 data NULL/no-data · 9 berkoordinat WFS</td>
               <td><span class="badge-status-pill badge-status-validated">Data API Tervalidasi (Sumber Observasi)</span></td>
             </tr>
             <tr>
-              <td><strong>Estimasi Spasial Curah Hujan IDW 2025</strong><br><span style="font-size: 10.5px; color: var(--text-muted);"><code>derived:idw_curah_hujan_tahunan_2025</code></span></td>
-              <td>2025 (Estimasi Tahunan)</td>
+              <td><strong>Estimasi Spasial Curah Hujan IDW {{ idwYear || 'terbaru' }}</strong><br><span style="font-size: 10.5px; color: var(--text-muted);"><code>{{ idwTypeName }}</code></span></td>
+              <td>{{ idwYear || 'Belum tersedia' }} (Estimasi Tahunan)</td>
               <td>Milimeter/tahun (mm/tahun)</td>
-              <td>75 Kalurahan (Input Spasial: 8 Stasiun Valid 2025)</td>
+              <td>75 Kalurahan (Input Spasial: {{ idwStationLabel }} Stasiun Valid {{ idwYear || 'terbaru' }})</td>
               <td>75/75 Kalurahan terestimasi IDW Power-2 (bukan pengukuran sensor langsung pada setiap Kalurahan)</td>
               <td><span class="badge-status-pill badge-status-bridge">Hasil Olahan / Estimasi Spasial IDW</span></td>
             </tr>
             <tr>
               <td><strong>Kawasan Permukiman Rawan</strong></td>
-              <td>2020–2023 (Tren Resmi) · 2024 (Data Berjalan)</td>
+              <td>{{ settlementTrendRange }} (Tren Resmi) · {{ latestSettlementYear }} ({{ settlementCoverage.status }})</td>
               <td>Hektare (ha)</td>
               <td>75 Kalurahan &amp; 17 Kapanewon</td>
-              <td>2020–2023: 75/75 Kalurahan (100% Lengkap); 2024: 13/17 Kapanewon (76,5% Berjalan)</td>
-              <td><span class="badge-status-pill badge-status-partial">Lulus WFS Geometri (Atribut 2024 Parsial)</span></td>
+              <td>{{ settlementTrendRange }}: 75/75 Kalurahan (100% Lengkap); {{ latestSettlementYear }}: {{ settlementCoverage.validCount }}/{{ settlementCoverage.totalCount }} Kapanewon ({{ settlementCoverage.pct }}% {{ settlementCoverage.status }})</td>
+              <td><span class="badge-status-pill badge-status-partial">Lulus WFS Geometri (Atribut {{ latestSettlementYear }} {{ settlementCoverage.status }})</span></td>
             </tr>
             <tr>
               <td><strong>Stasiun Pemantau Hujan</strong></td>
-              <td>2021–2025 (Operasional Aktif)</td>
+              <td>{{ rainfallPeriodRange }} (Operasional Aktif)</td>
               <td>Titik Koordinat (Point)</td>
               <td>9 Titik Pemantauan Resmi</td>
               <td>9/9 Titik WFS Berkoordinat Presisi (Cakupan Spasial 9 dari 22 Pos Bantul)</td>
@@ -197,7 +257,54 @@ const heroMetricsAbout = computed(() => [
       </div>
     </article>
 
-    <!-- 3. Alur Pipeline Validasi & Pengolahan Data (Stage 1 – 7) -->
+    <!-- 3. Status & Kesegaran Sumber Data (meta.dataSources) -->
+    <article class="card-container">
+      <span class="panel-title"><Database :size="15" /><span>Status &amp; Kesegaran Sumber Data</span></span>
+      <p class="relation-subtitle" style="margin: 4px 0 14px 0;">
+        Status sinkronisasi berasal dari database operasional. Status sinkronisasi (SUCCESS/PARTIAL/FAILED/NO_SYNC_LOG) ditampilkan terpisah dari status cakupan data agar tidak saling disamarkan.
+      </p>
+
+      <div v-if="dataSourceRows.length === 0" class="empty-data-alert" role="status">
+        <strong>Metadata sumber data belum tersedia.</strong>
+        <p class="empty-data-sub" style="margin-top: 4px;">
+          API dashboard tidak mengirim <code>meta.dataSources</code> atau sedang tidak dapat diakses. Data utama tetap ditampilkan dari sumber yang tersedia.
+        </p>
+      </div>
+
+      <div v-else class="top10-table-wrap">
+        <table class="top10-table">
+          <thead>
+            <tr>
+              <th>Sumber Data</th>
+              <th>Status Sinkronisasi</th>
+              <th>Percobaan Terakhir</th>
+              <th>Sukses Terakhir</th>
+              <th>Periode Sumber</th>
+              <th>Periode Tersimpan</th>
+              <th>Jumlah Record</th>
+              <th>Status Cakupan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in dataSourceRows" :key="row.sourceName">
+              <td>
+                <strong>{{ row.sourceName }}</strong>
+                <span v-if="row.sourceTypeLabel" style="display: block; font-size: 10.5px; color: var(--text-muted);">{{ row.sourceTypeLabel }}</span>
+              </td>
+              <td><span class="badge-status-pill" :style="toneStyle(row.syncTone)">{{ row.syncLabel }}</span></td>
+              <td style="font-variant-numeric: tabular-nums;">{{ row.lastAttempt }}</td>
+              <td style="font-variant-numeric: tabular-nums;">{{ row.lastSuccess }}</td>
+              <td>{{ row.sourcePeriod }}</td>
+              <td>{{ row.storedPeriod }}</td>
+              <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ row.recordCount }}</td>
+              <td><span class="badge-status-pill" :style="toneStyle(row.coverageTone)">{{ row.coverageLabel }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- 4. Alur Pipeline Validasi & Pengolahan Data (Stage 1 – 7) -->
     <article class="card-container">
       <span class="panel-title"><Database :size="15" /><span>Alur Pipeline Validasi &amp; Pengolahan Data (Stage 1 – 7)</span></span>
       <div class="pipeline-stepper" style="margin-top: 14px;">
@@ -277,10 +384,10 @@ const heroMetricsAbout = computed(() => [
 
         <div class="status-item-card">
           <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 5: Kelengkapan Deret Waktu &amp; 2024</strong>
+            <strong class="status-card-title">Dimensi 5: Kelengkapan Deret Waktu &amp; {{ latestSettlementYear }}</strong>
             <span class="badge-status-pill badge-status-partial">TERDOKUMENTASI PARSIAL</span>
           </div>
-          <p class="status-card-desc">Tren resmi dikunci pada 2020–2023 (100% lengkap 75 Kalurahan). Tahun 2024 diklasifikasikan sebagai data berjalan (13/17 Kapanewon) dan tidak dicampur ke tren historis.</p>
+          <p class="status-card-desc">Tren resmi dikunci pada {{ settlementTrendRange }}. Tahun {{ latestSettlementYear }} diklasifikasikan sebagai {{ settlementCoverage.status.toLowerCase() }} ({{ settlementCoverage.validCount }}/{{ settlementCoverage.totalCount }} Kapanewon) dan tidak dicampur ke tren historis.</p>
         </div>
 
         <div class="status-item-card">
@@ -355,14 +462,14 @@ const heroMetricsAbout = computed(() => [
             <span class="limitation-idx">02</span>
             <div class="limitation-text">
               <strong>Kapan Periode Puncak Curah Hujan Bulanan &amp; Tahunan?</strong>
-              <p>Menganalisis deret waktu 2021–2025 dari 22 pos observasi Satu Data Bantul (9 stasiun berkoordinat spasial) untuk mengidentifikasi bulan puncak monsun (Januari) serta anomali fluktuasi tahunan.</p>
+              <p>Menganalisis deret waktu {{ rainfallPeriodRange }} dari 22 pos observasi Satu Data Bantul (9 stasiun berkoordinat spasial) untuk mengidentifikasi bulan puncak monsun (Januari) serta anomali fluktuasi tahunan.</p>
             </div>
           </div>
           <div class="limitation-item">
             <span class="limitation-idx">03</span>
             <div class="limitation-text">
               <strong>Berapa Luas Kawasan Permukiman Warga yang Terpapar?</strong>
-              <p>Menyajikan luasan kawasan permukiman di zona rawan banjir beserta tren perubahannya pada periode resmi 2020–2023 di 75 Kalurahan (didukung pemantauan status data berjalan 2024).</p>
+              <p>Menyajikan luasan kawasan permukiman di zona rawan banjir beserta tren perubahannya pada periode {{ settlementPeriodRange }} di 75 Kalurahan (didukung pemantauan status data berjalan {{ latestSettlementYear || 'terbaru' }}).</p>
             </div>
           </div>
           <div class="limitation-item">
@@ -407,7 +514,7 @@ const heroMetricsAbout = computed(() => [
             <div class="limitation-text">
               <strong>Keterbatasan Cakupan &amp; Ketersediaan Data Saat Ini</strong>
               <p>
-                Pada kondisi ketersediaan data saat ini: (1) data curah hujan tahun <strong>2026 belum tersedia</strong>; (2) data permukiman <strong>2024 baru mencakup 13 dari 17 Kapanewon</strong>, sementara 4 Kapanewon masih menunggu survei (<strong>Dlingo, Piyungan, Pleret, dan Sedayu</strong>); (3) data risiko banjir tidak memiliki dimensi tahun (statis); (4) hanya <strong>9 dari 22 indikator API</strong> curah hujan yang memiliki titik spasial WFS, dan interpolasi <strong>IDW 2025 menggunakan 8 stasiun valid</strong>; serta (5) saat ini <strong>belum tersedia</strong> data <strong>DEM/elevasi</strong>, <strong>data genangan banjir aktual historis</strong>, <strong>jaringan sungai terintegrasi</strong>, dan <strong>telemetri debit sungai</strong>.
+                Pada kondisi ketersediaan data saat ini: (1) {{ rainfallAvailabilityNote }}; (2) data permukiman <strong>{{ latestSettlementYear }} mencakup {{ settlementCoverage.validCount }} dari {{ settlementCoverage.totalCount }} Kapanewon</strong><template v-if="settlementCoverage.pending.length > 0">, sementara {{ settlementCoverage.pending.length }} Kapanewon masih menunggu survei (<strong>{{ settlementCoverage.pending.join(', ') }}</strong>)</template>; (3) data risiko banjir tidak memiliki dimensi tahun (statis); (4) hanya <strong>9 dari 22 indikator API</strong> curah hujan yang memiliki titik spasial WFS, dan interpolasi <strong>IDW {{ idwYear || 'terbaru' }} menggunakan {{ idwStationLabel }} stasiun valid</strong>; serta (5) saat ini <strong>belum tersedia</strong> data <strong>DEM/elevasi</strong>, <strong>data genangan banjir aktual historis</strong>, <strong>jaringan sungai terintegrasi</strong>, dan <strong>telemetri debit sungai</strong>.
               </p>
             </div>
           </div>

@@ -110,7 +110,7 @@ Pengujian *read-only* langsung terhadap seluruh endpoint eksternal dilakukan pad
 | **WFS `geonode:poshujan_pt_5k`** | `200 OK` | 248,0 ms | `9` fitur (`Point`) | `urn:ogc:def:crs:EPSG::4326` | `0` perbedaan titik; lokal menambah properti `nama_stasiun` hasil normalisasi |
 
 ### 5.2. Bukti Pengujian Endpoint Internal Laravel & Log Sinkronisasi
-- **`api_sync_logs` (PostgreSQL)**: Total `264` log; siklus sukses penuh terakhir pada `2026-11-16 04:49:46–04:50:18` mencatat `22/22` indikator `HTTP 200`, `sync_status=SUCCESS`, `rec=65`, `fallback_used=0`.
+- **[HISTORIS]** **`api_sync_logs` (PostgreSQL)**: Total `264` log; siklus sukses penuh terakhir pada `2026-11-16 04:49:46–04:50:18` mencatat `22/22` indikator `HTTP 200`, `sync_status=SUCCESS`, `rec=65`, `fallback_used=0`. Angka ini adalah snapshot historis (1 Des 2026) dan **tidak** mencerminkan jumlah log terkini; jangan dipakai sebagai nilai aktual.
 - **`DashboardController::layer($key)`**: Seluruh 4 endpoint (`/api/geospatial/layers/rainfall`, `/risk`, `/settlement`, `/stations`) mengembalikan `HTTP 200` dengan `75`, `249`, `75`, dan `9` fitur.
 - **`DashboardController::data()` (`/api/dashboard`)**: `meta.sourceStatus` seluruhnya berstatus `DATABASE` (`is_fallback: false`).
 

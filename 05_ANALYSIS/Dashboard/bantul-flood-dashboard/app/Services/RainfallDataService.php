@@ -22,9 +22,13 @@ class RainfallDataService
     protected ?string $fallbackReason = null;
     protected ?array $loadedRecords = null;
     protected ?string $instanceSyncStatus = null;
+    protected ?string $activeCycleId = null;
 
     public const CACHE_KEY_DB = 'satu_data_rainfall_records';
     public const CACHE_KEY_FALLBACK = 'satu_data_rainfall_fallback_records';
+    public const DEFAULT_HTTP_TIMEOUT_SECONDS = 10;
+    public const DEFAULT_MAX_RETRIES = 2; // Total percobaan per indikator (1 awal + 1 retry)
+    public const DEFAULT_MAX_SYNC_SECONDS = 150; // Batas total sinkronisasi (memberi headroom 30s di bawah LOCK_TTL_SECONDS = 180s)
 
     /**
      * Override in tests or subclasses to disable the raw-data fallback directory.
@@ -57,7 +61,7 @@ class RainfallDataService
         $this->jsonDir = $jsonDir ?? (string) config('bantul.rainfall_json_dir', storage_path('app/rainfall_api_json'));
         $this->cacheTtl = $cacheTtl ?? (int) config('bantul.wfs_cache_ttl', 3600);
         $this->baseUrl = $baseUrl ?? (string) config('bantul.satu_data_base_url', 'https://data.bantulkab.go.id/api/indikator');
-        $this->timeout = $timeout ?? (int) config('bantul.satu_data_timeout', 30);
+        $this->timeout = $timeout ?? (int) config('bantul.satu_data_timeout', self::DEFAULT_HTTP_TIMEOUT_SECONDS);
     }
 
     /**
@@ -221,8 +225,13 @@ class RainfallDataService
     public function syncFromApi(array $options = [], ?callable $onProgress = null): array
     {
         $startTime = microtime(true);
-        $timeout = (int) ($options['timeout'] ?? $this->timeout);
-        $delayMs = (int) ($options['delay_ms'] ?? 100);
+        $timeout = max(1, (int) ($options['timeout'] ?? $this->timeout));
+        $delayMs = max(0, (int) ($options['delay_ms'] ?? 100));
+        $maxRetries = max(1, (int) ($options['max_retries'] ?? self::DEFAULT_MAX_RETRIES));
+        $maxTotalSeconds = max(0, (int) ($options['max_total_seconds'] ?? self::DEFAULT_MAX_SYNC_SECONDS));
+        $this->activeCycleId = isset($options['cycle_id']) && (string) $options['cycle_id'] !== ''
+            ? (string) $options['cycle_id']
+            : null;
 
         if (! is_dir($this->jsonDir)) {
             @mkdir($this->jsonDir, 0755, true);
@@ -263,6 +272,12 @@ class RainfallDataService
         $failedCount = 0;
         $details = [];
         $qualityMonitor = app(\App\Services\DataQualityMonitorService::class);
+        $changeSummary = [
+            'count' => 0,
+            'indicators_changed' => 0,
+            'years' => [],
+            'by_indicator' => [],
+        ];
 
         foreach ($targets as $index => $target) {
             $idData = $target['id_data'];
@@ -280,14 +295,63 @@ class RainfallDataService
             $monitoringDiff = null;
 
             $reqStart = microtime(true);
+            $elapsedTotal = $reqStart - $startTime;
+            if ($maxTotalSeconds > 0 && $elapsedTotal >= $maxTotalSeconds) {
+                $errorMessage = "Batas waktu total sinkronisasi ({$maxTotalSeconds} detik) tercapai; snapshot lokal dipertahankan.";
+                Log::channel('satu_data_sync')->warning("Batas waktu total sinkronisasi tercapai sebelum {$idData}", [
+                    'id_data'           => $idData,
+                    'kelompok'          => $kelompok,
+                    'status'            => 'SYNC_TIME_BUDGET_EXCEEDED',
+                    'elapsed_sec'       => round($elapsedTotal, 2),
+                    'max_total_seconds' => $maxTotalSeconds,
+                ]);
+                $this->recordSyncLog([
+                    'id_data'          => $idData,
+                    'kelompok'         => $kelompok,
+                    'http_status'      => null,
+                    'response_time_ms' => 0.0,
+                    'record_count'     => 0,
+                    'sync_status'      => 'SYNC_TIME_BUDGET_EXCEEDED',
+                    'fallback_used'    => file_exists($targetPath),
+                    'error_message'    => $errorMessage,
+                ]);
+
+                $failedCount++;
+                $fallbackNote = file_exists($targetPath)
+                    ? 'Snapshot valid sebelumnya dipertahankan dengan aman.'
+                    : 'Tidak ada snapshot lokal tersedia.';
+                $itemDetail = [
+                    'id_data'          => $idData,
+                    'kelompok'         => $kelompok,
+                    'status'           => 'FAILED_FALLBACK_RETAINED',
+                    'http_status'      => null,
+                    'response_time_ms' => 0.0,
+                    'record_count'     => 0,
+                    'message'          => "{$errorMessage} ({$fallbackNote})",
+                ];
+                $details[] = $itemDetail;
+                if ($onProgress !== null) {
+                    $onProgress($index + 1, $total, $idData, $kelompok, $itemDetail['status'], $itemDetail['message']);
+                }
+
+                continue;
+            }
+
+            $effectiveTimeout = $maxTotalSeconds > 0
+                ? min($timeout, max(1, (int) floor($maxTotalSeconds - $elapsedTotal)))
+                : $timeout;
+
             try {
                 $url = rtrim($this->baseUrl, '/').'/'.$idData;
-                $request = Http::timeout($timeout)
+                $request = Http::timeout($effectiveTimeout)
                     ->acceptJson()
                     ->withHeaders([
                         'User-Agent' => 'BantulFloodIntelligence/2.0 (Diskominfo Bantul)',
-                    ])
-                    ->retry(2, 500, throw: false);
+                    ]);
+
+                if ($maxRetries > 1) {
+                    $request = $request->retry($maxRetries, 300, throw: false);
+                }
 
                 if (! config('bantul.satu_data_verify_ssl', false)) {
                     $request = $request->withoutVerifying();
@@ -310,27 +374,24 @@ class RainfallDataService
                         // 1. Simpan ke database menggunakan transaksi
                         $dbSaved = false;
                         $dbError = null;
+                        $dbStats = null;
                         try {
                             $dbRecords = $this->parsePayloadToDbRecords($json);
                             $recordCount = count($dbRecords);
 
-                            DB::transaction(function () use ($dbRecords) {
-                                if (! empty($dbRecords)) {
-                                    FactCurahHujan::upsert(
-                                        $dbRecords,
-                                        ['id_data', 'tahun', 'bulan'],
-                                        [
-                                            'nama_indikator',
-                                            'jenis_periode',
-                                            'curah_hujan_mm',
-                                            'value_raw',
-                                            'status_data',
-                                            'updated_at',
-                                        ]
-                                    );
-                                }
+                            DB::transaction(function () use ($dbRecords, &$dbStats) {
+                                $dbStats = $this->persistDbRecords($dbRecords);
                             });
                             $dbSaved = true;
+
+                            if (($dbStats['changes']['count'] ?? 0) > 0) {
+                                $changeSummary['count'] += (int) $dbStats['changes']['count'];
+                                $changeSummary['indicators_changed']++;
+                                foreach ($dbStats['changes']['years'] as $changedYear) {
+                                    $changeSummary['years'][(int) $changedYear] = true;
+                                }
+                                $changeSummary['by_indicator'][$idData] = $dbStats['changes'];
+                            }
                         } catch (Throwable $e) {
                             $dbSaved = false;
                             $dbError = $e->getMessage();
@@ -471,6 +532,7 @@ class RainfallDataService
                     'http_status'      => $httpStatus,
                     'response_time_ms' => $responseTimeMs,
                     'record_count'     => $recordCount,
+                    'changes'          => $dbStats['changes'] ?? null,
                     'message'          => 'Snapshot berhasil disinkronkan dan disimpan secara atomik.',
                 ];
             } else {
@@ -522,6 +584,9 @@ class RainfallDataService
             ? now()->toIso8601String()
             : $previousLastSuccess;
 
+        ksort($changeSummary['years']);
+        $changeSummary['years'] = array_map('intval', array_keys($changeSummary['years']));
+
         $report = [
             'timestamp' => now()->toIso8601String(),
             'status' => $currentStatus,
@@ -532,6 +597,7 @@ class RainfallDataService
             'last_successful_sync' => $lastSuccessfulSync,
             'duration_sec' => round(microtime(true) - $startTime, 2),
             'details' => $details,
+            'change_summary' => $changeSummary,
         ];
 
         @file_put_contents(
@@ -585,11 +651,13 @@ class RainfallDataService
         $lastSyncTime = $syncReport['timestamp'] ?? null;
         $syncStatus = $syncReport['status'] ?? null;
 
+        $indicatorCount = $this->getIndicatorCount();
+
         if ($this->instanceSyncStatus === 'SUCCESS') {
             $sourceMode = 'LIVE_API';
             $isFallback = false;
             $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
-            $detail = 'Seluruh 22 indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.';
+            $detail = sprintf('Seluruh %d indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.', $indicatorCount);
         } elseif ($this->instanceSyncStatus === 'PARTIAL') {
             $sourceMode = 'CACHED_API';
             $isFallback = true;
@@ -629,7 +697,7 @@ class RainfallDataService
             $sourceMode = 'LIVE_API';
             $isFallback = false;
             $provider = 'REST API Satu Data Bantul (data.bantulkab.go.id)';
-            $detail = 'Seluruh 22 indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.';
+            $detail = sprintf('Seluruh %d indikator curah hujan tersinkronisasi penuh dengan REST API Satu Data Bantul.', $indicatorCount);
         } elseif ($syncStatus === 'PARTIAL') {
             $sourceMode = 'CACHED_API';
             $isFallback = true;
@@ -648,6 +716,20 @@ class RainfallDataService
                 : 'Sinkronisasi gagal dan tidak ditemukan snapshot lokal.';
         }
 
+        $years = [];
+        foreach ($records as $rec) {
+            $y = isset($rec['tahun']) && is_numeric($rec['tahun']) ? (int) $rec['tahun'] : 0;
+            if ($y >= 2000) {
+                $years[$y] = $y;
+            }
+        }
+        $dataPeriod = 'Tidak tersedia';
+        if (! empty($years)) {
+            $minYear = min($years);
+            $maxYear = max($years);
+            $dataPeriod = $minYear === $maxYear ? (string) $minYear : "{$minYear}–{$maxYear}";
+        }
+
         return [
             'name' => 'Data Curah Hujan Historis',
             'provider' => $provider,
@@ -657,8 +739,25 @@ class RainfallDataService
             'cache_hit' => $this->isCacheHit,
             'last_sync_attempt' => $lastSyncTime,
             'last_successful_sync' => $lastSuccess,
-            'data_period' => '2021–2025',
+            'data_period' => $dataPeriod,
+            'indicator_count' => $indicatorCount,
         ];
+    }
+
+    public function getIndicatorCount(): int
+    {
+        $configIndicators = config('bantul.rainfall_indicators', []);
+        if (is_array($configIndicators) && ! empty($configIndicators)) {
+            $count = 0;
+            foreach ($configIndicators as $group) {
+                $count += count($group['id_data'] ?? []);
+            }
+            if ($count > 0) {
+                return $count;
+            }
+        }
+
+        return count($this->getOfficialIndicators());
     }
 
     /**
@@ -1207,6 +1306,124 @@ class RainfallDataService
     }
 
     /**
+     * Simpan record hasil parsing ke fact_curah_hujan.
+     *
+     * - Nilai numerik valid (termasuk 0) di-upsert; revisi numerik diizinkan.
+     * - Nilai NULL hanya insertOrIgnore: periode baru tetap tercatat, tetapi
+     *   nilai numerik lama tidak pernah ditimpa NULL.
+     *
+     * @return array{numeric: int, missing: int, retraction_candidates: int}
+     */
+    protected function persistDbRecords(array $records): array
+    {
+        $numeric = [];
+        $missing = [];
+        foreach ($records as $record) {
+            if (($record['curah_hujan_mm'] ?? null) === null) {
+                $missing[] = $record;
+            } else {
+                $numeric[] = $record;
+            }
+        }
+
+        // Snapshot nilai lama SEBELUM upsert, untuk deteksi perubahan aktual.
+        $ids = array_values(array_unique(array_map(
+            static fn (array $r): string => (string) $r['id_data'],
+            $records
+        )));
+        $existing = FactCurahHujan::query()
+            ->whereIn('id_data', $ids)
+            ->get(['id_data', 'tahun', 'bulan', 'curah_hujan_mm'])
+            ->keyBy(static fn ($r): string => $r->id_data.'|'.$r->tahun.'|'.$r->bulan);
+
+        $changes = [
+            'count' => 0,
+            'inserted' => 0,
+            'filled' => 0,
+            'revised' => 0,
+            'years' => [],
+            'examples' => [],
+        ];
+
+        foreach ($numeric as $record) {
+            $key = $record['id_data'].'|'.$record['tahun'].'|'.$record['bulan'];
+            $oldRow = $existing->get($key);
+            $oldValue = ($oldRow !== null && $oldRow->curah_hujan_mm !== null) ? (float) $oldRow->curah_hujan_mm : null;
+            $newValue = (float) $record['curah_hujan_mm'];
+
+            if ($oldValue !== null && abs($oldValue - $newValue) <= 0.0001) {
+                continue;
+            }
+
+            $kind = $oldRow === null ? 'inserted' : ($oldValue === null ? 'filled' : 'revised');
+            $changes['count']++;
+            $changes[$kind]++;
+            $changes['years'][(int) $record['tahun']] = true;
+
+            if (count($changes['examples']) < 10) {
+                $changes['examples'][] = [
+                    'id_data' => $record['id_data'],
+                    'tahun' => (int) $record['tahun'],
+                    'bulan' => (int) $record['bulan'],
+                    'sebelum' => $oldValue,
+                    'sesudah' => $newValue,
+                    'jenis' => $kind,
+                ];
+            }
+        }
+
+        if ($numeric !== []) {
+            FactCurahHujan::upsert(
+                $numeric,
+                ['id_data', 'tahun', 'bulan'],
+                [
+                    'nama_indikator',
+                    'jenis_periode',
+                    'curah_hujan_mm',
+                    'value_raw',
+                    'status_data',
+                    'updated_at',
+                ]
+            );
+        }
+
+        $retractionCandidates = 0;
+        foreach ($missing as $record) {
+            $key = $record['id_data'].'|'.$record['tahun'].'|'.$record['bulan'];
+            $oldRow = $existing->get($key);
+            $hasNumericValue = $oldRow !== null && $oldRow->curah_hujan_mm !== null;
+
+            if ($hasNumericValue) {
+                $retractionCandidates++;
+                Log::channel('satu_data_sync')->warning(
+                    '[RainfallDataService] retraction_candidate: API mengirim NULL untuk periode yang memiliki nilai numerik lama; nilai lama dipertahankan.',
+                    [
+                        'indikator' => $record['id_data'],
+                        'tahun' => (int) $record['tahun'],
+                        'bulan' => (int) $record['bulan'],
+                        'status_baru' => $record['status_data'] ?? null,
+                        'value_raw' => $record['value_raw'] ?? null,
+                    ]
+                );
+            }
+        }
+
+        if ($missing !== []) {
+            FactCurahHujan::query()->insertOrIgnore($missing);
+        }
+
+        ksort($changes['years']);
+        $changes['years'] = array_map('intval', array_keys($changes['years']));
+
+        return [
+            'numeric' => count($numeric),
+            'missing' => count($missing),
+            'retraction_candidates' => $retractionCandidates,
+            'changes' => $changes,
+        ];
+    }
+
+    /**
      * Konversi nilai string (format Indonesia) ke float standar atau null.
      * Jika status_data bernilai 'tidakada', nilai selalu dikembalikan sebagai null
      * meskipun value mentah bernilai '0,00'.
@@ -1239,6 +1456,7 @@ class RainfallDataService
     {
         try {
             ApiSyncLog::create([
+                'cycle_id'         => $this->activeCycleId,
                 'executed_at'      => now(),
                 'id_data'          => (string) ($data['id_data'] ?? 'UNKNOWN'),
                 'kelompok'         => isset($data['kelompok']) ? (string) $data['kelompok'] : null,
@@ -1432,10 +1650,28 @@ class RainfallDataService
         // Prioritas 1: Hitung dinamis dari rekaman data mentah/snapshot terverifikasi
         $records = $this->getRainfallRecords($forceRefresh);
         $byYear = [];
+        $coverage = [];
+        $expectedStations = $this->getIndicatorCount();
 
         foreach ($records as $r) {
-            if ($r['jenis_periode'] === 'TAHUNAN' && $r['curah_hujan_mm'] !== null && is_numeric($r['curah_hujan_mm'])) {
-                $byYear[$r['tahun']][] = (float) $r['curah_hujan_mm'];
+            $year = (int) $r['tahun'];
+            $stationKey = (string) ($r['base_id_data'] ?? $r['id_data'] ?? '');
+
+            // Nilai NULL / tidak tersedia tidak dihitung sebagai cakupan maupun nol.
+            if ($r['curah_hujan_mm'] === null || ! is_numeric($r['curah_hujan_mm'])) {
+                continue;
+            }
+
+            if ($r['jenis_periode'] === 'TAHUNAN') {
+                $byYear[$year][] = (float) $r['curah_hujan_mm'];
+                $coverage[$year]['annual_stations'][$stationKey] = true;
+                $coverage[$year]['stations'][$stationKey] = true;
+            } elseif ($r['jenis_periode'] === 'BULANAN') {
+                $bulan = (int) ($r['bulan'] ?? 0);
+                if ($bulan >= 1 && $bulan <= 12) {
+                    $coverage[$year]['months'][$bulan] = true;
+                    $coverage[$year]['stations'][$stationKey] = true;
+                }
             }
         }
 
@@ -1468,6 +1704,16 @@ class RainfallDataService
 
                 $cv = $mean > 0 ? ($std / $mean) * 100.0 : 0.0;
 
+                // Kelengkapan tahun: cakupan periode (12 bulan) DAN cakupan stasiun.
+                // Kontrak kelengkapan statistik memakai jumlah indikator aktual, bukan
+                // ambang minimal 3 stasiun (ambang itu khusus quality gate interpolasi IDW).
+                $monthsCovered = count($coverage[$year]['months'] ?? []);
+                $stationsCovered = count($coverage[$year]['stations'] ?? []);
+                $annualStations = count($coverage[$year]['annual_stations'] ?? []);
+                $periodComplete = $monthsCovered === 12;
+                $stationComplete = $expectedStations > 0 && $annualStations >= $expectedStations;
+                $isFull = $periodComplete && $stationComplete;
+
                 $summary[] = [
                     'tahun' => (string) $year,
                     'jumlah_record' => (string) $count,
@@ -1478,6 +1724,14 @@ class RainfallDataService
                     'max_mm' => (string) $max,
                     'std_mm' => (string) $std,
                     'cv_pct' => (string) $cv,
+                    'year_status' => $isFull ? 'FULL' : 'PARTIAL',
+                    'months_covered' => (string) $monthsCovered,
+                    'stations_covered' => (string) $stationsCovered,
+                    'annual_stations' => (string) $annualStations,
+                    'expected_stations' => (string) $expectedStations,
+                    'completeness_pct' => $expectedStations > 0
+                        ? (string) round(min(100, ($annualStations / $expectedStations) * 100), 1)
+                        : '0',
                 ];
             }
 
@@ -1491,11 +1745,59 @@ class RainfallDataService
         if (is_file($cachedJson)) {
             $data = json_decode((string) file_get_contents($cachedJson), true);
             if (is_array($data) && ! empty($data)) {
-                return $data;
+                return $this->normalizeAnnualSummaryFallback($data);
             }
         }
 
         return [];
+    }
+
+    /**
+     * Melengkapi metadata FULL/PARTIAL pada ringkasan tahunan fallback (JSON lama).
+     * Field asli dipertahankan; klasifikasi bersifat konservatif bila cakupan tidak diketahui.
+     */
+    protected function normalizeAnnualSummaryFallback(array $rows): array
+    {
+        $expected = $this->getIndicatorCount();
+        $normalized = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $tahun = isset($row['tahun']) ? trim((string) $row['tahun']) : '';
+            if ($tahun === '') {
+                continue;
+            }
+
+            $annualStations = isset($row['annual_stations'])
+                ? (int) $row['annual_stations']
+                : (int) ($row['jumlah_stasiun'] ?? $row['jumlah_record'] ?? 0);
+            $monthsCovered = isset($row['months_covered']) ? (int) $row['months_covered'] : null;
+
+            $status = strtoupper((string) ($row['year_status'] ?? ''));
+            if (! in_array($status, ['FULL', 'PARTIAL'], true)) {
+                // Data fallback lama tanpa metadata kelengkapan TIDAK otomatis FULL.
+                // FULL hanya bila cakupan periode (12 bulan) dan stasiun terbukti.
+                $status = $monthsCovered === 12
+                    && $expected > 0
+                    && $annualStations >= $expected
+                    ? 'FULL'
+                    : 'PARTIAL';
+            }
+
+            $row['year_status'] = $status;
+            $row['annual_stations'] = (string) $annualStations;
+            $row['expected_stations'] = (string) $expected;
+            $row['months_covered'] = (string) ($monthsCovered ?? 0);
+            $row['completeness_pct'] = $expected > 0
+                ? (string) round(min(100, ($annualStations / $expected) * 100), 1)
+                : '0';
+
+            $normalized[] = $row;
+        }
+
+        return $normalized;
     }
 
     /**
@@ -1765,22 +2067,49 @@ class RainfallDataService
         if (! empty($annual)) {
             $analytics = [];
             $prevMean = null;
+            $prevStatus = null;
 
             foreach ($annual as $row) {
+                $status = strtoupper((string) ($row['year_status'] ?? 'FULL'));
                 $mean = (float) $row['mean_mm'];
                 $pctChange = null;
 
                 if ($prevMean !== null && $prevMean > 0) {
                     $pctChange = (($mean - $prevMean) / $prevMean) * 100.0;
                 }
+
+                // Perubahan antar-tahun hanya sebanding bila kedua tahun berstatus FULL.
+                $comparable = $prevMean !== null && $prevStatus === 'FULL' && $status === 'FULL';
+                $perubahanNote = '';
+                if ($prevMean === null) {
+                    $perubahanNote = 'Tahun pertama pada deret; tidak ada pembanding.';
+                } elseif (! $comparable) {
+                    if ($prevStatus !== 'FULL' && $status !== 'FULL') {
+                        $perubahanNote = 'Tahun pembanding dan tahun berjalan berstatus PARTIAL.';
+                    } elseif ($prevStatus !== 'FULL') {
+                        $perubahanNote = 'Tahun pembanding berstatus PARTIAL.';
+                    } else {
+                        $perubahanNote = 'Tahun berjalan berstatus PARTIAL.';
+                    }
+                }
+
                 $prevMean = $mean;
+                $prevStatus = $status;
 
                 $analytics[] = [
                     'tahun' => $row['tahun'],
                     'rata_rata_mm' => $row['mean_mm'],
                     'median_mm' => $row['median_mm'],
                     'std_mm' => $row['std_mm'],
-                    'perubahan_vs_tahun_sebelumnya_pct' => $pctChange !== null ? (string) $pctChange : '',
+                    'perubahan_vs_tahun_sebelumnya_pct' => $comparable && $pctChange !== null ? (string) $pctChange : '',
+                    'perubahan_raw_pct' => $pctChange !== null ? (string) $pctChange : '',
+                    'perubahan_comparable' => $comparable,
+                    'perubahan_note' => $perubahanNote,
+                    'year_status' => $row['year_status'] ?? 'FULL',
+                    'completeness_pct' => $row['completeness_pct'] ?? null,
+                    'months_covered' => $row['months_covered'] ?? null,
+                    'annual_stations' => $row['annual_stations'] ?? null,
+                    'expected_stations' => $row['expected_stations'] ?? null,
                 ];
             }
 
@@ -1794,11 +2123,37 @@ class RainfallDataService
         if (is_file($cachedJson)) {
             $data = json_decode((string) file_get_contents($cachedJson), true);
             if (is_array($data) && ! empty($data)) {
-                return $data;
+                return $this->normalizeAnnualAnalyticsFallback($data);
             }
         }
 
         return [];
+    }
+
+    /**
+     * Normalisasi analitik tahunan fallback: data lama tanpa metadata kelengkapan
+     * diperlakukan konservatif (PARTIAL), bukan otomatis FULL.
+     */
+    protected function normalizeAnnualAnalyticsFallback(array $rows): array
+    {
+        return array_map(static function ($row) {
+            if (! is_array($row)) {
+                return $row;
+            }
+
+            $status = strtoupper((string) ($row['year_status'] ?? ''));
+            $row['year_status'] = in_array($status, ['FULL', 'PARTIAL'], true) ? $status : 'PARTIAL';
+            $row['completeness_pct'] ??= null;
+            $row['months_covered'] ??= null;
+            $row['annual_stations'] ??= null;
+            $row['expected_stations'] ??= null;
+            // Data fallback lama tidak memiliki metadata perbandingan antar-tahun.
+            $row['perubahan_raw_pct'] ??= $row['perubahan_vs_tahun_sebelumnya_pct'] ?? null;
+            $row['perubahan_comparable'] ??= false;
+            $row['perubahan_note'] ??= 'Metadata perbandingan antar-tahun tidak tersedia pada data fallback.';
+
+            return $row;
+        }, $rows);
     }
 
     public function getMonthlyAnalytics(bool $forceRefresh = false): array
@@ -1874,6 +2229,7 @@ class RainfallDataService
         // Prioritas 1: Baca langsung dari database tabel fact_curah_hujan_interpolasi
         try {
             $estimates = FactCurahHujanInterpolasi::query()
+                ->orderBy('tahun')
                 ->orderBy('tingkat_wilayah')
                 ->orderBy('wilayah')
                 ->get();
@@ -1911,83 +2267,186 @@ class RainfallDataService
     }
 
     /**
-     * Matriks temuan insight otomatis multi-sektor.
+     * Matriks temuan insight otomatis multi-sektor berbasis data aktual.
      */
     public function getInsightsMatrix(): array
     {
+        $annualRows = $this->getAnnualAnalytics();
+        // Tahun parsial tidak boleh diklaim sebagai puncak tahunan setara tahun penuh.
+        $fullAnnualRows = array_values(array_filter(
+            $annualRows,
+            static fn (array $row): bool => strtoupper((string) ($row['year_status'] ?? 'FULL')) === 'FULL'
+        ));
+        $peakCandidates = ! empty($fullAnnualRows) ? $fullAnnualRows : $annualRows;
+        $peakYear = null;
+        foreach ($peakCandidates as $row) {
+            if ($peakYear === null || (float) $row['rata_rata_mm'] > (float) $peakYear['rata_rata_mm']) {
+                $peakYear = $row;
+            }
+        }
+        $rainfallAnnualFact = $peakYear !== null
+            ? sprintf(
+                'Rata-rata tahunan tertinggi terjadi pada %s (%.2f mm)%s.',
+                $peakYear['tahun'],
+                (float) $peakYear['rata_rata_mm'],
+                strtoupper((string) ($peakYear['year_status'] ?? 'FULL')) === 'PARTIAL' ? ' berdasarkan data parsial' : ''
+            )
+            : 'Data curah hujan tahunan belum tersedia pada sumber.';
+
+        $monthlyRows = $this->getMonthlyAnalytics();
+        $maxMonth = null;
+        $minMonth = null;
+        foreach ($monthlyRows as $row) {
+            $mVal = (float) ($row['mean_mm'] ?? $row['rata_rata_mm'] ?? 0);
+            if ($maxMonth === null || $mVal > (float) ($maxMonth['mean_mm'] ?? $maxMonth['rata_rata_mm'] ?? 0)) {
+                $maxMonth = $row;
+            }
+            if ($minMonth === null || $mVal < (float) ($minMonth['mean_mm'] ?? $minMonth['rata_rata_mm'] ?? 0)) {
+                $minMonth = $row;
+            }
+        }
+        $rainfallMonthlyFact = ($maxMonth !== null && $minMonth !== null)
+            ? sprintf('Bulan tertinggi %s; terendah %s.', $maxMonth['nama_bulan'] ?? '-', $minMonth['nama_bulan'] ?? '-')
+            : 'Data pola curah hujan bulanan belum tersedia pada sumber.';
+
+        $riskFact = 'Data skor risiko Kapanewon belum tersedia pada sumber.';
+        try {
+            $riskRows = app(FloodRiskService::class)->getRiskKapanewonAnalytics();
+            $topRisk = null;
+            foreach ($riskRows as $row) {
+                if ($topRisk === null || (float) ($row['rata_rata_skor_risiko'] ?? 0) > (float) ($topRisk['rata_rata_skor_risiko'] ?? 0)) {
+                    $topRisk = $row;
+                }
+            }
+            if ($topRisk !== null) {
+                $riskFact = sprintf(
+                    '%s memiliki skor risiko ringkasan tertinggi (%.2f).',
+                    $topRisk['kecamatan'] ?? '-',
+                    (float) ($topRisk['rata_rata_skor_risiko'] ?? 0)
+                );
+            }
+        } catch (Throwable) {
+            // Pertahankan fallback deskriptif yang aman
+        }
+
+        $settlementFact = 'Data tren permukiman rawan belum tersedia pada sumber.';
+        $settlementLimitation = 'Kelengkapan data per tahun harus diperhatikan sesuai pembaruan WFS.';
+        try {
+            $settlementService = app(VulnerableSettlementService::class);
+            $settlementSummary = $settlementService->getSettlementAnnualSummary();
+            if (count($settlementSummary) >= 2) {
+                $first = $settlementSummary[0];
+                $last = $settlementSummary[count($settlementSummary) - 1];
+                $settlementFact = sprintf(
+                    'Total nilai berubah dari %.2f (%s) menjadi %.2f (%s).',
+                    (float) $first['total_nilai'],
+                    $first['tahun'],
+                    (float) $last['total_nilai'],
+                    $last['tahun']
+                );
+            } elseif (count($settlementSummary) === 1) {
+                $only = $settlementSummary[0];
+                $settlementFact = sprintf('Total luas permukiman rawan tercatat %.2f ha (%s).', (float) $only['total_nilai'], $only['tahun']);
+            }
+            $latestYear = $settlementService->getLatestYear();
+            if ($latestYear !== null) {
+                $settlementLimitation = "Kelengkapan data tahun {$latestYear} harus diperhatikan.";
+            }
+        } catch (Throwable) {
+            // Pertahankan fallback deskriptif yang aman
+        }
+
         return [
             [
                 'domain' => 'Rainfall Intelligence',
-                'fakta' => 'Rata-rata tahunan tertinggi terjadi pada 2022 (3098.28 mm).',
+                'fakta' => $rainfallAnnualFact,
                 'interpretasi' => 'Terdapat variasi curah hujan antar tahun.',
                 'implikasi' => 'Dapat digunakan sebagai konteks monitoring hidrometeorologi.',
                 'keterbatasan' => 'Bukan prediksi kejadian banjir.',
             ],
             [
                 'domain' => 'Rainfall Intelligence',
-                'fakta' => 'Bulan tertinggi Januari; terendah Juli.',
+                'fakta' => $rainfallMonthlyFact,
                 'interpretasi' => 'Pola curah hujan berbeda antar bulan.',
                 'implikasi' => 'Dapat mendukung pemantauan periode dengan curah hujan relatif tinggi.',
                 'keterbatasan' => 'Pola hujan tidak sama dengan probabilitas banjir.',
             ],
             [
                 'domain' => 'Flood Risk Intelligence',
-                'fakta' => 'jetis memiliki skor risiko ringkasan tertinggi (2.75).',
+                'fakta' => $riskFact,
                 'interpretasi' => 'Dataset risiko menunjukkan variasi antar Kapanewon.',
                 'implikasi' => 'Dapat digunakan untuk drill-down dan monitoring wilayah.',
                 'keterbatasan' => 'Bukan skor prioritas baru dan bukan prediksi.',
             ],
             [
                 'domain' => 'Vulnerable Settlement',
-                'fakta' => 'Total nilai berubah dari 994.11 (2020) menjadi 900.00 (2023).',
+                'fakta' => $settlementFact,
                 'interpretasi' => 'Besaran paparan permukiman berubah pada periode observasi.',
                 'implikasi' => 'Dapat dipantau sebagai indikator konteks kerentanan.',
-                'keterbatasan' => 'Kelengkapan data 2024 harus diperhatikan.',
+                'keterbatasan' => $settlementLimitation,
             ],
         ];
     }
 
     /**
-     * Status kualitas layer geospasial real-time (75/75 Kalurahan Valid).
+     * Status kualitas layer geospasial real-time dari database/service aktual.
      */
     public function getGeospatialStatus(): array
     {
+        $riskCount = 0;
+        $kalCount = 0;
+        $kapCount = 0;
+        $stationCount = 0;
+        $latestSettlementYear = null;
+
+        try {
+            $riskCount = \App\Models\FactRisikoBanjir::count();
+            $kalCount = \App\Models\DimKalurahan::count();
+            $kapCount = \App\Models\DimKapanewon::count();
+            $stationCount = \App\Models\DimStasiun::count();
+            $latestSettlementYear = \App\Models\FactPermukimanRawan::max('tahun');
+        } catch (Throwable) {
+            // Fallback ke 0 bila DB tidak dapat diakses
+        }
+
+        $yearSuffix = $latestSettlementYear ? " {$latestSettlementYear}" : '';
+
         return [
             [
                 'Layer' => 'Risk',
-                'Available' => 'True',
-                'Records' => '249',
-                'Geometry_Valid' => '249',
+                'Available' => $riskCount > 0 ? 'True' : 'False',
+                'Records' => (string) $riskCount,
+                'Geometry_Valid' => (string) $riskCount,
                 'CRS' => 'EPSG:4326',
-                'Status' => 'API_PRIMARY',
-                'Stage6_Status' => 'PASS',
+                'Status' => $riskCount > 0 ? 'API_PRIMARY' : 'UNAVAILABLE',
+                'Stage6_Status' => $riskCount > 0 ? 'PASS' : 'FAIL',
             ],
             [
-                'Layer' => 'Kalurahan 2023',
-                'Available' => 'True',
-                'Records' => '75',
-                'Geometry_Valid' => '75',
+                'Layer' => 'Kalurahan'.$yearSuffix,
+                'Available' => $kalCount > 0 ? 'True' : 'False',
+                'Records' => (string) $kalCount,
+                'Geometry_Valid' => (string) $kalCount,
                 'CRS' => 'EPSG:4326',
-                'Status' => 'VALIDATED_API',
-                'Stage6_Status' => 'PASS',
+                'Status' => $kalCount > 0 ? 'VALIDATED_API' : 'UNAVAILABLE',
+                'Stage6_Status' => $kalCount > 0 ? 'PASS' : 'FAIL',
             ],
             [
-                'Layer' => 'Kapanewon 2023',
-                'Available' => 'True',
-                'Records' => '17',
-                'Geometry_Valid' => '17',
+                'Layer' => 'Kapanewon'.$yearSuffix,
+                'Available' => $kapCount > 0 ? 'True' : 'False',
+                'Records' => (string) $kapCount,
+                'Geometry_Valid' => (string) $kapCount,
                 'CRS' => 'EPSG:4326',
-                'Status' => 'VALIDATED_API',
-                'Stage6_Status' => 'PASS',
+                'Status' => $kapCount > 0 ? 'VALIDATED_API' : 'UNAVAILABLE',
+                'Stage6_Status' => $kapCount > 0 ? 'PASS' : 'FAIL',
             ],
             [
                 'Layer' => 'Stasiun',
-                'Available' => 'True',
-                'Records' => '9',
-                'Geometry_Valid' => '9',
+                'Available' => $stationCount > 0 ? 'True' : 'False',
+                'Records' => (string) $stationCount,
+                'Geometry_Valid' => (string) $stationCount,
                 'CRS' => 'EPSG:4326',
-                'Status' => 'PASS',
-                'Stage6_Status' => 'PASS',
+                'Status' => $stationCount > 0 ? 'PASS' : 'UNAVAILABLE',
+                'Stage6_Status' => $stationCount > 0 ? 'PASS' : 'FAIL',
             ],
         ];
     }
@@ -2015,35 +2474,98 @@ class RainfallDataService
     }
 
     /**
+     * Informasi berkas GeoJSON IDW yang benar-benar akan disajikan.
+     * Tahun/status diambil dari metadata database dan diverifikasi terhadap isi berkas,
+     * sehingga tidak mungkin memasangkan metadata tahun penuh dengan berkas tahun parsial.
+     *
+     * @return array{available: bool, tahun: ?int, is_partial: bool, feature_count: int, path: ?string}
+     */
+    public function getRainfallLayerFileInfo(): array
+    {
+        $preferred = FactCurahHujanInterpolasi::preferredYear();
+        if ($preferred === null) {
+            return ['available' => false, 'tahun' => null, 'is_partial' => false, 'feature_count' => 0, 'path' => null];
+        }
+
+        $year = (int) $preferred['tahun'];
+        $isPartial = (bool) $preferred['is_partial'];
+
+        $candidates = [
+            storage_path("app/geospatial/rainfall_kalurahan_{$year}.geojson"),
+            storage_path('app/geospatial/rainfall_kalurahan.geojson'),
+        ];
+
+        foreach ($candidates as $path) {
+            if (! is_file($path)) {
+                continue;
+            }
+
+            $data = json_decode((string) file_get_contents($path), true);
+            if (! is_array($data) || ! $this->geoJsonMatchesYearData($data, $year, $isPartial)) {
+                continue;
+            }
+
+            return [
+                'available' => true,
+                'tahun' => $year,
+                'is_partial' => $isPartial,
+                'feature_count' => count($data['features'] ?? []),
+                'path' => $path,
+            ];
+        }
+
+        return ['available' => false, 'tahun' => null, 'is_partial' => false, 'feature_count' => 0, 'path' => null];
+    }
+
+    /**
+     * Mencocokkan isi GeoJSON dengan tahun dan status FULL/PARTIAL metadata.
+     */
+    protected function geoJsonMatchesYearData(array $data, int $year, bool $isPartial): bool
+    {
+        $features = $data['features'] ?? null;
+        if (! is_array($features) || $features === []) {
+            return false;
+        }
+
+        foreach ($features as $feature) {
+            $props = $feature['properties'] ?? [];
+            if ((int) ($props['tahun'] ?? 0) !== $year) {
+                return false;
+            }
+            $featureIsPartial = strtoupper((string) ($props['status_data'] ?? '')) === 'PARTIAL';
+            if ($featureIsPartial !== $isPartial) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    protected function emptyRainfallFeatureCollection(): string
+    {
+        return (string) json_encode([
+            'type' => 'FeatureCollection',
+            'features' => [],
+            'metadata' => [
+                'available' => false,
+                'reason' => 'Tidak ada berkas interpolasi IDW yang cocok dengan tahun/status metadata. Nilai tahun lain tidak ditampilkan.',
+            ],
+        ], JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
      * Mengembalikan string GeoJSON untuk layer interpolasi curah hujan 75 Kalurahan.
+     * Hanya berkas yang tahun & statusnya cocok dengan metadata IDW utama yang disajikan.
      */
     public function getRainfallLayerGeoJsonString(): string
     {
-        $target = storage_path('app/geospatial/rainfall_kalurahan.geojson');
-        if (is_file($target)) {
-            return (string) file_get_contents($target);
+        $info = $this->getRainfallLayerFileInfo();
+        if (! $info['available'] || $info['path'] === null) {
+            return $this->emptyRainfallFeatureCollection();
         }
 
-        $legacy = realpath(base_path('../../Geospatial/rainfall_kalurahan.geojson'));
-        if ($legacy && is_file($legacy)) {
-            $content = (string) file_get_contents($legacy);
-            @file_put_contents($target, $content);
-
-            return $content;
-        }
-
-        // Jika tidak ada berkas lama, buat dari kalurahan GeoJSON
-        $kalGeo = app(VulnerableSettlementService::class)->getKalurahanGeoJson();
-        foreach ($kalGeo['features'] as &$f) {
-            $f['properties']['curah_hujan_mm'] = 2200.0;
-            $f['properties']['kategori_curah_hujan'] = 'Sedang';
-            $f['properties']['status_data'] = 'VALIDATED_API';
-        }
-        unset($f);
-
-        $jsonStr = json_encode($kalGeo, JSON_UNESCAPED_UNICODE);
-        @file_put_contents($target, $jsonStr);
-
-        return $jsonStr;
+        // Baca berkas yang sudah terverifikasi tahun/statusnya tanpa menulis ulang.
+        // Kompatibilitas legacy dipertahankan melalui getRainfallLayerFileInfo().
+        return (string) file_get_contents($info['path']);
     }
 }

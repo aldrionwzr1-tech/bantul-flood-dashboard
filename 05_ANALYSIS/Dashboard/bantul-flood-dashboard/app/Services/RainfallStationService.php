@@ -17,6 +17,7 @@ class RainfallStationService
     protected int $timeout;
     protected int $cacheTtl;
     protected ?string $analysisRoot;
+    protected string $geospatialStorageDir;
     protected string $sourceMode = 'UNKNOWN';
     protected bool $isFallback = false;
 
@@ -32,7 +33,8 @@ class RainfallStationService
         ?string $wfsUrl = null,
         ?int $timeout = null,
         ?int $cacheTtl = null,
-        ?string $analysisRoot = null
+        ?string $analysisRoot = null,
+        ?string $geospatialStorageDir = null
     ) {
         $this->wfsUrl = $wfsUrl ?? config(
             'bantul.geoserver_wfs_stations_url',
@@ -41,6 +43,7 @@ class RainfallStationService
         $this->timeout = $timeout ?? (int) config('bantul.wfs_timeout', 30);
         $this->cacheTtl = $cacheTtl ?? (int) config('bantul.wfs_cache_ttl', 3600);
         $this->analysisRoot = $analysisRoot ?? config('bantul.analysis_root');
+        $this->geospatialStorageDir = $geospatialStorageDir ?? storage_path('app/geospatial');
     }
 
     /**
@@ -122,7 +125,10 @@ class RainfallStationService
                 return $this->normalizeStationProperties($fallback);
             }
 
-            throw new RuntimeException('Data stasiun hujan tidak tersedia: '.$e->getMessage(), 503, $e);
+            $this->sourceMode = 'UNAVAILABLE';
+            $this->isFallback = true;
+
+            return ['type' => 'FeatureCollection', 'features' => []];
         }
     }
 
@@ -378,7 +384,7 @@ class RainfallStationService
      */
     protected function getFallbackGeoJson(): ?array
     {
-        $storageCandidate = storage_path('app/geospatial/rainfall_stations.geojson');
+        $storageCandidate = $this->geospatialStorageDir.DIRECTORY_SEPARATOR.'rainfall_stations.geojson';
         if (is_file($storageCandidate)) {
             try {
                 $content = @file_get_contents($storageCandidate);
@@ -390,6 +396,24 @@ class RainfallStationService
                 }
             } catch (Throwable) {
                 // Next candidate
+            }
+        }
+
+        $fallbackDir = (string) config('bantul.geospatial_fallback_dir', '');
+        if ($fallbackDir !== '' && is_dir($fallbackDir)) {
+            $candidate = rtrim($fallbackDir, '/\\').DIRECTORY_SEPARATOR.'rainfall_stations.geojson';
+            if (is_file($candidate)) {
+                try {
+                    $content = @file_get_contents($candidate);
+                    if ($content !== false) {
+                        $data = json_decode((string) $content, true, 512, JSON_THROW_ON_ERROR);
+                        if (is_array($data) && ($data['type'] ?? null) === 'FeatureCollection') {
+                            return $data;
+                        }
+                    }
+                } catch (Throwable) {
+                    // Next candidate
+                }
             }
         }
 

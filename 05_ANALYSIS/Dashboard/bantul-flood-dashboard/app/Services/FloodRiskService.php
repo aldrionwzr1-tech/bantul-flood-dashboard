@@ -17,6 +17,7 @@ class FloodRiskService
     protected int $timeout;
     protected int $cacheTtl;
     protected ?string $analysisRoot;
+    protected string $geospatialStorageDir;
     protected string $sourceMode = 'UNKNOWN';
     protected bool $isFallback = false;
 
@@ -24,7 +25,8 @@ class FloodRiskService
         ?string $wfsUrl = null,
         ?int $timeout = null,
         ?int $cacheTtl = null,
-        ?string $analysisRoot = null
+        ?string $analysisRoot = null,
+        ?string $geospatialStorageDir = null
     ) {
         $this->wfsUrl = $wfsUrl ?? config(
             'bantul.geoserver_wfs_risk_url',
@@ -33,6 +35,7 @@ class FloodRiskService
         $this->timeout = $timeout ?? (int) config('bantul.wfs_timeout', 30);
         $this->cacheTtl = $cacheTtl ?? (int) config('bantul.wfs_cache_ttl', 3600);
         $this->analysisRoot = $analysisRoot ?? config('bantul.analysis_root');
+        $this->geospatialStorageDir = $geospatialStorageDir ?? storage_path('app/geospatial');
     }
 
     /**
@@ -105,7 +108,10 @@ class FloodRiskService
                 return $fallback;
             }
 
-            throw new RuntimeException('Data risiko banjir tidak dapat dimuat dari API maupun fallback: '.$exception->getMessage(), 503, $exception);
+            $this->sourceMode = 'UNAVAILABLE';
+            $this->isFallback = true;
+
+            return ['type' => 'FeatureCollection', 'features' => []];
         }
     }
 
@@ -677,8 +683,13 @@ class FloodRiskService
     protected function getFallbackGeoJson(): ?array
     {
         $candidates = [
-            storage_path('app/geospatial/risk_flood_zones.geojson'),
+            $this->geospatialStorageDir.DIRECTORY_SEPARATOR.'risk_flood_zones.geojson',
         ];
+
+        $fallbackDir = (string) config('bantul.geospatial_fallback_dir', '');
+        if ($fallbackDir !== '' && is_dir($fallbackDir)) {
+            $candidates[] = rtrim($fallbackDir, '/\\').DIRECTORY_SEPARATOR.'risk_flood_zones.geojson';
+        }
 
         $analysisRoot = realpath($this->analysisRoot ?? config('bantul.analysis_root'));
         if ($analysisRoot !== false && is_dir($analysisRoot)) {

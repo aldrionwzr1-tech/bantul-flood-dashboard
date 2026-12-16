@@ -17,6 +17,7 @@ import { ref, computed } from 'vue';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { getPeakAnnualRainfall } from '../resources/js/utils/periodMetadata.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -326,19 +327,25 @@ export function createMockDashboardState(payload = {}) {
 
   const annualStats = computed(() => {
     const annual = analytics.value.annual ?? [];
-    if (annual.length === 0) return { peakYear: '2022', peakVal: '2.748,93', meanVal: '2.427,26' };
-    let maxRow = annual[0];
+    if (annual.length === 0) {
+      return { peakYear: 'Data tidak tersedia', peakVal: null, meanVal: null, isPartial: false };
+    }
+
+    // Sinkron dengan helper produksi: tahun parsial tidak menjadi puncak bila ada tahun penuh.
+    const peak = getPeakAnnualRainfall(analytics.value);
+
     let sum = 0;
+    let count = 0;
     annual.forEach(r => {
       const v = Number(r.rata_rata_mm);
-      sum += v;
-      if (v > Number(maxRow.rata_rata_mm)) maxRow = r;
+      if (Number.isFinite(v)) { sum += v; count++; }
     });
-    const mean = sum / annual.length;
+
     return {
-      peakYear: String(maxRow.tahun),
-      peakVal: formatNumber(Number(maxRow.rata_rata_mm), 2),
-      meanVal: formatNumber(mean, 2)
+      peakYear: peak?.tahun ?? 'Data tidak tersedia',
+      peakVal: peak ? formatNumber(peak.rata_rata_mm, 2) : null,
+      meanVal: count > 0 ? formatNumber(sum / count, 2) : null,
+      isPartial: peak?.is_partial ?? false
     };
   });
 

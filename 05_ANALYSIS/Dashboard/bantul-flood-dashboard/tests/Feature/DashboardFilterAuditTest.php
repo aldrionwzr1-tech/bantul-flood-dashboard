@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\FactCurahHujan;
 use App\Services\FloodRiskService;
 use App\Services\RainfallDataService;
 use App\Services\RainfallStationService;
@@ -10,21 +11,63 @@ use Tests\TestCase;
 
 class DashboardFilterAuditTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        app(RainfallDataService::class)->clearCache();
+        parent::tearDown();
+    }
+
+    private function createRainfallRow(string $idData, int $tahun, int $bulan, string $periode, ?float $mm): void
+    {
+        FactCurahHujan::create([
+            'id_data' => $idData,
+            'nama_indikator' => "Indikator {$idData}",
+            'jenis_periode' => $periode,
+            'tahun' => $tahun,
+            'bulan' => $bulan,
+            'curah_hujan_mm' => $mm,
+            'value_raw' => $mm === null ? 'n/a' : (string) $mm,
+            'status_data' => $mm === null ? 'tidakada' : 'tetap',
+        ]);
+    }
+
     /**
-     * Memastikan dataset curah hujan historis hanya mencakup 2021-2025 dan tahun 2026 belum tersedia.
+     * Kesiapan 2026: tahun 2026 tidak dilarang; setiap baris tahunan wajib memiliki
+     * metadata kelengkapan eksplisit dan tahun baru tidak otomatis dianggap penuh.
      */
-    public function test_year_coverage_for_rainfall_and_unavailability_of_2026(): void
+    public function test_year_coverage_metadata_and_2026_readiness(): void
     {
         $rainfallService = app(RainfallDataService::class);
-        $annual = $rainfallService->getAnnualSummary();
+        $annual = $rainfallService->getAnnualSummary(true);
         $years = array_map(static fn (array $row): string => (string) $row['tahun'], $annual);
 
-        $this->assertContains('2021', $years);
-        $this->assertContains('2022', $years);
-        $this->assertContains('2023', $years);
-        $this->assertContains('2024', $years);
-        $this->assertContains('2025', $years);
-        $this->assertNotContains('2026', $years, 'Tahun 2026 tidak boleh ada pada dataset curah hujan');
+        foreach (['2021', '2022', '2023', '2024', '2025'] as $expectedYear) {
+            $this->assertContains($expectedYear, $years);
+        }
+
+        foreach ($annual as $row) {
+            $this->assertContains($row['year_status'], ['FULL', 'PARTIAL']);
+            $this->assertArrayHasKey('months_covered', $row);
+            $this->assertArrayHasKey('stations_covered', $row);
+            $this->assertArrayHasKey('annual_stations', $row);
+            $this->assertArrayHasKey('expected_stations', $row);
+        }
+
+        $row2025 = collect($annual)->firstWhere('tahun', '2025');
+        $this->assertSame('12', (string) $row2025['months_covered']);
+        $this->assertSame('PARTIAL', $row2025['year_status'], 'Satu indikator 2025 berstatus tidakada sehingga belum FULL.');
+
+        // 2026 tidak dilarang: bila belum ada, tidak boleh ada baris fiktif.
+        $this->assertNull(collect($annual)->firstWhere('tahun', '2026'));
+
+        // Simulasi satu record 2026: harus dikenali sebagai PARTIAL, bukan setahun penuh.
+        $this->createRainfallRow('1.03.0008', 2026, 0, 'TAHUNAN', 4500.50);
+        $rainfallService->clearCache();
+
+        $row2026 = collect($rainfallService->getAnnualSummary(true))->firstWhere('tahun', '2026');
+        $this->assertNotNull($row2026, 'Tahun 2026 harus muncul saat record tersedia.');
+        $this->assertSame('PARTIAL', $row2026['year_status']);
+        $this->assertLessThan(100, (float) $row2026['completeness_pct']);
     }
 
     /**

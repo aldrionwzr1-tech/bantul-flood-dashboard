@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onErrorCaptured, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from 'vue';
 import DashboardLayout from '../layouts/DashboardLayout.vue';
 import HomeView from '../pages/HomeView.vue';
 import ExecutiveSummaryView from '../pages/ExecutiveSummaryView.vue';
@@ -9,9 +9,20 @@ import RainfallView from '../pages/RainfallView.vue';
 import GeospatialView from '../pages/GeospatialView.vue';
 import AnalyticsView from '../pages/AnalyticsView.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
+import {
+  computeCountySettlementSummary,
+  extractAllAvailableYears,
+  extractRainfallYears,
+  extractSettlementYears,
+  formatPeriodRange,
+  getLatestYear
+} from '../utils/periodMetadata.js';
 import { useTheme } from '../composables/useTheme.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
+import { buildRiskAnalysisStats } from '../utils/riskAnalysisStats.js';
+import { useDataUpdate } from '../composables/useDataUpdate.js';
+import { formatFullTimestamp, formatRelativeTime } from '../utils/updateDataState.js';
 import {
   Activity,
   AlertTriangle,
@@ -24,6 +35,7 @@ import {
   Home,
   MapPin,
   MapPinned,
+  RefreshCw,
   RotateCcw,
   ShieldAlert
 } from '@lucide/vue';
@@ -42,8 +54,6 @@ const modules = [
 
 const layoutRef = ref(null);
 
-const yearCandidates = ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019'];
-const DATA_AS_OF_FALLBACK = '30 September 2026';
 const MAX_LOAD_ATTEMPTS = 3;
 
 // -----------------------------------------------------------------------------
@@ -150,6 +160,52 @@ const dataAsOfDate = computed(() => {
   return 'Waktu pembaruan belum diketahui';
 });
 
+// -----------------------------------------------------------------------------
+// UPDATE DATA MANUAL (backend P10B)
+// -----------------------------------------------------------------------------
+const {
+  updateMessage,
+  isUpdateRunning,
+  isCooldownActive,
+  cooldownLabel,
+  lastSuccessAt,
+  updateMeta,
+  startUpdate,
+  loadLatestStatus
+} = useDataUpdate();
+
+const nowTick = ref(Date.now());
+let nowTimer = null;
+
+const lastUpdateSource = computed(() => lastSuccessAt.value || null);
+const lastUpdateRelative = computed(() => formatRelativeTime(lastUpdateSource.value, nowTick.value));
+const lastUpdateFull = computed(() => formatFullTimestamp(lastUpdateSource.value));
+const updateButtonStyle = computed(() => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '6px',
+  padding: '6px 12px',
+  fontSize: '11.5px',
+  fontWeight: '700',
+  borderRadius: '9999px',
+  border: '1px solid rgba(37, 99, 235, 0.35)',
+  background: 'rgba(37, 99, 235, 0.10)',
+  color: '#1D4ED8',
+  opacity: (isUpdateRunning.value || isCooldownActive.value) ? '0.65' : '1',
+  cursor: isUpdateRunning.value ? 'wait' : (isCooldownActive.value ? 'not-allowed' : 'pointer')
+}));
+const updateToneColor = computed(() => ({
+  ok: '#047857',
+  warn: '#B45309',
+  danger: '#B91C1C',
+  muted: 'var(--text-muted)'
+}[updateMeta.value.tone] ?? 'var(--text-muted)'));
+const updateButtonLabel = computed(() => {
+  if (isUpdateRunning.value) return 'Memperbarui…';
+  if (isCooldownActive.value) return cooldownLabel.value;
+  return 'Update Data';
+});
+
 const datasetFallbackCount = computed(() => {
   const sources = meta.value?.sources;
   if (!sources || typeof sources !== 'object') return 0;
@@ -178,11 +234,18 @@ const availableYears = computed(() => {
   return years;
 });
 
+const globalRainfallRange = computed(() =>
+  formatPeriodRange(extractRainfallYears(sources.value, analytics.value), 'Belum tersedia')
+);
+const globalSettlementRange = computed(() =>
+  formatPeriodRange(extractSettlementYears(sources.value, analytics.value, geospatial.value), 'Belum tersedia')
+);
+
 const yearList = computed(() =>
-  yearCandidates.map(year => ({
+  extractAllAvailableYears(sources.value, analytics.value, geospatial.value).map(year => ({
     value: year,
-    available: availableYears.value.has(year),
-    label: availableYears.value.has(year) ? year : `${year} (data belum tersedia)`
+    available: true,
+    label: year
   }))
 );
 
@@ -257,90 +320,35 @@ const kpiData = computed(() => {
   const longKal = sources.value.settlementKalurahanLong ?? [];
   const longKap = sources.value.settlementKapanewonLong ?? [];
 
-  if (selectedYear.value === '2026') {
-    hasSettlementData = false;
-    settlementHa = 'Data belum tersedia untuk tahun ini';
-    settlementUnit = '';
-    settlementSub = 'Tahun 2026';
-  } else if (selectedYear.value !== 'all' && Number(selectedYear.value) > 2024) {
-    hasSettlementData = false;
-    settlementHa = 'Data belum tersedia untuk tahun ini';
-    settlementUnit = '';
-    settlementSub = `Tahun ${selectedYear.value}`;
-  } else if (selectedYear.value === '2024') {
-    if (selectedKalurahan.value !== 'all') {
-      const kalNorm = normKey(selectedKalurahan.value);
-      const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
-      const parentKap = dim ? normKey(dim.kecamatan) : '';
-      const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
+  const settlementYears = extractSettlementYears(sources.value, analytics.value, geospatial.value);
+  const latestSettlementYr = getLatestYear(settlementYears, '');
+  const targetYr = selectedYear.value !== 'all' ? String(selectedYear.value) : latestSettlementYr;
+  const targetYrLabel = targetYr || 'terbaru';
 
-      if (isPendingKap) {
-        hasSettlementData = false;
-        settlementHa = 'Data 2024 belum tersedia pada sumber';
-        settlementUnit = '';
-        settlementSub = `Kapanewon ${dim?.kecamatan || 'induk'} menunggu survei lapangan dinas teknis DPUPKP`;
-      } else {
-        const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-        const matchRow = kalRows.find(r => String(r.tahun) === '2024');
-        if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
-          settlementHa = formatNumber(Number(matchRow.luas_permukiman_raw || matchRow.luas || 0), 1);
-          settlementSub = `Kalurahan ${selectedKalurahan.value} (Tervalidasi 2024)`;
-        } else {
-          hasSettlementData = false;
-          settlementHa = 'Data 2024 belum tersedia pada sumber';
-          settlementUnit = '';
-          settlementSub = `Kalurahan ${selectedKalurahan.value} (2024)`;
-        }
-      }
-    } else if (selectedKapanewon.value !== 'all') {
-      const kapNorm = normKey(selectedKapanewon.value);
-      const isPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
-      const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2024');
-      if (!isPending && kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
-        settlementHa = formatNumber(Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0), 1);
-        settlementSub = `Kapanewon ${selectedKapanewon.value} (Tervalidasi 2024)`;
-      } else {
-        hasSettlementData = false;
-        settlementHa = 'Data 2024 belum tersedia pada sumber';
-        settlementUnit = '';
-        settlementSub = `Menunggu pemutakhiran survei lapangan dinas teknis DPUPKP`;
-      }
-    } else {
-      const validRows2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
-      if (validRows2024.length > 0) {
-        const sumHa = validRows2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0);
-        settlementHa = formatNumber(sumHa, 1);
-        settlementSub = validRows2024.length === 17
-          ? 'Tahun 2024 · Tervalidasi Penuh 100% (17 Kapanewon)'
-          : `Tahun 2024 (Data berjalan: ${validRows2024.length} dari 17 Kapanewon terdata)`;
-      } else {
-        hasSettlementData = false;
-        settlementHa = 'Data 2024 belum tersedia pada sumber';
-        settlementUnit = '';
-        settlementSub = 'Tahun 2024';
-      }
-    }
+  if (selectedYear.value !== 'all' && !settlementYears.includes(targetYr)) {
+    hasSettlementData = false;
+    settlementHa = 'Data belum tersedia untuk tahun ini';
+    settlementUnit = '';
+    settlementSub = `Tahun ${targetYrLabel}`;
   } else if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
     const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2023';
     const matchRow = kalRows.find(r => String(r.tahun) === targetYr);
     if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
       settlementHa = formatNumber(Number(matchRow.luas_permukiman_raw || matchRow.luas || 0), 1);
-      settlementSub = `Kalurahan ${selectedKalurahan.value} (${targetYr})`;
+      settlementSub = `Kalurahan ${selectedKalurahan.value} (${targetYrLabel})`;
     } else {
       hasSettlementData = false;
       settlementHa = 'Data tidak tersedia';
       settlementUnit = '';
-      settlementSub = `Kalurahan ${selectedKalurahan.value} (${targetYr})`;
+      settlementSub = `Kalurahan ${selectedKalurahan.value} (${targetYrLabel})`;
     }
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
-    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2023';
     const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === targetYr);
     if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
       settlementHa = formatNumber(Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0), 1);
-      settlementSub = `Kapanewon ${selectedKapanewon.value} (${targetYr})`;
+      settlementSub = `Kapanewon ${selectedKapanewon.value} (${targetYrLabel})`;
     } else {
       const kalInKap = (sources.value.dimWilayah ?? [])
         .filter(w => normKey(w.kecamatan) === kapNorm)
@@ -348,34 +356,33 @@ const kpiData = computed(() => {
       const matchKalRows = longKal.filter(r => kalInKap.includes(normKey(r.wilayah || r.namobj || r.desa)) && String(r.tahun) === targetYr);
       if (matchKalRows.length > 0) {
         const sumHa = matchKalRows.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0);
+        const allZero = matchKalRows.every(r => Number(r.luas_permukiman_raw || r.luas || 0) === 0);
         settlementHa = formatNumber(sumHa, 1);
-        settlementSub = `Kapanewon ${selectedKapanewon.value} (${targetYr})`;
+        settlementSub = allZero
+          ? `Kapanewon ${selectedKapanewon.value} (${targetYrLabel}) · 0 dari ${matchKalRows.length} Kalurahan; Kapanewon belum disurvei`
+          : `Kapanewon ${selectedKapanewon.value} (${targetYrLabel})`;
       } else {
         hasSettlementData = false;
         settlementHa = 'Data tidak tersedia';
         settlementUnit = '';
-        settlementSub = `Kapanewon ${selectedKapanewon.value} (${targetYr})`;
+        settlementSub = `Kapanewon ${selectedKapanewon.value} (${targetYrLabel})`;
       }
     }
   } else {
-    if (selectedYear.value !== 'all') {
-      const row = settTrend.find(r => String(r.tahun) === selectedYear.value);
-      if (row) {
-        settlementHa = formatNumber(Number(row.total_nilai), 1);
-        settlementSub = `Tahun ${selectedYear.value}`;
-      } else {
-        hasSettlementData = false;
-        settlementHa = 'Data tidak tersedia';
-        settlementUnit = '';
-        settlementSub = `Tahun ${selectedYear.value}`;
-      }
-    } else if (settTrend.length > 0) {
-      const latest = settTrend[settTrend.length - 1];
-      settlementHa = formatNumber(Number(latest.total_nilai), 1);
-      settlementSub = `Tahun ${latest.tahun} (Terbaru)`;
+    const countySettlement = computeCountySettlementSummary(
+      longKap,
+      settTrend,
+      selectedYear.value,
+      latestSettlementYr
+    );
+    if (countySettlement.hasData && countySettlement.sumHa !== null) {
+      settlementHa = formatNumber(countySettlement.sumHa, 2);
+      settlementSub = countySettlement.sub;
     } else {
-      settlementHa = formatNumber(900.0, 1);
-      settlementSub = 'Nilai 2023 (75 Kalurahan)';
+      hasSettlementData = false;
+      settlementHa = 'Data tidak tersedia';
+      settlementUnit = '';
+      settlementSub = countySettlement.sub;
     }
   }
 
@@ -427,14 +434,15 @@ const kpiData = computed(() => {
 // -----------------------------------------------------------------------------
 const stationTopStats = computed(() => {
   const stations = analytics.value.stations ?? [];
-  if (stations.length === 0) return { topName: 'Bunder', topVal: '2.482,88' };
+  if (stations.length === 0) return { topName: 'Data tidak tersedia', topVal: null };
   let maxStation = stations[0];
   stations.forEach(s => {
     if (Number(s.mean_mm) > Number(maxStation.mean_mm)) maxStation = s;
   });
+  const mean = Number(maxStation.mean_mm);
   return {
-    topName: maxStation.nama_stasiun || 'Bunder',
-    topVal: formatNumber(Number(maxStation.mean_mm), 2)
+    topName: maxStation.nama_stasiun || 'Stasiun tanpa nama',
+    topVal: Number.isFinite(mean) ? formatNumber(mean, 2) : null
   };
 });
 
@@ -453,133 +461,7 @@ const riskAnalysisStats = computed(() => {
     records = allRecords.filter(r => normKey(r.kecamatan) === kapNorm);
   }
 
-  const hasData = records.length > 0;
-  if (!hasData) {
-    return {
-      hasData: false,
-      reason: 'Data tidak tersedia untuk wilayah/periode yang dipilih.',
-      totalRecords: null,
-      uniqueKalurahanCount: 0,
-      uniqueKapanewonCount: 0,
-      topRecordKapanewon: { name: '-', count: '-' },
-      kapRankByRecords: [],
-      topMeanKapanewon: { name: '-', meanScore: '-' },
-      kapRankByMean: [],
-      distribution: {
-        tinggi: { count: 0, pct: '0,0' },
-        sedang: { count: 0, pct: '0,0' },
-        rendah: { count: 0, pct: '0,0' },
-        triskDetails: { '2': 0, '3': 0, '4': 0, '5': 0, '6': 0 }
-      },
-      uniqueHighRiskKalurahanCount: 0,
-      highRiskKalurahanList: []
-    };
-  }
-
-  const totalRecords = records.length; // Q5
-
-  // Q6 & Q7: Kalurahan unik & Kapanewon unik
-  const uniqueKalurahanSet = new Set();
-  const uniqueKapanewonSet = new Set();
-  records.forEach(r => {
-    if (r.desa) uniqueKalurahanSet.add(r.desa.trim().toLowerCase());
-    if (r.kecamatan) uniqueKapanewonSet.add(r.kecamatan.trim().toLowerCase());
-  });
-  const uniqueKalurahanCount = uniqueKalurahanSet.size; // Q6
-  const uniqueKapanewonCount = uniqueKapanewonSet.size; // Q7
-
-  // Q1: Kapanewon mana yang memiliki record risiko terbanyak?
-  const kapRecordMap = {};
-  const kapScoresMap = {};
-  records.forEach(r => {
-    const kec = r.kecamatan ? r.kecamatan.trim() : 'Bantul';
-    kapRecordMap[kec] = (kapRecordMap[kec] || 0) + 1;
-    if (!kapScoresMap[kec]) kapScoresMap[kec] = [];
-    kapScoresMap[kec].push(Number(r.skor_trisk) || 1);
-  });
-
-  const kapRankByRecords = Object.entries(kapRecordMap)
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count);
-
-  const topRecordKapanewon = kapRankByRecords[0] || { name: '-', count: 0 };
-
-  // Q2: Kapanewon mana yang memiliki rata-rata TRISK tertinggi?
-  const kapRankByMean = Object.entries(kapScoresMap).map(([name, scores]) => {
-    const avg = scores.reduce((s, v) => s + v, 0) / (scores.length || 1);
-    return {
-      name,
-      rawKey: name.toLowerCase(),
-      meanScore: Number(avg.toFixed(2)),
-      recordCount: scores.length
-    };
-  }).sort((a, b) => b.meanScore - a.meanScore);
-
-  const topMeanKapanewon = kapRankByMean[0] || { name: '-', meanScore: 0 };
-
-  // Q4: Bagaimana distribusi kelas risiko?
-  let countTinggi = 0;
-  let countSedang = 0;
-  let countRendah = 0;
-  const triskBreakdown = { '2': 0, '3': 0, '4': 0, '5': 0, '6': 0 };
-
-  records.forEach(r => {
-    const trisk = String(r.trisk || '');
-    if (triskBreakdown[trisk] !== undefined) triskBreakdown[trisk]++;
-    const skor = Number(r.skor_trisk) || (Number(r.trisk) >= 5 ? 3 : Number(r.trisk) >= 4 ? 2 : 1);
-    if (skor === 3) countTinggi++;
-    else if (skor === 2) countSedang++;
-    else countRendah++;
-  });
-
-  const pctTinggi = totalRecords ? ((countTinggi / totalRecords) * 100).toFixed(1) : '0,0';
-  const pctSedang = totalRecords ? ((countSedang / totalRecords) * 100).toFixed(1) : '0,0';
-  const pctRendah = totalRecords ? ((countRendah / totalRecords) * 100).toFixed(1) : '0,0';
-
-  // Q3: Kalurahan mana yang memiliki TRISK tinggi?
-  const highRiskKalurahanMap = new Map();
-  records.forEach(r => {
-    const skor = Number(r.skor_trisk) || (Number(r.trisk) >= 5 ? 3 : Number(r.trisk) >= 4 ? 2 : 1);
-    if (skor === 3) {
-      const desa = r.desa ? r.desa.trim() : '';
-      const kec = r.kecamatan ? r.kecamatan.trim() : '';
-      const key = `${desa.toLowerCase()}|${kec.toLowerCase()}`;
-      if (!highRiskKalurahanMap.has(key)) {
-        highRiskKalurahanMap.set(key, { desa, kec, highRecordCount: 0, triskList: new Set() });
-      }
-      const item = highRiskKalurahanMap.get(key);
-      item.highRecordCount++;
-      if (r.trisk) item.triskList.add(r.trisk);
-    }
-  });
-
-  const highRiskKalurahanList = Array.from(highRiskKalurahanMap.values()).map(item => ({
-    desa: item.desa,
-    kecamatan: item.kecamatan,
-    highRecordCount: item.highRecordCount,
-    triskString: Array.from(item.triskList).sort().join(', ')
-  })).sort((a, b) => b.highRecordCount - a.highRecordCount || a.desa.localeCompare(b.desa, 'id-ID'));
-
-  const uniqueHighRiskKalurahanCount = highRiskKalurahanList.length;
-
-  return {
-    hasData: true,
-    totalRecords,
-    uniqueKalurahanCount,
-    uniqueKapanewonCount,
-    topRecordKapanewon,
-    kapRankByRecords,
-    topMeanKapanewon,
-    kapRankByMean,
-    distribution: {
-      tinggi: { count: countTinggi, pct: pctTinggi },
-      sedang: { count: countSedang, pct: pctSedang },
-      rendah: { count: countRendah, pct: pctRendah },
-      triskDetails: triskBreakdown
-    },
-    uniqueHighRiskKalurahanCount,
-    highRiskKalurahanList
-  };
+  return buildRiskAnalysisStats(records);
 });
 
 // -----------------------------------------------------------------------------
@@ -590,10 +472,16 @@ const settlementAnalysisStats = computed(() => {
   const longKap = sources.value.settlementKapanewonLong ?? [];
   const settTrend = analytics.value.settlement ?? [];
 
-  if (selectedYear.value !== 'all' && Number(selectedYear.value) > 2024) {
+  const settlementYears = extractSettlementYears(sources.value, analytics.value, geospatial.value);
+  const latestSettlementYr = getLatestYear(settlementYears, '');
+  const settlementRange = formatPeriodRange(settlementYears, 'Belum tersedia');
+  const targetYr = selectedYear.value !== 'all' ? String(selectedYear.value) : latestSettlementYr;
+  const targetYrLabel = targetYr || 'terbaru';
+
+  if (selectedYear.value !== 'all' && !settlementYears.includes(targetYr)) {
     return {
       hasData: false,
-      reason: `Data luas permukiman rawan banjir belum tersedia untuk tahun ${selectedYear.value}. Arsip mencakup periode 2020–2023 dan data berjalan 2024.`,
+      reason: `Data luas permukiman rawan banjir belum tersedia untuk tahun ${targetYrLabel}. Periode tersedia: ${settlementRange}.`,
       currentHa: null,
       prevHa: null,
       changePct: null,
@@ -608,107 +496,22 @@ const settlementAnalysisStats = computed(() => {
   let isProvisional = false;
   let provisionalNote = null;
   let filteredRows = [];
+  const prevYr = targetYr ? String(Number(targetYr) - 1) : '';
 
-  if (selectedYear.value === '2024') {
-    isProvisional = false;
-    if (selectedKalurahan.value !== 'all') {
-      const kalNorm = normKey(selectedKalurahan.value);
-      const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
-      const parentKap = dim ? normKey(dim.kecamatan) : '';
-      const isParentPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
-
-      if (isParentPending) {
-        return {
-          hasData: false,
-          reason: `Data permukiman rawan Kalurahan ${selectedKalurahan.value} belum tersedia pada pembaruan tahun 2024 (Kapanewon ${dim?.kecamatan || 'induk'} menunggu survei lapangan dinas teknis DPUPKP).`,
-          currentHa: null,
-          prevHa: null,
-          changePct: null,
-          isProvisional: false,
-          provisionalNote: null,
-          filteredRows: []
-        };
-      }
-
-      filteredRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-      const matchRow = filteredRows.find(r => String(r.tahun) === '2024');
-      if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
-        currentHa = Number(matchRow.luas_permukiman_raw || matchRow.luas || 0);
-        const r23 = filteredRows.find(r => String(r.tahun) === '2023');
-        if (r23 && r23.luas_permukiman_raw !== undefined && r23.luas_permukiman_raw !== null) {
-          prevHa = Number(r23.luas_permukiman_raw || r23.luas || 0);
-        }
-        provisionalNote = `Tervalidasi 2024 · Kalurahan ${selectedKalurahan.value}`;
-      } else {
-        return {
-          hasData: false,
-          reason: `Data permukiman rawan Kalurahan ${selectedKalurahan.value} belum tersedia pada pembaruan tahun 2024.`,
-          currentHa: null,
-          prevHa: null,
-          changePct: null,
-          isProvisional: false,
-          provisionalNote: null,
-          filteredRows
-        };
-      }
-    } else if (selectedKapanewon.value !== 'all') {
-      const kapNorm = normKey(selectedKapanewon.value);
-      const isPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
-      if (isPending) {
-        return {
-          hasData: false,
-          reason: `Kapanewon ${selectedKapanewon.value} belum memiliki data permukiman rawan tahun 2024 (Menunggu survei lapangan dinas teknis DPUPKP).`,
-          currentHa: null,
-          prevHa: null,
-          changePct: null,
-          isProvisional: false,
-          provisionalNote: null,
-          filteredRows: []
-        };
-      }
-
-      const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2024');
-      if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
-        currentHa = Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0);
-        const kapRows23 = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2023');
-        if (kapRows23.length > 0) prevHa = Number(kapRows23[0].luas_permukiman_raw || kapRows23[0].luas || 0);
-        provisionalNote = `Tervalidasi 2024 · Kapanewon ${selectedKapanewon.value}`;
-      } else {
-        return {
-          hasData: false,
-          reason: `Kapanewon ${selectedKapanewon.value} belum memiliki data permukiman rawan tahun 2024 (Menunggu survei lapangan dinas teknis DPUPKP).`,
-          currentHa: null,
-          prevHa: null,
-          changePct: null,
-          isProvisional: false,
-          provisionalNote: null,
-          filteredRows: []
-        };
-      }
-    } else {
-      // Seluruh Kabupaten Bantul (Data berjalan: 13 dari 17 Kapanewon)
-      const valid2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
-      if (valid2024.length > 0) {
-        currentHa = Number(valid2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
-        const validKapNames = valid2024.map(r => normKey(r.wilayah || r.namobj || r.kapanewon));
-        const matched2023 = longKap.filter(r => String(r.tahun) === '2023' && validKapNames.includes(normKey(r.wilayah || r.namobj || r.kapanewon)));
-        prevHa = Number(matched2023.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
-        provisionalNote = `Data Berjalan (${valid2024.length} dari 17 Kapanewon terdata, Like-for-like vs 2023)`;
-      }
-    }
-  } else if (selectedKalurahan.value !== 'all') {
+  if (selectedKalurahan.value !== 'all') {
     const kalNorm = normKey(selectedKalurahan.value);
     filteredRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2023';
     const matchRow = filteredRows.find(r => String(r.tahun) === targetYr);
     if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
       currentHa = Number(matchRow.luas_permukiman_raw || matchRow.luas || 0);
     }
-    const r20 = filteredRows.find(r => String(r.tahun) === '2020');
-    if (r20) prevHa = Number(r20.luas_permukiman_raw || r20.luas || 0);
+    const rPrev = filteredRows.find(r => String(r.tahun) === prevYr);
+    if (rPrev && rPrev.luas_permukiman_raw !== null && rPrev.luas_permukiman_raw !== '') {
+      prevHa = Number(rPrev.luas_permukiman_raw || rPrev.luas || 0);
+    }
+    provisionalNote = `${targetYrLabel} · Kalurahan ${selectedKalurahan.value}`;
   } else if (selectedKapanewon.value !== 'all') {
     const kapNorm = normKey(selectedKapanewon.value);
-    const targetYr = selectedYear.value !== 'all' ? selectedYear.value : '2023';
     const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === targetYr);
     if (kapRows.length > 0 && kapRows[0].luas_permukiman_raw !== undefined && kapRows[0].luas_permukiman_raw !== null && kapRows[0].luas_permukiman_raw !== '') {
       currentHa = Number(kapRows[0].luas_permukiman_raw || kapRows[0].luas || 0);
@@ -719,24 +522,37 @@ const settlementAnalysisStats = computed(() => {
       const matchKalRows = longKal.filter(r => kalInKap.includes(normKey(r.wilayah || r.namobj || r.desa)) && String(r.tahun) === targetYr);
       if (matchKalRows.length > 0) {
         currentHa = matchKalRows.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0);
+        if (currentHa === 0) {
+          provisionalNote = `${targetYrLabel} · Nilai 0 dari ${matchKalRows.length} Kalurahan; Kapanewon belum disurvei`;
+        }
       }
     }
-    const kapRows20 = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === '2020');
-    if (kapRows20.length > 0) {
-      prevHa = Number(kapRows20[0].luas_permukiman_raw || kapRows20[0].luas || 0);
+    const kapRowsPrev = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm && String(r.tahun) === prevYr);
+    if (kapRowsPrev.length > 0 && kapRowsPrev[0].luas_permukiman_raw !== null && kapRowsPrev[0].luas_permukiman_raw !== '') {
+      prevHa = Number(kapRowsPrev[0].luas_permukiman_raw || kapRowsPrev[0].luas || 0);
     }
+    provisionalNote = provisionalNote || `${targetYrLabel} · Kapanewon ${selectedKapanewon.value}`;
   } else {
     if (selectedYear.value !== 'all') {
-      const row = settTrend.find(r => String(r.tahun) === selectedYear.value);
-      if (row) currentHa = Number(row.total_nilai);
+      const validRows = longKap.filter(r => String(r.tahun) === targetYr && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
+      if (validRows.length > 0) {
+        currentHa = Number(validRows.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
+        const prevRows = longKap.filter(r => String(r.tahun) === prevYr && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
+        if (prevRows.length > 0) {
+          prevHa = Number(prevRows.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2));
+        }
+        provisionalNote = `Tahun ${targetYrLabel} (${validRows.length} Kapanewon)`;
+      } else {
+        const row = settTrend.find(r => String(r.tahun) === targetYr);
+        if (row) currentHa = Number(row.total_nilai);
+      }
     } else if (settTrend.length > 0) {
       const latest = settTrend[settTrend.length - 1];
       currentHa = Number(latest.total_nilai);
       const first = settTrend[0];
-      prevHa = Number(first?.total_nilai || 994.11);
-    } else {
-      currentHa = 900.00;
-      prevHa = 994.11;
+      prevHa = (first?.total_nilai !== undefined && first?.total_nilai !== null)
+        ? Number(first.total_nilai)
+        : null;
     }
   }
 
@@ -779,6 +595,17 @@ function navigate(id) {
 
 onMounted(() => {
   loadDashboard();
+  loadLatestStatus();
+  nowTimer = setInterval(() => {
+    nowTick.value = Date.now();
+  }, 60000);
+});
+
+onBeforeUnmount(() => {
+  if (nowTimer) {
+    clearInterval(nowTimer);
+    nowTimer = null;
+  }
 });
 </script>
 
@@ -806,13 +633,13 @@ onMounted(() => {
       <!-- =============================================================
            GLOBAL REGION & PERIOD FILTER SYSTEM (SISTEM FILTER WILAYAH GLOBAL)
            ============================================================= -->
-      <section v-if="activeView !== 'executive-summary'" class="global-filter-banner" aria-label="Sistem Filter Wilayah & Periode Global">
-          <div class="global-filter-inner">
+      <section v-if="activeView !== 'executive-summary'" class="global-filter-banner" aria-label="Status Pembaruan Data dan Filter Wilayah Global">
+          <div v-if="activeView === 'overview'" class="global-filter-inner">
             <div class="global-filter-title-wrap">
               <span class="filter-main-icon"><Filter :size="16" /></span>
               <div class="filter-title-text">
                 <span class="global-filter-title">Filter Wilayah & Periode Global</span>
-                <span class="global-filter-sub">Sinkronisasi wilayah ke seluruh modul; filter tahun berlaku untuk curah hujan (2021–2025) &amp; permukiman (2020–2023), sedangkan data risiko bersifat statis.</span>
+                <span class="global-filter-sub">Sinkronisasi wilayah ke seluruh modul; filter tahun berlaku untuk curah hujan ({{ globalRainfallRange }}) &amp; permukiman ({{ globalSettlementRange }}), sedangkan data risiko bersifat statis.</span>
               </div>
             </div>
 
@@ -910,7 +737,27 @@ onMounted(() => {
               </span>
               <span v-else class="filter-sync-text">● Terkoneksi ke Seluruh Modul</span>
             </div>
-            <div class="filter-status-right">
+            <div class="filter-status-right" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <button
+                  type="button"
+                  :style="updateButtonStyle"
+                  :disabled="isUpdateRunning || isCooldownActive"
+                  :aria-busy="isUpdateRunning"
+                  title="Ambil data terbaru dari API lalu perbarui analisis dan dashboard"
+                  @click="startUpdate()"
+                >
+                  <span v-if="isUpdateRunning" class="spinner-sm" aria-hidden="true"></span>
+                  <RefreshCw v-else :size="13" />
+                  <span>{{ updateButtonLabel }}</span>
+                </button>
+                <span v-if="updateMessage" :style="{ fontSize: '11px', color: updateToneColor }">
+                  {{ updateMessage }}
+                </span>
+                <span v-if="lastUpdateSource" style="font-size: 11px; color: var(--text-muted);" :title="lastUpdateFull">
+                  Diperbarui {{ lastUpdateRelative }}<template v-if="lastUpdateFull"> ({{ lastUpdateFull }})</template>
+                </span>
+              </div>
               <span style="color: var(--text-muted); font-size: 11px;">
                 {{ activeRegionContext }}
               </span>
@@ -988,7 +835,6 @@ onMounted(() => {
         <template v-else-if="activeView === 'risk'">
           <FloodRiskView
             :wallpaper-url="wallpaperUrl"
-            :risk-analysis-stats="riskAnalysisStats"
           />
         </template>
 
@@ -1006,7 +852,6 @@ onMounted(() => {
           <GeospatialView
             :active-view="activeView"
             :wallpaper-url="wallpaperUrl"
-            :settlement-analysis-stats="settlementAnalysisStats"
             :station-top-stats="stationTopStats"
             :total-stations="kpiData.totalStations"
           />

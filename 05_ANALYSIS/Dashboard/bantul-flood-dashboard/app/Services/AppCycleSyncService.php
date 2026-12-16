@@ -3,9 +3,13 @@
 namespace App\Services;
 
 use App\Jobs\SyncRainfallJob;
+use App\Jobs\UpdateDataJob;
+use App\Models\SyncCycle;
 use Carbon\Carbon;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
@@ -22,17 +26,24 @@ class AppCycleSyncService
 {
     public const CACHE_KEY = 'bantul_sync_cycle_state';
     public const LOCK_KEY = 'bantul_api_sync_lock';
-    public const LOCK_TTL_SECONDS = 180; // 3 Menit lock TTL (mencakup estimasi sinkronisasi 26 detik + buffer)
+    public const LOCK_TTL_SECONDS = 300; // 5 Menit lock TTL (menutup job maksimum + margin)
+    public const WORKER_TIMEOUT_SECONDS = 235; // < retry_after (240) agar job tidak dijalankan ganda
+    public const UPDATE_COOLDOWN_SECONDS = 86400; // 24 jam sejak sinkronisasi penuh terakhir yang berhasil
     public const DEFAULT_COOLDOWN_SECONDS = 300; // 5 Menit cooldown jika gagal total
+    public const DEFAULT_SYNC_TTL_SECONDS = 604800; // 7 Hari TTL sinkronisasi otomatis
+    public const SYNC_QUEUE = 'rainfall_sync';
 
     protected string $stateFilePath;
     protected int $cooldownSeconds;
+    protected int $syncTtlSeconds;
     protected bool $asyncMode = true;
+    private ?bool $syncCycleTableExists = null;
 
-    public function __construct(?string $stateFilePath = null, ?int $cooldownSeconds = null)
+    public function __construct(?string $stateFilePath = null, ?int $cooldownSeconds = null, ?int $syncTtlSeconds = null)
     {
         $this->stateFilePath = $stateFilePath ?? storage_path('app/sync_cycle_state.json');
         $this->cooldownSeconds = $cooldownSeconds ?? (int) config('bantul.sync_retry_cooldown', self::DEFAULT_COOLDOWN_SECONDS);
+        $this->syncTtlSeconds = $syncTtlSeconds ?? (int) config('bantul.sync_ttl_seconds', self::DEFAULT_SYNC_TTL_SECONDS);
     }
 
     /**
@@ -129,7 +140,22 @@ class AppCycleSyncService
         $status = $state['status'] ?? 'IDLE';
 
         if (in_array($status, ['SUCCESS', 'COMPLETED'], true)) {
-            return false;
+            if ($this->syncTtlSeconds <= 0) {
+                return false;
+            }
+
+            $completedAt = $state['completed_at'] ?? null;
+            if ($completedAt === null || trim((string) $completedAt) === '') {
+                return true;
+            }
+
+            try {
+                $completedTime = Carbon::parse($completedAt);
+
+                return now()->greaterThanOrEqualTo($completedTime->copy()->addSeconds($this->syncTtlSeconds));
+            } catch (Throwable) {
+                return true;
+            }
         }
 
         if (in_array($status, ['PENDING', 'RUNNING', 'IN_PROGRESS'], true)) {
@@ -229,9 +255,26 @@ class AppCycleSyncService
             $state['triggered_at'] = now()->toIso8601String();
             $state['trigger_source'] = 'DASHBOARD_FIRST_OPEN';
             $this->saveCycleState($state);
+            $this->persistSyncCycle($state, [
+                'status' => 'PENDING',
+                'trigger_source' => $state['trigger_source'],
+            ]);
 
             // Luncurkan Laravel Background Job
             $launchResult = $this->launchBackgroundSync($state['cycle_id']);
+            if (! ($launchResult['success'] ?? false)) {
+                $this->markSyncFailed('Gagal meluncurkan background worker sinkronisasi.');
+                $this->releaseLock($lock);
+
+                return [
+                    'triggered'      => false,
+                    'status'         => 'FAILED',
+                    'cycle_id'       => $state['cycle_id'],
+                    'execution_mode' => $launchResult['mode'] ?? 'FAILED_TO_SPAWN_WORKER',
+                    'reason'         => 'Gagal meluncurkan background worker sinkronisasi.',
+                ];
+            }
+
             $state['execution_mode'] = $launchResult['mode'] ?? 'DATABASE_QUEUE_JOB';
             $this->saveCycleState($state);
 
@@ -276,18 +319,333 @@ class AppCycleSyncService
             ];
         }
 
-        // 1. Dispatch job ke database queue (akan tercatat di tabel `jobs` PostgreSQL)
-        SyncRainfallJob::dispatch($targetCycleId, 'DASHBOARD_FIRST_OPEN');
+        // 1. Dispatch job ke database queue khusus sinkronisasi curah hujan
+        SyncRainfallJob::dispatch($targetCycleId, 'DASHBOARD_FIRST_OPEN')->onQueue(self::SYNC_QUEUE);
 
-        // 2. Jalankan background runner secara detached untuk memproses job segera
+        return $this->spawnQueueWorker();
+    }
+
+    /**
+     * Luncurkan job pembaruan seluruh sumber (manual).
+     */
+    public function launchUpdateJob(string $cycleId, array $sources): array
+    {
+        if (! $this->asyncMode) {
+            return ['success' => true, 'mode' => 'SYNCHRONOUS_TEST_MODE'];
+        }
+
+        UpdateDataJob::dispatch($cycleId, $sources, 'MANUAL_BUTTON')->onQueue(self::SYNC_QUEUE);
+
+        return $this->spawnQueueWorker();
+    }
+
+    /**
+     * Mulai siklus pembaruan manual. Memakai lock yang sama dengan first-open
+     * agar tidak ada dua siklus sinkronisasi berjalan bersamaan.
+     */
+    public function startManualUpdate(array $sources = ['rainfall', 'wfs'], string $triggerSource = 'MANUAL_BUTTON'): array
+    {
+        $this->reconcileStaleCycles();
+
+        $lock = $this->acquireLock();
+        if ($lock === null) {
+            $state = $this->getCycleState();
+
+            return [
+                'started' => false,
+                'reason' => 'LOCK_ACTIVE',
+                'status' => in_array($state['status'] ?? '', ['PENDING', 'RUNNING'], true) ? $state['status'] : 'RUNNING',
+                'cycle_id' => $state['cycle_id'] ?? null,
+            ];
+        }
+
+        // Cooldown 24 jam diperiksa SETELAH lock diperoleh agar tidak ada TOCTOU.
+        $lastSuccess = $this->getLastFullSuccessAt();
+        if ($lastSuccess !== null) {
+            $nextAllowed = $lastSuccess->copy()->addSeconds(self::UPDATE_COOLDOWN_SECONDS);
+            if (now()->lessThan($nextAllowed)) {
+                $remaining = max(0, $nextAllowed->getTimestamp() - now()->getTimestamp());
+                $this->releaseLock($lock);
+
+                return [
+                    'started' => false,
+                    'reason' => 'COOLDOWN_ACTIVE',
+                    'status' => 'COOLDOWN',
+                    'last_success_at' => $lastSuccess->toIso8601String(),
+                    'next_allowed_at' => $nextAllowed->toIso8601String(),
+                    'remaining_seconds' => $remaining,
+                ];
+            }
+        }
+
+        $cycleId = $this->generateCycleId();
+
+        try {
+            $state = [
+                'cycle_id' => $cycleId,
+                'status' => 'PENDING',
+                'triggered_at' => now()->toIso8601String(),
+                'started_at' => null,
+                'completed_at' => null,
+                'execution_mode' => null,
+                'trigger_source' => $triggerSource,
+                'last_error' => null,
+                'retry_after' => null,
+                'synced_count' => 0,
+                'failed_count' => 0,
+                'total_indicators' => 0,
+                'last_report' => null,
+            ];
+            $this->saveCycleState($state);
+            $this->persistSyncCycle($state, ['status' => 'PENDING', 'trigger_source' => $triggerSource]);
+
+            $launch = $this->launchUpdateJob($cycleId, $sources);
+            if (! ($launch['success'] ?? false)) {
+                $this->completeUpdateCycle($cycleId, ['status' => 'FAILED', 'error_message' => 'Gagal meluncurkan job pembaruan data.']);
+                $this->releaseLock($lock);
+
+                return ['started' => false, 'reason' => 'DISPATCH_FAILED', 'cycle_id' => $cycleId, 'status' => 'FAILED'];
+            }
+
+            $state['execution_mode'] = $launch['mode'] ?? 'DATABASE_QUEUE_JOB';
+            $this->saveCycleState($state);
+
+            return [
+                'started' => true,
+                'cycle_id' => $cycleId,
+                'status' => 'PENDING',
+                'sources' => array_values($sources),
+                'execution_mode' => $state['execution_mode'],
+            ];
+        } catch (Throwable $e) {
+            $this->completeUpdateCycle($cycleId, ['status' => 'FAILED', 'error_message' => $e->getMessage()]);
+            $this->releaseLock($lock);
+
+            return ['started' => false, 'reason' => 'EXCEPTION', 'cycle_id' => $cycleId, 'status' => 'FAILED', 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Finalisasi siklus pembaruan: state file + sync_cycles (PostgreSQL).
+     */
+    public function completeUpdateCycle(string $cycleId, array $summary): void
+    {
+        $state = $this->getCycleState();
+        if (($state['cycle_id'] ?? null) === $cycleId) {
+            $state['status'] = $summary['status'] ?? 'FAILED';
+            $state['completed_at'] = now()->toIso8601String();
+            $state['last_error'] = $summary['error_message'] ?? null;
+            $state['synced_count'] = $summary['synced_count'] ?? 0;
+            $state['failed_count'] = $summary['failed_count'] ?? 0;
+            $this->saveCycleState($state);
+        }
+
+        $this->updateSyncCycleRecord($cycleId, [
+            'status' => $summary['status'] ?? 'FAILED',
+            'rainfall_status' => $summary['rainfall_status'] ?? null,
+            'wfs_status' => $summary['wfs_status'] ?? null,
+            'idw_status' => $summary['idw_status'] ?? null,
+            'synced_count' => (int) ($summary['synced_count'] ?? 0),
+            'failed_count' => (int) ($summary['failed_count'] ?? 0),
+            'completed_at' => now(),
+            'error_message' => $summary['error_message'] ?? null,
+        ]);
+    }
+
+    public function getLatestCycleRecord(): ?array
+    {
+        if (! $this->syncCycleTableExists()) {
+            return null;
+        }
+
+        try {
+            return SyncCycle::query()->orderByDesc('cycle_id')->first()?->toArray();
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Waktu sinkronisasi PENUH terakhir yang berhasil.
+     * Hanya baris dengan keempat status SUCCESS yang dihitung.
+     */
+    public function getLastFullSuccessAt(): ?Carbon
+    {
+        if (! $this->syncCycleTableExists()) {
+            return null;
+        }
+
+        try {
+            $value = SyncCycle::query()
+                ->where('status', 'SUCCESS')
+                ->where('rainfall_status', 'SUCCESS')
+                ->where('wfs_status', 'SUCCESS')
+                ->where('idw_status', 'SUCCESS')
+                ->max('completed_at');
+
+            return $value !== null && $value !== ''
+                ? Carbon::parse((string) $value, config('app.timezone'))->setTimezone((string) config('app.timezone'))
+                : null;
+        } catch (Throwable $e) {
+            Log::channel('satu_data_sync')->warning('[AppCycleSyncService] Gagal membaca keberhasilan penuh terakhir: '.$e->getMessage());
+
+            return null;
+        }
+    }
+
+    /**
+     * Jendela pembaruan 24 jam untuk endpoint status.
+     *
+     * @return array{last_success_at: ?string, next_allowed_at: ?string, remaining_seconds: int, can_update: bool, is_running: bool}
+     */
+    public function getUpdateWindow(): array
+    {
+        $lastSuccess = $this->getLastFullSuccessAt();
+        $now = now();
+        $nextAllowed = $lastSuccess?->copy()->addSeconds(self::UPDATE_COOLDOWN_SECONDS);
+        $remaining = $nextAllowed !== null
+            ? max(0, $nextAllowed->getTimestamp() - $now->getTimestamp())
+            : 0;
+
+        $state = $this->getCycleState();
+        $isRunning = in_array($state['status'] ?? '', ['PENDING', 'RUNNING'], true);
+
+        return [
+            'last_success_at' => $lastSuccess?->toIso8601String(),
+            'next_allowed_at' => $nextAllowed?->toIso8601String(),
+            'remaining_seconds' => $remaining,
+            'can_update' => $remaining === 0 && ! $isRunning,
+            'is_running' => $isRunning,
+        ];
+    }
+
+    /**
+     * Tandai job masih aktif. Heartbeat adalah sinyal sekunder, BUKAN pengganti lock.
+     * Mengembalikan false bila siklus sudah tidak berwenang (berbeda atau terminal).
+     */
+    public function heartbeat(string $cycleId): bool
+    {
+        $state = $this->getCycleState();
+        if (($state['cycle_id'] ?? null) !== $cycleId) {
+            return false;
+        }
+        if (in_array(strtoupper((string) ($state['status'] ?? '')), ['SUCCESS', 'PARTIAL', 'FAILED'], true)) {
+            return false;
+        }
+
+        $state['heartbeat_at'] = now()->toIso8601String();
+        $this->saveCycleState($state);
+
+        if ($this->syncCycleTableExists()) {
+            try {
+                SyncCycle::query()->whereKey($cycleId)->update(['updated_at' => now()]);
+            } catch (Throwable $e) {
+                Log::channel('satu_data_sync')->warning('[AppCycleSyncService] Gagal memperbarui heartbeat: '.$e->getMessage());
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Rekonsiliasi siklus PENDING/RUNNING yang melewati TTL ketika lock benar-benar bebas.
+     * Siklus aktif tidak pernah ditandai gagal karena lock tidak dapat diambil.
+     *
+     * @return array<int, string> cycle_id yang direkonsiliasi
+     */
+    public function reconcileStaleCycles(?int $ttlSeconds = null): array
+    {
+        if (! $this->syncCycleTableExists()) {
+            return [];
+        }
+
+        $cutoff = now()->subSeconds(($ttlSeconds ?? self::LOCK_TTL_SECONDS) + 60);
+
+        try {
+            $candidates = SyncCycle::query()
+                ->whereIn('status', ['PENDING', 'RUNNING'])
+                ->where(function ($query) use ($cutoff): void {
+                    $query->where('started_at', '<', $cutoff)
+                        ->orWhere(function ($q) use ($cutoff): void {
+                            $q->whereNull('started_at')->where('created_at', '<', $cutoff);
+                        });
+                })
+                // Heartbeat: baris yang diperbarui baru-baru ini tidak boleh dianggap basi.
+                ->where('updated_at', '<', $cutoff)
+                ->get();
+        } catch (Throwable) {
+            return [];
+        }
+
+        if ($candidates->isEmpty()) {
+            return [];
+        }
+
+        // Probe singkat: hanya lanjut bila tidak ada proses yang memegang lock.
+        $probe = Cache::lock(self::LOCK_KEY, 5);
+        if (! $probe->get()) {
+            return [];
+        }
+
+        $reconciled = [];
+        try {
+            foreach ($candidates as $cycle) {
+                $cycle->fill([
+                    'status' => 'FAILED',
+                    'error_message' => 'Siklus basi direkonsiliasi: melewati TTL tanpa proses aktif.',
+                    'completed_at' => now(),
+                ])->save();
+                $reconciled[] = (string) $cycle->cycle_id;
+
+                $state = $this->getCycleState();
+                if (($state['cycle_id'] ?? null) === $cycle->cycle_id
+                    && in_array($state['status'] ?? '', ['PENDING', 'RUNNING'], true)) {
+                    $state['status'] = 'FAILED';
+                    $state['completed_at'] = now()->toIso8601String();
+                    $state['last_error'] = 'Siklus basi direkonsiliasi: melewati TTL tanpa proses aktif.';
+                    $this->saveCycleState($state);
+                }
+            }
+        } catch (Throwable $e) {
+            Log::channel('satu_data_sync')->warning('[AppCycleSyncService] Rekonsiliasi siklus basi gagal: '.$e->getMessage());
+        } finally {
+            $probe->release();
+        }
+
+        return $reconciled;
+    }
+
+    private function updateSyncCycleRecord(string $cycleId, array $attributes): void
+    {
+        if (! $this->syncCycleTableExists()) {
+            return;
+        }
+
+        try {
+            SyncCycle::query()->updateOrCreate(['cycle_id' => $cycleId], $attributes);
+        } catch (Throwable $e) {
+            Log::channel('satu_data_sync')->warning('[AppCycleSyncService] Gagal memperbarui sync_cycles: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Spawn detached queue worker (Windows/Linux) untuk menguras antrean sync.
+     */
+    protected function spawnQueueWorker(): array
+    {
         $phpBinary = PHP_BINARY;
         $artisan = base_path('artisan');
         $logFile = storage_path('logs/sync_cycle_background.log');
         $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
+        $workerArgs = sprintf(
+            'queue:work --queue=%s --stop-when-empty --tries=1 --timeout=%d',
+            self::SYNC_QUEUE,
+            self::WORKER_TIMEOUT_SECONDS
+        );
 
         if ($isWindows) {
             // Pada Windows: jalankan detached background worker via cmd /c start /B
-            $cmd = sprintf('cmd /c "start /B "" "%s" "%s" queue:work --once --stop-when-empty > "%s" 2>&1"', $phpBinary, $artisan, $logFile);
+            $cmd = sprintf('cmd /c "start /B "" "%s" "%s" %s > "%s" 2>&1"', $phpBinary, $artisan, $workerArgs, $logFile);
             $handle = @popen($cmd, 'r');
             if ($handle !== false) {
                 @pclose($handle);
@@ -296,7 +654,7 @@ class AppCycleSyncService
             }
         } else {
             // Pada Unix/Linux: jalankan via nohup background
-            $cmd = sprintf('nohup "%s" "%s" queue:work --once --stop-when-empty > "%s" 2>&1 &', $phpBinary, $artisan, $logFile);
+            $cmd = sprintf('nohup "%s" "%s" %s > "%s" 2>&1 &', $phpBinary, $artisan, $workerArgs, $logFile);
             $handle = @popen($cmd, 'r');
             if ($handle !== false) {
                 @pclose($handle);
@@ -319,28 +677,69 @@ class AppCycleSyncService
             $state[$k] = $v;
         }
         $this->saveCycleState($state);
+
+        $this->persistSyncCycle($state, [
+            'status' => $status,
+            'trigger_source' => $state['trigger_source'] ?? null,
+            'started_at' => $state['started_at'] ?? ($status === 'RUNNING' ? now() : null),
+        ]);
     }
 
     /**
-     * Tandai siklus sinkronisasi selesai (SUCCESS).
+     * Tandai siklus sinkronisasi selesai.
+     * Status terminal mengikuti hasil: SUCCESS, PARTIAL, atau FAILED.
      */
     public function markSyncCompleted(array $report): void
     {
         $state = $this->getCycleState();
-        $state['status'] = 'SUCCESS';
+        $terminal = $this->resolveTerminalStatus($report);
+        $errorMessage = match ($terminal) {
+            'SUCCESS' => null,
+            'PARTIAL' => 'Sebagian indikator gagal disinkronkan; snapshot lokal dipertahankan.',
+            default => 'Seluruh indikator gagal disinkronkan.',
+        };
+
+        $state['status'] = $terminal;
         $state['completed_at'] = now()->toIso8601String();
-        $state['last_error'] = null;
+        $state['last_error'] = $errorMessage;
         $state['retry_after'] = null;
         $state['synced_count'] = $report['synced_count'] ?? 0;
         $state['failed_count'] = $report['failed_count'] ?? 0;
         $state['total_indicators'] = $report['total_indicators'] ?? 0;
         $state['last_report'] = [
-            'status'       => $report['status'] ?? 'SUCCESS',
+            'status'       => $report['status'] ?? $terminal,
             'duration_sec' => $report['duration_sec'] ?? 0.0,
             'timestamp'    => $report['timestamp'] ?? now()->toIso8601String(),
         ];
 
         $this->saveCycleState($state);
+        $this->persistSyncCycle($state, [
+            'status' => $terminal,
+            'rainfall_status' => $terminal,
+            'completed_at' => $state['completed_at'],
+            'synced_count' => (int) $state['synced_count'],
+            'failed_count' => (int) $state['failed_count'],
+            'error_message' => $errorMessage,
+        ]);
+    }
+
+    /**
+     * Tentukan status terminal dari laporan sinkronisasi.
+     */
+    public function resolveTerminalStatus(array $report): string
+    {
+        $failed = max(0, (int) ($report['failed_count'] ?? 0));
+        $synced = max(0, (int) ($report['synced_count'] ?? 0));
+        $reported = strtoupper(trim((string) ($report['status'] ?? '')));
+
+        if ($failed === 0 && in_array($reported, ['PARTIAL', 'FAILED'], true)) {
+            return $reported;
+        }
+        if ($failed === 0) {
+            return 'SUCCESS';
+        }
+
+        return $synced > 0 ? 'PARTIAL' : 'FAILED';
     }
 
     /**
@@ -355,6 +754,84 @@ class AppCycleSyncService
         $state['retry_after'] = now()->addSeconds($this->cooldownSeconds)->toIso8601String();
 
         $this->saveCycleState($state);
+        $this->persistSyncCycle($state, [
+            'status' => 'FAILED',
+            'rainfall_status' => 'FAILED',
+            'completed_at' => $state['completed_at'],
+            'error_message' => $error,
+        ]);
+    }
+
+    /**
+     * Cermin status siklus ke PostgreSQL. No-op bila tabel belum tersedia
+     * (kompatibilitas lingkungan lama) dan tidak pernah menggagalkan alur utama.
+     */
+    private function persistSyncCycle(array $state, array $attributes = []): void
+    {
+        if (! $this->syncCycleTableExists()) {
+            return;
+        }
+
+        try {
+            $cycleId = (string) ($state['cycle_id'] ?? '');
+            if ($cycleId === '') {
+                return;
+            }
+
+            $cycle = SyncCycle::query()->firstOrCreate(
+                ['cycle_id' => $cycleId],
+                [
+                    'trigger_source' => $state['trigger_source'] ?? 'UNKNOWN',
+                    'status' => 'PENDING',
+                ]
+            );
+
+            $clean = array_filter($attributes, static fn ($value): bool => $value !== null);
+            if ($clean !== []) {
+                $cycle->fill($clean)->save();
+            }
+        } catch (Throwable $e) {
+            Log::channel('satu_data_sync')->warning('[AppCycleSyncService] Gagal menulis sync_cycles: '.$e->getMessage());
+        }
+    }
+
+    private function syncCycleTableExists(): bool
+    {
+        if ($this->syncCycleTableExists === null) {
+            try {
+                $this->syncCycleTableExists = Schema::hasTable('sync_cycles');
+            } catch (Throwable) {
+                $this->syncCycleTableExists = false;
+            }
+        }
+
+        return $this->syncCycleTableExists;
+    }
+
+    /**
+     * Ambil atomic lock bersama untuk seluruh jalur sinkronisasi (On-First-Open & CLI/Scheduler).
+     */
+    public function acquireLock(): ?Lock
+    {
+        $lock = Cache::lock(self::LOCK_KEY, self::LOCK_TTL_SECONDS);
+
+        return $lock->get() ? $lock : null;
+    }
+
+    /**
+     * Lepaskan atomic lock bersama secara aman tanpa melempar exception.
+     */
+    public function releaseLock(?Lock $lock = null): void
+    {
+        try {
+            if ($lock !== null) {
+                $lock->release();
+            } else {
+                Cache::lock(self::LOCK_KEY, self::LOCK_TTL_SECONDS)->forceRelease();
+            }
+        } catch (Throwable) {
+            // Abaikan jika lock sudah kadaluarsa atau dilepas oleh proses lain
+        }
     }
 
     /**
@@ -401,18 +878,6 @@ class AppCycleSyncService
         $this->asyncMode = $async;
 
         return $this;
-    }
-
-    /**
-     * Lepaskan atomic lock secara manual.
-     */
-    public function releaseLock(): void
-    {
-        try {
-            Cache::lock(self::LOCK_KEY, self::LOCK_TTL_SECONDS)->forceRelease();
-        } catch (Throwable) {
-            //
-        }
     }
 
     /**

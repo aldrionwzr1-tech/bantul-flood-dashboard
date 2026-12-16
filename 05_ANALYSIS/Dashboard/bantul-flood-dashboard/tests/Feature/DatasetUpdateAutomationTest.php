@@ -16,6 +16,9 @@ class DatasetUpdateAutomationTest extends TestCase
 {
     protected string $tempDir;
 
+    /** @var array<string, string> */
+    protected array $geoFileBackups = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -23,10 +26,33 @@ class DatasetUpdateAutomationTest extends TestCase
         if (! is_dir($this->tempDir)) {
             mkdir($this->tempDir, 0755, true);
         }
+
+        // Isolasi berkas GeoJSON/estimasi IDW yang ditulis selama test.
+        $geospatialDir = storage_path('app/geospatial');
+        foreach (array_merge(
+            glob($geospatialDir.'/rainfall_kalurahan*.geojson') ?: [],
+            glob($geospatialDir.'/rainfall_area_estimates*.json') ?: []
+        ) as $path) {
+            $this->geoFileBackups[$path] = (string) file_get_contents($path);
+        }
     }
 
     protected function tearDown(): void
     {
+        $geospatialDir = storage_path('app/geospatial');
+        $current = array_merge(
+            glob($geospatialDir.'/rainfall_kalurahan*.geojson') ?: [],
+            glob($geospatialDir.'/rainfall_area_estimates*.json') ?: []
+        );
+        foreach ($current as $path) {
+            if (! array_key_exists($path, $this->geoFileBackups)) {
+                @unlink($path);
+            }
+        }
+        foreach ($this->geoFileBackups as $path => $content) {
+            file_put_contents($path, $content);
+        }
+
         if (is_dir($this->tempDir)) {
             foreach (glob($this->tempDir.'/*') ?: [] as $f) {
                 if (is_file($f)) {
@@ -364,10 +390,10 @@ class DatasetUpdateAutomationTest extends TestCase
 
         $commandString = implode(' ', $commands);
 
-        // Verifikasi ketiga perintah terjadwal terdaftar
+        // Verifikasi kedua perintah terjadwal terdaftar (interpolasi dijalankan otomatis di dalam bantul:sync-rainfall)
         $this->assertStringContainsString('bantul:sync-rainfall --delay=150', $commandString);
-        $this->assertStringContainsString('bantul:interpolate-rainfall', $commandString);
-        $this->assertStringContainsString('bantul:sync-rainfall --delay=150 --force', $commandString);
+        $this->assertStringNotContainsString('bantul:interpolate-rainfall', $commandString);
+        $this->assertStringContainsString('bantul:sync-rainfall --delay=150 --timeout=10 --force', $commandString);
 
         // Verifikasi semua event memiliki proteksi overlapping
         foreach ($events as $event) {

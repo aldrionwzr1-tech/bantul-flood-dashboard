@@ -2,6 +2,13 @@
 
 return [
     'analysis_root' => env('BANTUL_ANALYSIS_ROOT', base_path('../../')),
+    'geospatial_fallback_dir' => env('BANTUL_GEOSPATIAL_FALLBACK_DIR', resource_path('data/geospatial')),
+    'manual_update_token' => env('BANTUL_MANUAL_UPDATE_TOKEN', ''),
+    'portal_rainfall_url' => env('BANTUL_PORTAL_RAINFALL_URL', 'https://data.bantulkab.go.id/search/detail'),
+    'portal_rainfall_enabled' => (bool) env('BANTUL_PORTAL_RAINFALL_ENABLED', false),
+    'portal_rainfall_timeout' => (int) env('BANTUL_PORTAL_RAINFALL_TIMEOUT', 30),
+    'portal_rainfall_retry' => (int) env('BANTUL_PORTAL_RAINFALL_RETRY', 2),
+    'portal_rainfall_delay_ms' => (int) env('BANTUL_PORTAL_RAINFALL_DELAY_MS', 750),
     'geoserver_wfs_risk_url' => env(
         'GEOSERVER_WFS_RISK_URL',
         'https://geoportal.bantulkab.go.id/geoserver/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=geonode:trisk_banjir&outputFormat=application/json'
@@ -21,7 +28,7 @@ return [
     'wfs_timeout' => (int) env('BANTUL_WFS_TIMEOUT', 30),
     'wfs_cache_ttl' => (int) env('BANTUL_WFS_CACHE_TTL', 3600),
     'satu_data_base_url' => env('BANTUL_SATU_DATA_BASE_URL', 'https://data.bantulkab.go.id/api/indikator'),
-    'satu_data_timeout' => (int) env('BANTUL_SATU_DATA_TIMEOUT', 30),
+    'satu_data_timeout' => (int) env('BANTUL_SATU_DATA_TIMEOUT', 10),
     'satu_data_verify_ssl' => (bool) env('BANTUL_SATU_DATA_VERIFY_SSL', false),
     'rainfall_json_dir' => env('BANTUL_RAINFALL_JSON_DIR', storage_path('app/rainfall_api_json')),
     'rainfall_indicators' => [

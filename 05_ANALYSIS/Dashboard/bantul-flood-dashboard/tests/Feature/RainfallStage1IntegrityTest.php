@@ -11,10 +11,31 @@ use Tests\TestCase;
 
 class RainfallStage1IntegrityTest extends TestCase
 {
+    private string $tempGeoDir;
+
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
+
+        $this->tempGeoDir = sys_get_temp_dir().'/bantul_stage1_geo_'.uniqid();
+        @mkdir($this->tempGeoDir, 0755, true);
+
+        $this->app->singleton(RainfallInterpolationService::class, fn ($app) => new RainfallInterpolationService(
+            $app->make(RainfallDataService::class),
+            $app->make(\App\Services\RainfallStationService::class),
+            $app->make(\App\Services\VulnerableSettlementService::class),
+            $this->tempGeoDir
+        ));
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (glob($this->tempGeoDir.'/*') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($this->tempGeoDir);
+        parent::tearDown();
     }
 
     public function test_parse_numeric_value_respects_tidakada_status_and_preserves_valid_zero(): void
@@ -147,12 +168,14 @@ class RainfallStage1IntegrityTest extends TestCase
 
     public function test_idw_interpolation_and_fallback_and_on_first_open_have_no_regression(): void
     {
-        // 1. Verifikasi IDW interpolation tetap valid untuk 75 kalurahan & 17 kapanewon
+        // 1. Verifikasi IDW interpolation tetap valid untuk 75 kalurahan & 17 kapanewon pada tahun target (2025)
         $interpolationService = app(RainfallInterpolationService::class);
+        $interpolationService->generateInterpolation(2025);
         $estimates = app(RainfallDataService::class)->getAreaRainfallEstimates();
         $this->assertNotEmpty($estimates);
-        $kalEstimates = array_filter($estimates, static fn (array $e): bool => ($e['tingkat_wilayah'] ?? '') === 'KALURAHAN');
-        $kapEstimates = array_filter($estimates, static fn (array $e): bool => ($e['tingkat_wilayah'] ?? '') === 'KAPANEWON');
+        $estimates2025 = array_filter($estimates, static fn (array $e): bool => (int) ($e['tahun'] ?? 0) === 2025);
+        $kalEstimates = array_filter($estimates2025, static fn (array $e): bool => ($e['tingkat_wilayah'] ?? '') === 'KALURAHAN');
+        $kapEstimates = array_filter($estimates2025, static fn (array $e): bool => ($e['tingkat_wilayah'] ?? '') === 'KAPANEWON');
         $this->assertCount(75, $kalEstimates);
         $this->assertCount(17, $kapEstimates);
 

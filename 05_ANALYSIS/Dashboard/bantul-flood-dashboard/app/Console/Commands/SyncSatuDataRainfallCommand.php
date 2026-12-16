@@ -17,7 +17,7 @@ class SyncSatuDataRainfallCommand extends Command
      * @var string
      */
     protected $signature = 'bantul:sync-rainfall
-                            {--timeout=30       : Batas waktu permintaan HTTP per indikator dalam detik}
+                            {--timeout=10       : Batas waktu permintaan HTTP per indikator dalam detik}
                             {--delay=100        : Jeda antar pemanggilan endpoint dalam milidetik (mencegah rate-limiting)}
                             {--force            : Paksa sinkronisasi ulang dan invalidasi cache}
                             {--dry-run          : Cek ketersediaan 22 endpoint Satu Data tanpa menyimpan perubahan}
@@ -63,13 +63,33 @@ class SyncSatuDataRainfallCommand extends Command
         }
 
         // ─────────────────────────────────────────────────────────────────────
-        // MODE NORMAL: sinkronisasi penuh
+        // MODE NORMAL: sinkronisasi penuh dengan atomic lock bersama
         // ─────────────────────────────────────────────────────────────────────
+        $cycleService = app(\App\Services\AppCycleSyncService::class);
+        $lock = $cycleService->acquireLock();
+        if ($lock === null) {
+            $msg = 'Sinkronisasi dilewati: atomic lock (bantul_api_sync_lock) sedang digunakan oleh proses lain.';
+            $this->warn($msg);
+            Log::channel(self::SYNC_LOG_CHANNEL)->warning('[SyncSatuDataRainfallCommand] '.$msg);
+
+            return self::SUCCESS;
+        }
+
+        try {
+        $cycleService->updateJobStatus('RUNNING', [
+            'trigger_source' => 'CLI_SCHEDULER',
+            'started_at'     => now()->toIso8601String(),
+            'execution_mode' => 'ARTISAN_CLI',
+        ]);
+
         $bar    = null;
         $result = $service->syncFromApi([
-            'timeout'  => $timeout,
-            'delay_ms' => $delayMs,
-            'force'    => $force,
+            'timeout'           => $timeout,
+            'delay_ms'          => $delayMs,
+            'max_retries'       => RainfallDataService::DEFAULT_MAX_RETRIES,
+            'max_total_seconds' => RainfallDataService::DEFAULT_MAX_SYNC_SECONDS,
+            'force'             => $force,
+            'cycle_id'          => $cycleService->getCycleState()['cycle_id'] ?? null,
         ], function ($current, $total, $idData, $kelompok, $status, $message) use (&$bar) {
             if ($bar === null) {
                 $bar = $this->output->createProgressBar($total);
@@ -159,19 +179,25 @@ class SyncSatuDataRainfallCommand extends Command
         // ─────────────────────────────────────────────────────────────────────
         // SIKLUS SINKRONISASI: Perbarui status pada AppCycleSyncService
         // ─────────────────────────────────────────────────────────────────────
-        try {
-            $cycleService = app(\App\Services\AppCycleSyncService::class);
-            if ($result['synced_count'] > 0) {
-                $cycleService->markSyncCompleted($result);
-            } else {
-                $cycleService->markSyncFailed('Semua indikator API Satu Data gagal disinkronkan. Snapshot lokal dipertahankan.');
-            }
-        } catch (Throwable $e) {
-            Log::channel(self::SYNC_LOG_CHANNEL)->warning('Gagal memperbarui status siklus sinkronisasi: '.$e->getMessage());
+        if ($result['synced_count'] > 0) {
+            $cycleService->markSyncCompleted($result);
+        } else {
+            $cycleService->markSyncFailed('Semua indikator API Satu Data gagal disinkronkan. Snapshot lokal dipertahankan.');
         }
 
         // Exit code: SUCCESS jika minimal 1 endpoint berhasil, FAILURE jika semua gagal
         return $result['synced_count'] > 0 ? self::SUCCESS : self::FAILURE;
+        } catch (Throwable $e) {
+            try {
+                $cycleService->markSyncFailed('Pengecualian saat sinkronisasi CLI: '.$e->getMessage());
+            } catch (Throwable) {
+                //
+            }
+            Log::channel(self::SYNC_LOG_CHANNEL)->error('[SyncSatuDataRainfallCommand] Gagal: '.$e->getMessage());
+            throw $e;
+        } finally {
+            $cycleService->releaseLock($lock);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

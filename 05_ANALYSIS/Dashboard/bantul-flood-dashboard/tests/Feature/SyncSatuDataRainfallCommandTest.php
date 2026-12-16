@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
+use App\Services\RainfallInterpolationService;
 use App\Services\SyncAlertService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -31,9 +33,40 @@ class SyncSatuDataRainfallCommandTest extends TestCase
     /** Payload Satu Data Bantul yang valid untuk satu indikator. */
     protected array $validPayload;
 
+    protected string $syncStatusPath;
+    protected ?string $backupSyncStatus = null;
+    protected string $tempStateFile;
+    protected string $syncStatePath;
+    protected ?string $backupSyncState = null;
+    protected string $tempGeoDir;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->syncStatusPath = storage_path('app/rainfall_sync_status.json');
+        $this->backupSyncStatus = is_file($this->syncStatusPath)
+            ? (string) file_get_contents($this->syncStatusPath)
+            : null;
+
+        // Isolasi state siklus: command tidak boleh menulis state produksi.
+        $this->syncStatePath = storage_path('app/sync_cycle_state.json');
+        $this->backupSyncState = is_file($this->syncStatePath)
+            ? (string) file_get_contents($this->syncStatePath)
+            : null;
+        $this->tempStateFile = sys_get_temp_dir().'/bantul_command_state_'.uniqid().'.json';
+        $cycle = new AppCycleSyncService($this->tempStateFile);
+        $this->app->singleton(AppCycleSyncService::class, fn () => $cycle);
+
+        // Isolasi keluaran interpolasi dari storage runtime.
+        $this->tempGeoDir = sys_get_temp_dir().'/bantul_command_geo_'.uniqid();
+        @mkdir($this->tempGeoDir, 0755, true);
+        $this->app->singleton(RainfallInterpolationService::class, fn ($app) => new RainfallInterpolationService(
+            $app->make(RainfallDataService::class),
+            $app->make(\App\Services\RainfallStationService::class),
+            $app->make(\App\Services\VulnerableSettlementService::class),
+            $this->tempGeoDir
+        ));
 
         $this->tempDir = storage_path('app/temp_command_test_json_'.uniqid('', true));
         if (! is_dir($this->tempDir)) {
@@ -77,6 +110,23 @@ class SyncSatuDataRainfallCommandTest extends TestCase
             @rmdir($this->tempDir);
         }
 
+        // Pulihkan status sinkronisasi produksi yang ditulis oleh command selama test.
+        if ($this->backupSyncStatus !== null) {
+            file_put_contents($this->syncStatusPath, $this->backupSyncStatus, LOCK_EX);
+        } elseif (is_file($this->syncStatusPath)) {
+            @unlink($this->syncStatusPath);
+        }
+
+        @unlink($this->tempStateFile);
+        if ($this->backupSyncState !== null) {
+            file_put_contents($this->syncStatePath, $this->backupSyncState, LOCK_EX);
+        }
+
+        foreach (glob($this->tempGeoDir.'/*') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($this->tempGeoDir);
+
         parent::tearDown();
     }
 
@@ -103,6 +153,29 @@ class SyncSatuDataRainfallCommandTest extends TestCase
         $this->assertSame(22, $status['total_indicators']);
         $this->assertSame(22, $status['synced_count']);
         $this->assertSame(0,  $status['failed_count']);
+    }
+
+    public function test_command_memakai_state_siklus_terisolasi_dan_tidak_menulis_state_produksi(): void
+    {
+        $prodPath = storage_path('app/sync_cycle_state.json');
+        $before = is_file($prodPath) ? (string) file_get_contents($prodPath) : null;
+
+        Http::fake([
+            'https://data.bantulkab.go.id/api/indikator/*' => Http::response($this->validPayload, 200),
+        ]);
+
+        $this->artisan('bantul:sync-rainfall --delay=0 --timeout=5 --no-interpolate')->assertExitCode(0);
+
+        $after = is_file($prodPath) ? (string) file_get_contents($prodPath) : null;
+        $this->assertSame($before, $after, 'State siklus produksi tidak boleh berubah.');
+        $this->assertFileExists($this->tempStateFile, 'State siklus terisolasi harus dipakai.');
+
+        $state = json_decode((string) file_get_contents($this->tempStateFile), true);
+        $this->assertSame('SUCCESS', $state['status']);
+        $this->assertSame(22, \App\Models\ApiSyncLog::where('cycle_id', $state['cycle_id'])->count());
+        $cycle = \App\Models\SyncCycle::find($state['cycle_id']);
+        $this->assertNotNull($cycle);
+        $this->assertSame('SUCCESS', $cycle->status);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

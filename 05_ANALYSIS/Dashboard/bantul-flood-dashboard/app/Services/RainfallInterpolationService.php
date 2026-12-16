@@ -11,15 +11,18 @@ class RainfallInterpolationService
     protected RainfallDataService $rainfallDataService;
     protected RainfallStationService $rainfallStationService;
     protected VulnerableSettlementService $settlementService;
+    protected string $geospatialDir;
 
     public function __construct(
         ?RainfallDataService $rainfallDataService = null,
         ?RainfallStationService $rainfallStationService = null,
-        ?VulnerableSettlementService $settlementService = null
+        ?VulnerableSettlementService $settlementService = null,
+        ?string $geospatialDir = null
     ) {
         $this->rainfallDataService = $rainfallDataService ?? app(RainfallDataService::class);
         $this->rainfallStationService = $rainfallStationService ?? app(RainfallStationService::class);
         $this->settlementService = $settlementService ?? app(VulnerableSettlementService::class);
+        $this->geospatialDir = $geospatialDir ?? storage_path('app/geospatial');
     }
 
     /**
@@ -79,8 +82,8 @@ class RainfallInterpolationService
             ];
         }
 
-        // Temukan tahun yang tersedia dari data TAHUNAN valid (atau BULANAN lengkap 12 bulan)
-        $yearsWithAnnual = [];
+        // Temukan tahun yang tersedia dan bedakan tahun penuh (12 bulan valid) vs tahun berjalan parsial
+        $annualStationsByYear = [];
         $monthsByYearStation = [];
         foreach ($records as $r) {
             $y = (int) ($r['tahun'] ?? 0);
@@ -89,33 +92,62 @@ class RainfallInterpolationService
             if ($y < 2000 || $statusLower === 'tidakada' || $val === null || ! is_numeric($val)) {
                 continue;
             }
+            $rawId = trim((string) ($r['base_id_data'] ?? $r['id_data'] ?? ''));
+            $stName = trim((string) ($r['nama_stasiun'] ?? ''));
+            $identity = $this->rainfallDataService->resolveIndicatorIdentity($rawId !== '' ? $rawId : null, $stName);
+            if ($identity === null || empty($identity['is_spatial_station']) || empty($identity['spatial_station_name'])) {
+                continue;
+            }
+            $stKey = (string) $identity['spatial_station_name'];
+            if (! isset($stationCoords[$stKey])) {
+                continue;
+            }
+
             $period = strtoupper(trim((string) ($r['jenis_periode'] ?? '')));
             if ($period === 'TAHUNAN') {
-                $yearsWithAnnual[$y] = ($yearsWithAnnual[$y] ?? 0) + 1;
+                $annualStationsByYear[$y][$stKey] = true;
             } elseif ($period === 'BULANAN') {
-                $rawId = trim((string) ($r['base_id_data'] ?? $r['id_data'] ?? ''));
-                $stKey = $rawId !== '' ? $this->rainfallDataService->extractBaseIndicatorId($rawId) : trim((string) ($r['nama_stasiun'] ?? ''));
                 $bulan = (int) ($r['bulan'] ?? 0);
-                if ($stKey !== '' && $bulan >= 1 && $bulan <= 12) {
+                if ($bulan >= 1 && $bulan <= 12) {
                     $monthsByYearStation[$y][$stKey][$bulan] = (float) $val;
                 }
             }
         }
 
-        $yearsWithData = $yearsWithAnnual;
-        foreach ($monthsByYearStation as $y => $stationsMonths) {
+        $allCandidateYears = array_unique(array_merge(
+            array_keys($annualStationsByYear),
+            array_keys($monthsByYearStation)
+        ));
+        sort($allCandidateYears);
+
+        $fullYears = [];
+        $partialYears = [];
+        foreach ($allCandidateYears as $y) {
+            $stationsMonths = $monthsByYearStation[$y] ?? [];
+            $fullMonthStationCount = 0;
             foreach ($stationsMonths as $months) {
                 if (count($months) === 12) {
-                    $yearsWithData[$y] = ($yearsWithData[$y] ?? 0) + 1;
+                    $fullMonthStationCount++;
                 }
+            }
+
+            $annualStationCount = count($annualStationsByYear[$y] ?? []);
+            if ($fullMonthStationCount >= 3 || (empty($stationsMonths) && $annualStationCount >= 3)) {
+                $fullYears[] = $y;
+            } elseif (! empty($stationsMonths) || $annualStationCount > 0) {
+                $partialYears[] = $y;
             }
         }
 
-        if (empty($yearsWithData)) {
+        if (empty($fullYears) && empty($partialYears)) {
             return [
                 'success' => false,
                 'message' => 'Tidak ditemukan tahun dengan data curah hujan valid.',
                 'year' => $targetYear,
+                'year_completeness' => null,
+                'is_partial' => false,
+                'partial_year' => null,
+                'partial_status' => null,
                 'station_count' => 0,
                 'kalurahan_count' => 0,
                 'kapanewon_count' => 0,
@@ -123,10 +155,23 @@ class RainfallInterpolationService
             ];
         }
 
-        // Default year: jika null atau tidak ada data, gunakan tahun terbaru yang punya data
-        if ($targetYear === null || ! isset($yearsWithData[$targetYear])) {
-            $targetYear = max(array_keys($yearsWithData));
+        // Prioritas tahun penuh; tahun parsial tidak menggantikan IDW tahunan penuh utama
+        $latestPartialYear = ! empty($partialYears) ? max($partialYears) : null;
+        if ($targetYear === null) {
+            if (! empty($fullYears)) {
+                $targetYear = max($fullYears);
+            } else {
+                $targetYear = $latestPartialYear;
+            }
+        } elseif (! in_array($targetYear, $fullYears, true) && ! in_array($targetYear, $partialYears, true)) {
+            $targetYear = ! empty($fullYears) ? max($fullYears) : $latestPartialYear;
         }
+
+        $selectedIsPartial = in_array($targetYear, $partialYears, true) && ! in_array($targetYear, $fullYears, true);
+        $yearCompleteness = $selectedIsPartial ? 'PARTIAL' : 'FULL';
+        $newerPartialYear = ($latestPartialYear !== null && $latestPartialYear > $targetYear)
+            ? $latestPartialYear
+            : ($selectedIsPartial ? $targetYear : null);
 
         // Hitung nilai curah hujan TAHUNAN per stasiun untuk tahun target (tanpa mencampur record BULANAN)
         $activeStations = $this->resolveAnnualStationValues($records, $targetYear, $stationCoords);
@@ -185,7 +230,7 @@ class RainfallInterpolationService
                 'jarak_stasiun_terdekat_km' => (string) $nearestKm,
                 'metode_estimasi' => 'IDW_POWER_2_TITIK_REPRESENTATIF',
                 'metode_geometri_wilayah' => 'TITIK_REPRESENTATIF_POLIGON_KALURAHAN',
-                'status_estimasi' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+                'status_estimasi' => $selectedIsPartial ? 'ESTIMASI_SPASIAL_PARSIAL' : 'ESTIMASI_SPASIAL_TIDAK_RESMI',
                 'disclaimer' => 'Data estimasi spasial ini merupakan hasil kalkulasi IDW dan bukan merupakan observasi stasiun cuaca resmi.',
                 'generated_at' => $generatedAt,
             ];
@@ -200,7 +245,7 @@ class RainfallInterpolationService
                 'kategori_curah_hujan' => $category,
                 'jarak_stasiun_km' => $nearestKm,
                 'tahun' => (int) $targetYear,
-                'status_data' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+                'status_data' => $selectedIsPartial ? 'PARTIAL' : 'ESTIMASI_SPASIAL_TIDAK_RESMI',
                 'sumber' => 'Interpolasi IDW Stasiun Pemantau (API Satu Data Bantul)',
                 'metode' => 'IDW Interpolation dari '.count($activeStations).' Stasiun Terpetakan',
                 'disclaimer' => 'Estimasi spasial, bukan observasi resmi stasiun',
@@ -233,17 +278,20 @@ class RainfallInterpolationService
                 'jarak_stasiun_terdekat_km' => (string) $nearestKm,
                 'metode_estimasi' => 'IDW_POWER_2_TITIK_REPRESENTATIF',
                 'metode_geometri_wilayah' => 'TITIK_REPRESENTATIF_POLIGON_KAPANEWON',
-                'status_estimasi' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
+                'status_estimasi' => $selectedIsPartial ? 'ESTIMASI_SPASIAL_PARSIAL' : 'ESTIMASI_SPASIAL_TIDAK_RESMI',
                 'disclaimer' => 'Data estimasi spasial ini merupakan hasil kalkulasi IDW dan bukan merupakan observasi stasiun cuaca resmi.',
                 'generated_at' => $generatedAt,
             ];
         }
 
         // 5. Simpan Hasil Secara Atomik ke File Fallback
-        $estimatesFile = storage_path('app/geospatial/rainfall_area_estimates.json');
+        // Berkas utama = tahun terakhir dijalankan; berkas per-tahun menjaga riwayat
+        // agar metadata tahun lain tidak pernah dipasangkan dengan GeoJSON tahun ini.
+        $estimatesFile = $this->geospatialDir.DIRECTORY_SEPARATOR.'rainfall_area_estimates.json';
         $this->atomicWriteJson($estimatesFile, $estimates);
+        $this->atomicWriteJson($this->geospatialDir.DIRECTORY_SEPARATOR."rainfall_area_estimates_{$targetYear}.json", $estimates);
 
-        $geojsonFile = storage_path('app/geospatial/rainfall_kalurahan.geojson');
+        $geojsonFile = $this->geospatialDir.DIRECTORY_SEPARATOR.'rainfall_kalurahan.geojson';
         $geoJsonCollection = [
             'type' => 'FeatureCollection',
             'crs' => [
@@ -253,6 +301,7 @@ class RainfallInterpolationService
             'features' => $kalurahanInterpolatedFeatures,
         ];
         $this->atomicWriteJson($geojsonFile, $geoJsonCollection);
+        $this->atomicWriteJson($this->geospatialDir.DIRECTORY_SEPARATOR."rainfall_kalurahan_{$targetYear}.geojson", $geoJsonCollection);
 
         // 6. Simpan Hasil Interpolasi ke Database (fact_curah_hujan_interpolasi)
         try {
@@ -310,6 +359,10 @@ class RainfallInterpolationService
             'success' => true,
             'message' => "Interpolasi curah hujan IDW berhasil dihitung untuk tahun {$targetYear} menggunakan ".count($activeStations).' stasiun.',
             'year' => $targetYear,
+            'year_completeness' => $yearCompleteness,
+            'is_partial' => $selectedIsPartial,
+            'partial_year' => $newerPartialYear,
+            'partial_status' => $newerPartialYear !== null ? 'PARTIAL' : null,
             'station_count' => count($activeStations),
             'kalurahan_count' => count($kalurahanInterpolatedFeatures),
             'kapanewon_count' => count($kapanewonFeatures),

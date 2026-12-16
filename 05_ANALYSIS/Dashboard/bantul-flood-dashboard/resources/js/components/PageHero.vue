@@ -135,7 +135,7 @@ const imageStyle = computed(() => {
   position: relative;
   width: 100%;
   min-height: 175px;
-  max-height: 200px;
+  max-height: none;
   border-radius: var(--radius-xl, 14px);
   overflow: hidden;
   margin-bottom: 22px;
@@ -148,7 +148,6 @@ const imageStyle = computed(() => {
 
 .page-hero.is-overview {
   min-height: 240px;
-  max-height: 260px;
 }
 
 .hero-media-wrap {
@@ -207,6 +206,7 @@ const imageStyle = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
+  flex-wrap: wrap;
 }
 
 .page-hero.is-overview .hero-inner {
@@ -215,6 +215,8 @@ const imageStyle = computed(() => {
 
 .hero-narrative {
   max-width: 650px;
+  min-width: 0;
+  flex: 1 1 320px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -235,6 +237,7 @@ const imageStyle = computed(() => {
   line-height: 1.25;
   color: #FFFFFF;
   letter-spacing: -0.02em;
+  overflow-wrap: break-word;
 }
 
 .page-hero.is-overview .hero-main-title {
@@ -254,6 +257,7 @@ const imageStyle = computed(() => {
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .hero-chip-card {

@@ -180,10 +180,10 @@ class ConcurrencyAndAtomicLockTest extends TestCase
     {
         $this->cycleService->resetCycle('cycle_test_stale_lock');
 
-        // Simulasikan status RUNNING yang tertinggal sejak 4 menit lalu (> 180s TTL)
+        // Simulasikan status RUNNING yang tertinggal sejak 6 menit lalu (> 300s TTL)
         $state = $this->cycleService->getCycleState();
         $state['status'] = 'RUNNING';
-        $state['triggered_at'] = now()->subMinutes(4)->toIso8601String();
+        $state['triggered_at'] = now()->subMinutes(6)->toIso8601String();
         $this->cycleService->saveCycleState($state);
 
         // Pastikan tidak ada lock fisik yang dipegang

@@ -9,6 +9,7 @@ class ApiSyncLog extends Model
     protected $table = 'api_sync_logs';
 
     protected $fillable = [
+        'cycle_id',
         'executed_at',
         'id_data',
         'kelompok',

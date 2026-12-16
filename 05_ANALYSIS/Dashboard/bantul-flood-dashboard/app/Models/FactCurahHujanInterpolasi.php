@@ -28,5 +28,33 @@ class FactCurahHujanInterpolasi extends Model
         'jumlah_stasiun_pengamat' => 'integer',
         'generated_at' => 'datetime',
     ];
+
+    /**
+     * Tahun IDW utama yang dipakai untuk metadata: tahun penuh terbaru diprioritaskan,
+     * tahun parsial hanya dipakai bila tidak ada tahun penuh sama sekali.
+     *
+     * @return array{tahun: int, is_partial: bool}|null
+     */
+    public static function preferredYear(): ?array
+    {
+        $rows = static::query()
+            ->selectRaw(
+                'tahun, MAX(CASE WHEN status_estimasi = ? THEN 1 ELSE 0 END) as is_partial',
+                ['ESTIMASI_SPASIAL_PARSIAL']
+            )
+            ->groupBy('tahun')
+            ->orderByDesc('tahun')
+            ->get();
+
+        $preferred = $rows->first(fn ($row) => (int) $row->is_partial === 0) ?? $rows->first();
+        if ($preferred === null) {
+            return null;
+        }
+
+        return [
+            'tahun' => (int) $preferred->tahun,
+            'is_partial' => (int) $preferred->is_partial === 1,
+        ];
+    }
 }
 

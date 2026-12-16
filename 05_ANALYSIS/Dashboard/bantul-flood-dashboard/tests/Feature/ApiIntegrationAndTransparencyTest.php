@@ -3,11 +3,11 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\DashboardController;
+use App\Services\AppCycleSyncService;
 use App\Services\FloodRiskService;
 use App\Services\RainfallDataService;
 use App\Services\RainfallStationService;
 use App\Services\VulnerableSettlementService;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -27,7 +27,6 @@ use Tests\TestCase;
  */
 class ApiIntegrationAndTransparencyTest extends TestCase
 {
-    use DatabaseTransactions;
 
     protected string $tempDir;
 
@@ -201,10 +200,23 @@ class ApiIntegrationAndTransparencyTest extends TestCase
     {
         $statusPath = storage_path('app/rainfall_sync_status.json');
         $backupPath = $statusPath.'.test_bak';
+        $tempStatePath = sys_get_temp_dir().'/bantul_timestamp_state_'.uniqid().'.json';
 
         if (file_exists($statusPath)) {
             rename($statusPath, $backupPath);
         }
+
+        // Cegah pemicu sinkronisasi otomatis selama pengujian empty-state timestamp.
+        // State memakai berkas sementara, bukan storage produksi.
+        $cycleService = new AppCycleSyncService($tempStatePath);
+        $cycleService->markSyncCompleted([
+            'status' => 'SUCCESS',
+            'synced_count' => 22,
+            'failed_count' => 0,
+            'total_indicators' => 22,
+            'duration_sec' => 1.0,
+        ]);
+        $this->app->singleton(AppCycleSyncService::class, fn () => $cycleService);
 
         try {
             $controller = app(DashboardController::class);
@@ -215,6 +227,7 @@ class ApiIntegrationAndTransparencyTest extends TestCase
             $this->assertNull($data['meta']['dataAsOf']);
             $this->assertNull($data['meta']['last_synced_at']);
         } finally {
+            @unlink($tempStatePath);
             if (file_exists($backupPath)) {
                 rename($backupPath, $statusPath);
             }

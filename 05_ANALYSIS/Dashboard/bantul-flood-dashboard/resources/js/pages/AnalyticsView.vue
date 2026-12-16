@@ -1,10 +1,12 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import L from 'leaflet';
+import { computed, ref, watch } from 'vue';
 import PageHero from '../components/PageHero.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
+import { extractRainfallYears, extractSettlementYears, findSettlementRow, formatPeriodRange, getIdwStationCount, getIdwYear, getLatestYear, hasValidSettlementValue, resolvePendingSettlementYear, resolveSettlementTargetYear } from '../utils/periodMetadata.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
+import { useAnalyticsLocalFilters } from '../composables/useAnalyticsLocalFilters.js';
+import { splitNarrativeItems } from '../utils/narrativeSections.js';
 import { useTheme } from '../composables/useTheme.js';
 import {
   AlertCircle,
@@ -37,19 +39,25 @@ const props = defineProps({
   }
 });
 
-const { sources, geospatial, loadLayerData } = useDashboardData();
-const {
-  selectedYear,
-  selectedKapanewon,
-  selectedKalurahan,
-  kapanewonList
-} = useDashboardFilters();
-const { isDarkMode } = useTheme();
+const { sources, analytics, geospatial, loadLayerData } = useDashboardData();
 
-// Local Leaflet State (Owned exclusively by AnalyticsView)
-let relationMap = null;
-let relationGeoJsonLayer = null;
-let relationMapInvalidateTimer = null;
+const rainfallYears = computed(() => extractRainfallYears(sources.value, analytics.value));
+const rainfallPeriodRange = computed(() => formatPeriodRange(rainfallYears.value, 'Belum tersedia'));
+const settlementYears = computed(() => extractSettlementYears(sources.value, analytics.value, geospatial.value));
+const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
+const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
+const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
+const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
+const { kapanewonList } = useDashboardFilters();
+const {
+  tahun: analysisFilterYear,
+  kapanewon: analysisFilterKapanewon,
+  kalurahan: analysisFilterKalurahan,
+  kapanewonOptions: analysisKapanewonOptions,
+  kalurahanOptions: analysisKalurahanOptions,
+  reset: resetAnalyticsLocalFilters
+} = useAnalyticsLocalFilters();
+const { isDarkMode } = useTheme();
 
 const heroMetricsRelation = computed(() => [
   { label: 'Relasi Wilayah', value: '75 / 75 Kalurahan', note: 'Zonasi Spasial Terhubung' },
@@ -58,8 +66,6 @@ const heroMetricsRelation = computed(() => [
 ]);
 
 // Insight Utama Wilayah State
-const insightSelectedKapanewon = ref('all');
-const insightSelectedKalurahan = ref('all');
 const showMicroZonesModal = ref(false);
 
 const expandedFokusCard = ref({
@@ -74,63 +80,14 @@ function toggleFokusCard(cardKey) {
   }
 }
 
-watch(selectedKapanewon, (newVal) => {
-  insightSelectedKapanewon.value = newVal;
-}, { immediate: true });
-
-watch(selectedKalurahan, (newVal) => {
-  insightSelectedKalurahan.value = newVal;
-}, { immediate: true });
-
-function onInsightKapanewonChange() {
-  if (insightSelectedKapanewon.value === 'all') {
-    insightSelectedKalurahan.value = 'all';
-  } else {
-    const kalInKap = (sources.value.dimWilayah ?? [])
-      .filter(w => normKey(w.kecamatan) === normKey(insightSelectedKapanewon.value))
-      .map(w => (w?.desa || '').trim());
-    if (insightSelectedKalurahan.value !== 'all' && !kalInKap.some(k => normKey(k) === normKey(insightSelectedKalurahan.value))) {
-      insightSelectedKalurahan.value = 'all';
-    }
-  }
-}
-
-function onInsightKalurahanChange() {
-  if (insightSelectedKalurahan.value !== 'all') {
-    const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(insightSelectedKalurahan.value));
-    if (dim?.kecamatan) {
-      insightSelectedKapanewon.value = dim.kecamatan.trim();
-    }
-  }
-}
-
 function onRelationYearChange() {
-  // Year reactivity is managed via selectedYear in useDashboardFilters
+  // Year reactivity is managed via analysisFilterYear pada useAnalyticsLocalFilters.
 }
 
 function resetGlobalFilter() {
-  insightSelectedKapanewon.value = 'all';
-  insightSelectedKalurahan.value = 'all';
-  selectedKapanewon.value = 'all';
-  selectedKalurahan.value = 'all';
-  selectedYear.value = 'all';
+  resetAnalyticsLocalFilters();
   expandedFokusCard.value = { risk: false, rain: false, settlement: false };
-  resetRelationMapView();
 }
-
-const insightAvailableKalurahanList = computed(() => {
-  const rows = sources.value.dimWilayah ?? [];
-  if (insightSelectedKapanewon.value === 'all') {
-    const uniqueDesa = Array.from(new Set(rows.map(r => (r?.desa || r?.wilayah_kalurahan || r?.kalurahan || '').trim()).filter(Boolean)));
-    return uniqueDesa.sort((a, b) => a.localeCompare(b, 'id-ID'));
-  }
-  const targetNorm = normKey(insightSelectedKapanewon.value);
-  const filtered = rows
-    .filter(r => normKey(r?.kecamatan || r?.kapanewon) === targetNorm)
-    .map(r => (r?.desa || r?.wilayah_kalurahan || r?.kalurahan || '').trim())
-    .filter(Boolean);
-  return Array.from(new Set(filtered)).sort((a, b) => a.localeCompare(b, 'id-ID'));
-});
 
 const regionInsightData = computed(() => {
   const riskIndicators = sources.value.riskIndicators ?? [];
@@ -140,29 +97,197 @@ const regionInsightData = computed(() => {
   const settlementKap = sources.value.settlementKapanewonLong ?? [];
   const dimWilayah = sources.value.dimWilayah ?? [];
 
+  // Default: seluruh Kabupaten Bantul (tanpa memilih satu wilayah otomatis).
+  if (analysisFilterKalurahan.value === 'all' && analysisFilterKapanewon.value === 'all') {
+    const totalKap = new Set(dimWilayah.map(d => normKey(d.kecamatan)).filter(Boolean)).size || 17;
+    const totalKal = new Set(dimWilayah.map(d => normKey(d.desa)).filter(Boolean)).size || 75;
+
+    const totalZona = riskRecords.length;
+    const kelas = { tinggi: 0, sedang: 0, rendah: 0 };
+    riskRecords.forEach((r) => {
+      const skor = Number(r.skor_trisk) || (Number(r.trisk) >= 5 ? 3 : Number(r.trisk) >= 4 ? 2 : 1);
+      if (skor >= 3) kelas.tinggi++;
+      else if (skor === 2) kelas.sedang++;
+      else kelas.rendah++;
+    });
+    const pct = (n) => (totalZona > 0 ? Math.round((n / totalZona) * 100) : 0);
+
+    const rainYear = analysisFilterYear.value !== 'all'
+      ? String(analysisFilterYear.value)
+      : String(idwYear.value || '');
+    const rainRows = rainEstimates.filter(r =>
+      String(r.tahun) === rainYear
+      && String(r.tingkat_wilayah || '').toUpperCase() === 'KAPANEWON'
+    );
+    const rainValues = rainRows.map(r => Number(r.curah_hujan_estimasi_mm)).filter(Number.isFinite);
+    const rainMean = rainValues.length > 0 ? rainValues.reduce((a, b) => a + b, 0) / rainValues.length : null;
+    const rainAvailable = rainMean !== null;
+
+    const settYear = resolveSettlementTargetYear(analysisFilterYear.value, latestSettlementYear.value);
+    const settYearAvailable = settYear !== '' && settlementYears.value.includes(String(settYear));
+    const settRows = settlementKap.filter(r =>
+      String(r.tahun) === settYear && hasValidSettlementValue(r)
+    );
+    const settSum = settRows.reduce((a, r) => a + Number(r.luas_permukiman_raw || 0), 0);
+
+    const rainfallDisplay = rainAvailable ? `${formatNumber(rainMean, 1)} mm` : 'Data belum tersedia';
+    const rainfallSubText = rainYear
+      ? `${rainRows.length} Kapanewon · Tahun ${rainYear}`
+      : 'Tahun data curah hujan belum tersedia';
+    const settlementDisplay = settYearAvailable && settRows.length > 0
+      ? `${formatNumber(settSum, 2)} ha`
+      : 'Data belum tersedia';
+    const settlementSubText = settYear
+      ? `${settRows.length}/${totalKap} Kapanewon · Tahun ${settYear}`
+      : 'Tahun data permukiman belum tersedia';
+
+    const faktaData = [
+      `Kabupaten Bantul terdiri atas ${totalKap} Kapanewon dan ${totalKal} Kalurahan pada dimensi wilayah.`,
+      `Dataset risiko statis memuat ${totalZona} zona poligon (${kelas.tinggi} tinggi/${pct(kelas.tinggi)}%, ${kelas.sedang} sedang/${pct(kelas.sedang)}%, ${kelas.rendah} rendah/${pct(kelas.rendah)}%).`,
+      rainAvailable
+        ? `Estimasi curah hujan IDW tahun ${rainYear}: rata-rata ${rainfallDisplay} dari ${rainRows.length} Kapanewon.`
+        : `Estimasi curah hujan tahun ${rainYear || 'terpilih'} tidak tersedia.`,
+      (settYearAvailable && settRows.length > 0)
+        ? `Luas permukiman rawan tahun ${settYear}: ${settlementDisplay} dari ${settRows.length} Kapanewon terdata (${totalKap - settRows.length} belum tersedia).`
+        : `Luas permukiman rawan tahun ${settYear || 'terpilih'} tidak tersedia pada sumber.`
+    ].join(' ');
+
+    const interpretasi = 'Angka di atas adalah agregasi deskriptif seluruh wilayah kabupaten. Jumlah zona risiko adalah jumlah poligon, bukan jumlah wilayah administratif. Estimasi curah hujan adalah hasil interpolasi IDW, dan luas permukiman berasal dari layer WFS; ketiganya tidak saling menyatakan hubungan sebab-akibat.';
+
+    const rekomendasi = [
+      kelas.tinggi > 0 ? 'Prioritaskan telaah zona risiko tinggi bersama BPBD.' : 'Lanjutkan validasi atribut risiko.',
+      !rainAvailable ? 'Lengkapi data curah hujan untuk tahun terpilih atau pilih tahun yang tersedia.' : 'Gunakan estimasi hujan sebagai konteks, bukan pengukuran langsung.',
+      (!settYearAvailable || settRows.length < totalKap) ? 'Lengkapi survei permukiman pada Kapanewon yang belum tersedia.' : 'Perbarui data permukiman secara berkala.'
+    ].join(' ');
+
+    const batasanData = [
+      '1. Indikator TRISK bersumber dari snapshot statis BPBD tanpa dimensi tahun.',
+      `2. Curah hujan merupakan estimasi IDW Power-2 dari ${idwStationLabel.value} stasiun valid, bukan observasi langsung di setiap wilayah.`,
+      `3. Data permukiman ${settYear || 'terbaru'} mencakup ${settRows.length} dari ${totalKap} Kapanewon.`,
+      '4. Ringkasan tidak menyimpulkan hubungan sebab-akibat antar-indikator.'
+    ].join('\n');
+
+    const fokusPerhatian = {
+      indikatorRisiko: {
+        title: 'Fokus Indikator Risiko Banjir',
+        namaIndikator: 'TRISK (Total Risiko Banjir)',
+        nilaiAktual: `${totalZona} zona`,
+        skor: `Tinggi ${kelas.tinggi} · Sedang ${kelas.sedang} · Rendah ${kelas.rendah}`,
+        makna: 'Agregasi deskriptif seluruh zona risiko; bukan prediksi kejadian banjir.',
+        alasan: 'Seluruh zona risiko Kabupaten Bantul diagregasi.',
+        tahun: 'Tidak berdimensi tahun (snapshot statis BPBD)',
+        sumber: 'Layer WFS geonode:trisk_banjir – BPBD Kabupaten Bantul',
+        satuan: 'Jumlah zona & kelas risiko',
+        statusData: totalZona > 0 ? 'Tersedia' : 'Tidak tersedia',
+        rekomendasi: kelas.tinggi > 0 ? 'Telaah zona risiko tinggi bersama BPBD.' : 'Lanjutkan validasi atribut risiko.',
+        detail: [],
+        hasData: totalZona > 0
+      },
+      curahHujan: {
+        title: 'Fokus Curah Hujan Wilayah',
+        namaIndikator: 'Curah Hujan Tahunan (Estimasi IDW)',
+        nilaiAktual: rainfallDisplay,
+        skor: '—',
+        makna: rainAvailable
+          ? `Rata-rata estimasi IDW Power-2 dari ${idwStationLabel.value} stasiun valid, bukan observasi langsung.`
+          : 'Data estimasi curah hujan tidak tersedia untuk tahun ini.',
+        alasan: rainAvailable
+          ? `${rainRows.length} Kapanewon memiliki estimasi pada ${rainYear}.`
+          : `Tidak ada estimasi pada ${rainYear || 'tahun terpilih'}.`,
+        tahun: rainYear || 'Belum tersedia',
+        sumber: 'Analisis IDW Power-2 – Satu Data Bantul',
+        satuan: 'mm/tahun',
+        statusData: rainAvailable ? 'Tersedia' : 'Tidak tersedia',
+        metode: 'IDW Power-2 titik representatif poligon Kapanewon',
+        rekomendasi: rainAvailable ? 'Gunakan sebagai konteks pemantauan.' : 'Pilih tahun yang tersedia atau lengkapi data hujan.',
+        hasData: rainAvailable
+      },
+      permukimanRawan: {
+        title: 'Fokus Kawasan Permukiman Rawan',
+        namaIndikator: 'Luas Permukiman di Zona Rawan Banjir',
+        nilaiAktual: settlementDisplay,
+        skor: '—',
+        makna: settRows.length > 0
+          ? 'Total luas terdata dari layer WFS Geoportal; bukan analisis sebab-akibat.'
+          : 'Data luas permukiman rawan tidak tersedia pada tahun/wilayah ini.',
+        alasan: settYear
+          ? `${settRows.length} dari ${totalKap} Kapanewon memiliki nilai pada ${settYear}.`
+          : 'Tahun data belum tersedia.',
+        tahun: settYear || 'Belum tersedia',
+        sumber: 'Layer WFS Geoportal Kabupaten Bantul',
+        satuan: 'Hektar (ha)',
+        statusData: settRows.length > 0 ? 'Tersedia' : 'Tidak tersedia',
+        statusRelasi: 'Agregasi Kabupaten',
+        deskRelasi: 'Total Kapanewon; grain Kalurahan tersedia pada tabel integrasi.',
+        rekomendasi: settRows.length < totalKap ? 'Lengkapi survei Kapanewon yang belum tersedia.' : 'Perbarui data secara berkala.',
+        hasData: settRows.length > 0
+      }
+    };
+
+    return {
+      isKalurahan: false,
+      targetKalurahan: '',
+      targetKapanewon: '',
+      isDefaultFallback: false,
+      isCountyScope: true,
+      regionName: 'Kabupaten Bantul',
+      regionParent: `${totalKap} Kapanewon · ${totalKal} Kalurahan`,
+      recordCount: totalZona,
+      matchingIndicators: riskIndicators,
+      hasRiskData: totalZona > 0,
+      triskVal: 'Agregasi',
+      skorTriskVal: 'Beragam',
+      kategoriRisiko: 'Seluruh wilayah',
+      badgeClass: 'badge-risk-neutral',
+      taVal: 'Agregasi',
+      skorTaVal: '-',
+      iptVal: 'Agregasi',
+      skorIptVal: '-',
+      ikerVal: 'Agregasi',
+      skorIkerVal: '-',
+      tkapVal: 'Agregasi',
+      skorTkapVal: '-',
+      ikapVal: 'Agregasi',
+      skorBanVal: '-',
+      totalLuasHa: riskRecords.reduce((a, r) => a + (Number(r.luas) || 0), 0),
+      rainfallDisplay,
+      rainfallSubText,
+      settlementDisplay,
+      settlementSubText,
+      relationStatus: 'Agregasi Kabupaten',
+      relationBadgeClass: 'badge-risk-neutral',
+      relationDescription: 'Ringkasan seluruh wilayah; pilih Kapanewon/Kalurahan untuk analisis terperinci.',
+      narasiAnalisis: `[Fakta Data Wilayah]\n${faktaData}\n\n[Interpretasi Penilaian Baku]\n${interpretasi}\n\n[Rekomendasi Tindakan]\n${rekomendasi}\n\n[Batasan Data]\n${batasanData}`,
+      faktaData,
+      interpretasi,
+      rekomendasi,
+      batasanData,
+      fokusPerhatian
+    };
+  }
+
   let isKalurahan = true;
   let targetKalurahan = '';
   let targetKapanewon = '';
   let isDefaultFallback = false;
 
-  if (insightSelectedKalurahan.value !== 'all') {
+  if (analysisFilterKalurahan.value !== 'all') {
     isKalurahan = true;
-    targetKalurahan = insightSelectedKalurahan.value;
+    targetKalurahan = analysisFilterKalurahan.value;
     const dim = dimWilayah.find(d => normKey(d.desa) === normKey(targetKalurahan));
-    targetKapanewon = dim?.kecamatan?.trim() || (insightSelectedKapanewon.value !== 'all' ? insightSelectedKapanewon.value : '');
-  } else if (insightSelectedKapanewon.value !== 'all') {
+    targetKapanewon = dim?.kecamatan?.trim() || (analysisFilterKapanewon.value !== 'all' ? analysisFilterKapanewon.value : '');
+  } else if (analysisFilterKapanewon.value !== 'all') {
     isKalurahan = false;
-    targetKapanewon = insightSelectedKapanewon.value;
+    targetKapanewon = analysisFilterKapanewon.value;
   } else {
-    isKalurahan = true;
-    targetKalurahan = 'Ngestiharjo';
-    targetKapanewon = 'Kasihan';
-    isDefaultFallback = true;
+    // Defensif: cakupan kabupaten sudah ditangani lebih awal.
+    isKalurahan = false;
+    targetKapanewon = '';
   }
 
-  const regionName = isKalurahan
+  const regionName = isKalurahan && targetKalurahan
     ? `Kalurahan ${targetKalurahan}`
-    : `Kapanewon ${targetKapanewon}`;
+    : (targetKapanewon ? `Kapanewon ${targetKapanewon}` : 'Kabupaten Bantul');
   const regionParent = isKalurahan && targetKapanewon ? `Kapanewon ${targetKapanewon}` : 'Kabupaten Bantul';
 
   const normTarget = isKalurahan ? normKey(targetKalurahan) : normKey(targetKapanewon);
@@ -300,10 +425,10 @@ const regionInsightData = computed(() => {
 
   if (matchedRainRows.length > 0) {
     let rainRow = null;
-    if (selectedYear.value !== 'all') {
-      rainRow = matchedRainRows.find(r => String(r.tahun) === selectedYear.value) || null;
+    if (analysisFilterYear.value !== 'all') {
+      rainRow = matchedRainRows.find(r => String(r.tahun) === analysisFilterYear.value) || null;
     } else {
-      rainRow = matchedRainRows.find(r => String(r.tahun) === '2023') || matchedRainRows[matchedRainRows.length - 1] || null;
+      rainRow = matchedRainRows.find(r => String(r.tahun) === idwYear.value) || null;
     }
 
     if (rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '') {
@@ -314,15 +439,15 @@ const regionInsightData = computed(() => {
     } else {
       rainfallMm = 'Data tidak tersedia';
       rainfallDisplay = 'Data tidak tersedia';
-      rainfallSubText = selectedYear.value !== 'all'
-        ? `Tahun ${selectedYear.value} · Data belum tersedia pada sumber`
+      rainfallSubText = analysisFilterYear.value !== 'all'
+        ? `Tahun ${analysisFilterYear.value} · Data belum tersedia pada sumber`
         : 'Data estimasi curah hujan belum tersedia';
     }
   } else {
     rainfallMm = 'Data tidak tersedia';
     rainfallDisplay = 'Data tidak tersedia';
-    rainfallSubText = selectedYear.value !== 'all'
-      ? `Tahun ${selectedYear.value} · Data belum tersedia pada sumber`
+    rainfallSubText = analysisFilterYear.value !== 'all'
+      ? `Tahun ${analysisFilterYear.value} · Data belum tersedia pada sumber`
       : 'Data estimasi curah hujan tidak tersedia';
   }
 
@@ -331,53 +456,41 @@ const regionInsightData = computed(() => {
   let settlementDisplay = 'Data tidak tersedia';
   let settlementSubText = '';
 
-  const isYearSelected = selectedYear.value !== 'all';
-  const targetSetYear = isYearSelected ? selectedYear.value : '2023';
+  const isYearSelected = analysisFilterYear.value !== 'all';
+  const targetSetYear = resolveSettlementTargetYear(analysisFilterYear.value, latestSettlementYear.value);
+  const targetSetYearLabel = targetSetYear || 'Belum tersedia';
 
   if (isKalurahan) {
-    const kalNorm = normKey(targetKalurahan);
-    const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
-    const parentKap = dim ? normKey(dim.kecamatan) : '';
-    const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
-
-    if (isYearSelected && targetSetYear === '2024' && isPendingKap) {
+    if (isYearSelected && !settlementYears.value.includes(String(targetSetYear))) {
       settlementHa = 'Data belum tersedia';
       settlementDisplay = 'Data belum tersedia';
-      settlementSubText = `Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP (${dim?.kecamatan || 'Kapanewon'})`;
-    } else if (isYearSelected && Number(targetSetYear) > 2024) {
-      settlementHa = 'Data belum tersedia';
-      settlementDisplay = 'Data belum tersedia';
-      settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+      settlementSubText = `Tahun ${targetSetYearLabel} · Data belum tersedia pada sumber`;
     } else {
-      const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-      const matchRow = kalRows.find(r => String(r.tahun) === targetSetYear);
-      if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+      const matchRow = findSettlementRow(settlementKal, { tahun: targetSetYear, wilayah: targetKalurahan });
+      if (hasValidSettlementValue(matchRow)) {
         const rawNum = Number(matchRow.luas_permukiman_raw);
         settlementHa = formatNumber(rawNum, 2);
         settlementDisplay = `${settlementHa} ha`;
-        settlementSubText = `Tahun ${matchRow.tahun} · Data Resmi Permukiman`;
+        const parentRow = findSettlementRow(settlementKap, { tahun: targetSetYear, wilayah: targetKapanewon });
+        settlementSubText = (rawNum === 0 && !hasValidSettlementValue(parentRow))
+          ? `Tahun ${matchRow.tahun} · Nilai 0; Kapanewon belum disurvei`
+          : `Tahun ${matchRow.tahun} · Data Resmi Permukiman`;
       } else {
         settlementHa = 'Data belum tersedia';
         settlementDisplay = 'Data belum tersedia';
-        settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+        settlementSubText = targetSetYear
+          ? `Tahun ${targetSetYearLabel} · Data belum tersedia pada sumber`
+          : 'Tahun data permukiman belum tersedia pada sumber';
       }
     }
   } else {
-    const kapNorm = normKey(targetKapanewon);
-    const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
-
-    if (isYearSelected && targetSetYear === '2024' && isPendingKap) {
+    if (isYearSelected && !settlementYears.value.includes(String(targetSetYear))) {
       settlementHa = 'Data belum tersedia';
       settlementDisplay = 'Data belum tersedia';
-      settlementSubText = 'Tahun 2024 · Menunggu survei lapangan dinas teknis DPUPKP';
-    } else if (isYearSelected && Number(targetSetYear) > 2024) {
-      settlementHa = 'Data belum tersedia';
-      settlementDisplay = 'Data belum tersedia';
-      settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+      settlementSubText = `Tahun ${targetSetYearLabel} · Data belum tersedia pada sumber`;
     } else {
-      const kapRows = settlementKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
-      const matchRow = kapRows.find(r => String(r.tahun) === targetSetYear);
-      if (matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '') {
+      const matchRow = findSettlementRow(settlementKap, { tahun: targetSetYear, wilayah: targetKapanewon });
+      if (hasValidSettlementValue(matchRow)) {
         const rawNum = Number(matchRow.luas_permukiman_raw);
         settlementHa = formatNumber(rawNum, 2);
         settlementDisplay = `${settlementHa} ha`;
@@ -385,7 +498,9 @@ const regionInsightData = computed(() => {
       } else {
         settlementHa = 'Data belum tersedia';
         settlementDisplay = 'Data belum tersedia';
-        settlementSubText = `Tahun ${targetSetYear} · Data belum tersedia pada sumber`;
+        settlementSubText = targetSetYear
+          ? `Tahun ${targetSetYearLabel} · Data belum tersedia pada sumber`
+          : 'Tahun data permukiman belum tersedia pada sumber';
       }
     }
   }
@@ -491,12 +606,12 @@ const regionInsightData = computed(() => {
       : `memiliki skor TRISK ${triskVal} dengan kategori ${kategoriRisiko}`;
 
     const rainDetail = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power-2 berbasis 8 stasiun valid tahun 2025)`
-      : `data pencatatan curah hujan tidak tersedia${selectedYear.value !== 'all' ? ` untuk tahun ${selectedYear.value}` : ''}`;
+      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power-2 berbasis ${idwStationLabel.value} stasiun valid tahun ${idwYear.value || 'terbaru'})`
+      : `data pencatatan curah hujan tidak tersedia${analysisFilterYear.value !== 'all' ? ` untuk tahun ${analysisFilterYear.value}` : ''}`;
 
     const settleDetail = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
       ? `luas kawasan permukiman di zona rawan banjir sebesar ${settlementDisplay} (${settlementSubText}, sumber: layer WFS Geoportal Kabupaten Bantul)`
-      : `data luas permukiman rawan tidak tersedia${selectedYear.value !== 'all' ? ` untuk tahun ${selectedYear.value}` : ''}`;
+      : `data luas permukiman rawan tidak tersedia${analysisFilterYear.value !== 'all' ? ` untuk tahun ${analysisFilterYear.value}` : ''}`;
 
     faktaData = `Wilayah ${regionName} (${regionParent}) ${zonasiNote}. ` +
       `Rincian indikator pembentuk risiko mencatat: ` +
@@ -537,9 +652,40 @@ const regionInsightData = computed(() => {
     rekomendasi = `Disarankan melakukan koordinasi sinkronisasi toponimi administratif dan verifikasi pemetaan wilayah bersama BPBD Kabupaten Bantul untuk melengkapi atribut risiko kalurahan ini.`;
   }
 
+  const pendingSettlementYear = resolvePendingSettlementYear(
+    targetSetYear,
+    settlementYears.value,
+    latestSettlementYear.value
+  );
+
+  const pendingSettlementKap = (() => {
+    if (! pendingSettlementYear) return [];
+
+    const allKap = Array.from(new Set(
+      (sources.value.dimWilayah ?? [])
+        .map(d => String(d?.kecamatan ?? '').trim())
+        .filter(Boolean)
+    ));
+    const valid = new Set(
+      (settlementKap ?? [])
+        .filter(r => String(r.tahun) === String(pendingSettlementYear)
+          && r.luas_permukiman_raw !== undefined
+          && r.luas_permukiman_raw !== null
+          && r.luas_permukiman_raw !== '')
+        .map(r => normKey(r.wilayah || r.namobj || r.kapanewon))
+    );
+
+    return allKap.filter(k => ! valid.has(normKey(k)));
+  })();
+
+  const settlementTrendRange = formatPeriodRange(
+    (analytics.value.settlement ?? []).map(r => String(r.tahun)),
+    'Belum tersedia'
+  );
+
   const batasanData = `1. Indikator TRISK bersumber dari snapshot pemetaan spasial statis BPBD Kabupaten Bantul tanpa dimensi deret waktu (statis).\n` +
-    `2. Nilai curah hujan merupakan estimasi interpolasi spasial Inverse Distance Weighting (IDW Power-2) berbasis 8 stasiun valid tahun 2025, bukan observasi sensor langsung di lokasi kalurahan.\n` +
-    `3. Data luas kawasan permukiman rawan mengacu pada layer WFS Geoportal Kabupaten Bantul (arsip 2020–2023 dan data berjalan 2024, di mana Kapanewon Dlingo, Piyungan, Pleret, dan Sedayu berstatus survei berjalan).`;
+    `2. Nilai curah hujan merupakan estimasi interpolasi spasial Inverse Distance Weighting (IDW Power-2) berbasis ${idwStationLabel.value} stasiun valid tahun ${idwYear.value || 'terbaru'}, bukan observasi sensor langsung di lokasi kalurahan.\n` +
+    `3. Data luas kawasan permukiman rawan mengacu pada layer WFS Geoportal Kabupaten Bantul (tahun penuh ${settlementTrendRange}; data terbaru ${latestSettlementYear.value || 'belum tersedia'}${pendingSettlementYear && pendingSettlementKap.length > 0 ? `; ${pendingSettlementYear}: ${pendingSettlementKap.length} Kapanewon belum tersedia: ${pendingSettlementKap.join(', ')}` : ''}).`;
 
   const narasiAnalisis = `[Fakta Data Wilayah]\n${faktaData}\n\n[Interpretasi Penilaian Baku]\n${interpretasi}\n\n[Rekomendasi Tindakan]\n${rekomendasi}\n\n[Batasan Data]\n${batasanData}`;
 
@@ -550,42 +696,45 @@ const regionInsightData = computed(() => {
     return lvl === targetLvl && normKey(r.wilayah) === normKey(region);
   });
   let activeRainRow = null;
-  if (selectedYear.value !== 'all') {
-    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === selectedYear.value) || null;
+  if (analysisFilterYear.value !== 'all') {
+    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === analysisFilterYear.value) || null;
   } else {
-    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === '2023') || matchedRainRowsAll[matchedRainRowsAll.length - 1] || null;
+    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === idwYear.value) || null;
   }
   const rainfallTahun = (activeRainRow && rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
     ? String(activeRainRow.tahun)
-    : (selectedYear.value !== 'all' ? selectedYear.value : '—');
+    : (analysisFilterYear.value !== 'all' ? analysisFilterYear.value : '—');
   const rainfallSatuan = 'mm (milimeter)';
-  const rainfallSumber = 'Estimasi Spasial IDW – 8 Stasiun Valid 2025';
-  const rainfallMetode = 'Interpolasi IDW Power-2 dari 8 stasiun spasial valid tahun 2025. Bukan observasi langsung di lokasi.';
+  const rainfallSumber = `Estimasi Spasial IDW – ${idwStationLabel.value} Stasiun Valid ${idwYear.value || 'terbaru'}`;
+  const rainfallMetode = `Interpolasi IDW Power-2 dari ${idwStationLabel.value} stasiun spasial valid tahun ${idwYear.value || 'terbaru'}. Bukan observasi langsung di lokasi.`;
   const rainfallStatusData = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia') ? 'Tersedia' : 'Tidak tersedia';
 
-  let settlementTahun = selectedYear.value !== 'all' ? selectedYear.value : '2023';
+  let settlementTahun = targetSetYear || 'Belum tersedia';
   let settlementSumber = 'Layer WFS Geoportal Kabupaten Bantul';
   let settlementSatuan = 'Hektar (ha)';
   let settlementRelDesc = relationDescription;
-  if (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia') {
-    if (isKalurahan) {
-      const kalRowsForMeta = (sources.value.settlementKalurahanLong ?? []).filter(r =>
-        normKey(r.wilayah || r.namobj || r.desa) === normKey(targetKalurahan)
-      );
-      const setMetaRow = kalRowsForMeta.find(r => String(r.tahun) === (selectedYear.value !== 'all' ? selectedYear.value : '2023')) || kalRowsForMeta[0];
-      if (setMetaRow) settlementTahun = String(setMetaRow.tahun);
-    } else {
-      const kapRowsForMeta = (sources.value.settlementKapanewonLong ?? []).filter(r =>
-        normKey(r.wilayah || r.namobj || r.kapanewon) === normKey(targetKapanewon)
-      );
-      const setMetaRow = kapRowsForMeta.find(r => String(r.tahun) === (selectedYear.value !== 'all' ? selectedYear.value : '2023')) || kapRowsForMeta[0];
-      if (setMetaRow) settlementTahun = String(setMetaRow.tahun);
-      settlementSumber = 'Rekapitulasi Kawasan Rawan – Layer WFS Geoportal';
-    }
+  let settlementMetaRow = null;
+
+  if (isKalurahan) {
+    settlementMetaRow = findSettlementRow(
+      (sources.value.settlementKalurahanLong ?? []),
+      { tahun: targetSetYear, wilayah: targetKalurahan }
+    );
+  } else {
+    settlementMetaRow = findSettlementRow(
+      (sources.value.settlementKapanewonLong ?? []),
+      { tahun: targetSetYear, wilayah: targetKapanewon }
+    );
+    settlementSumber = 'Rekapitulasi Kawasan Rawan – Layer WFS Geoportal';
   }
+
+  if (settlementMetaRow && hasValidSettlementValue(settlementMetaRow)) {
+    settlementTahun = String(settlementMetaRow.tahun);
+  }
+
   const settlementStatusData = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
     ? 'Tersedia'
-    : (isYearSelected && targetSetYear === '2024' ? 'Survei Berjalan' : 'Tidak tersedia');
+    : (settlementMetaRow ? 'Survei Berjalan' : 'Tidak tersedia');
 
   const artiTaFull = (() => {
     if (!hasRiskData) return 'Interpretasi belum terverifikasi';
@@ -674,7 +823,7 @@ const regionInsightData = computed(() => {
       nilaiAktual: rainfallDisplay,
       skor: '—',
       makna: (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-        ? 'Nilai ini merupakan estimasi spasial hasil interpolasi IDW Power-2 dari 8 stasiun valid tahun 2025, bukan observasi langsung di lokasi kalurahan.'
+        ? `Nilai ini merupakan estimasi spasial hasil interpolasi IDW Power-2 dari ${idwStationLabel.value} stasiun valid tahun ${idwYear.value || 'terbaru'}, bukan observasi langsung di lokasi kalurahan.`
         : 'Data estimasi curah hujan tidak tersedia untuk wilayah ini. Belum ada record IDW yang cocok pada dataset untuk periode yang dipilih.',
       alasan: alasanCurahHujan,
       tahun: rainfallTahun,
@@ -746,6 +895,33 @@ const regionInsightData = computed(() => {
   };
 });
 
+const isNumericTrisk = computed(() => /^\d+([.,]\d+)?$/.test(String(regionInsightData.value.triskVal ?? '')));
+const hasNumericScore = computed(() => /^\d+$/.test(String(regionInsightData.value.skorTriskVal ?? '')));
+
+const narrativeFacts = computed(() => splitNarrativeItems(regionInsightData.value.faktaData));
+const narrativeInterpretation = computed(() => splitNarrativeItems(regionInsightData.value.interpretasi));
+const narrativeLimitations = computed(() => splitNarrativeItems(regionInsightData.value.batasanData, { mode: 'lines' }));
+
+const narrativeIndicators = computed(() => {
+  const fokus = regionInsightData.value.fokusPerhatian ?? {};
+
+  return [
+    { key: 'risk', name: fokus.indikatorRisiko?.namaIndikator, valueLabel: 'Skor TRISK', value: fokus.indikatorRisiko?.nilaiAktual, scoreLabel: 'Kategori Risiko', score: fokus.indikatorRisiko?.skor },
+    { key: 'rain', name: fokus.curahHujan?.namaIndikator, valueLabel: 'Curah Hujan', value: fokus.curahHujan?.nilaiAktual, scoreLabel: 'Skor', score: fokus.curahHujan?.skor },
+    { key: 'settlement', name: fokus.permukimanRawan?.namaIndikator, valueLabel: 'Luas Terdata', value: fokus.permukimanRawan?.nilaiAktual, scoreLabel: 'Skor', score: fokus.permukimanRawan?.skor }
+  ].filter((item) => item.name);
+});
+
+const narrativeTechnicalRecommendations = computed(() => {
+  const fokus = regionInsightData.value.fokusPerhatian ?? {};
+
+  return [
+    { key: 'risk', title: fokus.indikatorRisiko?.title, text: fokus.indikatorRisiko?.rekomendasi },
+    { key: 'rain', title: fokus.curahHujan?.title, text: fokus.curahHujan?.rekomendasi },
+    { key: 'settlement', title: fokus.permukimanRawan?.title, text: fokus.permukimanRawan?.rekomendasi }
+  ].filter((item) => item.text);
+});
+
 function getKalurahanRiskMeta(name) {
   const norm = normKey(name);
   const matching = (sources.value.riskIndicators ?? []).filter(r => normKey(r.desa) === norm);
@@ -794,11 +970,12 @@ const integratedTableList = computed(() => {
   const dim = sources.value.dimWilayah ?? [];
   const rainEstimates = sources.value.areaRainfallEstimates ?? [];
   const settlementKal = sources.value.settlementKalurahanLong ?? [];
+  const settlementKap = sources.value.settlementKapanewonLong ?? [];
   const riskRecords = sources.value.riskRecords ?? [];
   const validGeoNames = new Set((geospatial.value.kalurahan?.features ?? []).map(f => normKey(f.properties?.wilayah || f.properties?.namobj)));
 
-  const isYearSelected = selectedYear.value !== 'all';
-  const targetYear = isYearSelected ? selectedYear.value : '2023';
+  const isYearSelected = analysisFilterYear.value !== 'all';
+  const targetYear = resolveSettlementTargetYear(analysisFilterYear.value, latestSettlementYear.value);
 
   let list = dim.map(row => {
     const kalName = (row?.desa || row?.wilayah_kalurahan || '').trim();
@@ -813,7 +990,7 @@ const integratedTableList = computed(() => {
     if (isYearSelected) {
       rainRow = kalRainRows.find(r => String(r.tahun) === targetYear) || null;
     } else {
-      rainRow = kalRainRows.find(r => String(r.tahun) === '2023') || kalRainRows[kalRainRows.length - 1] || null;
+      rainRow = kalRainRows.find(r => String(r.tahun) === idwYear.value) || null;
     }
 
     const hasRain = !!(rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '');
@@ -824,26 +1001,21 @@ const integratedTableList = computed(() => {
     const rainfallType = hasRain ? 'Estimasi IDW' : 'Belum Tersedia';
 
     const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === normKey(kalName));
-    const parentKap = normKey(kapName);
-    const isPendingKap2024 = isYearSelected && targetYear === '2024' && ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
 
-    let matchRow = null;
-    if (isYearSelected) {
-      if (!isPendingKap2024 && Number(targetYear) <= 2024) {
-        matchRow = kalRows.find(r => String(r.tahun) === targetYear) || null;
-      }
-    } else {
-      matchRow = kalRows.find(r => String(r.tahun) === '2023') || kalRows[0] || null;
-    }
+    const matchRow = findSettlementRow(kalRows, { tahun: targetYear, wilayah: kalName });
 
-    const hasSettle = !!(matchRow && matchRow.luas_permukiman_raw !== undefined && matchRow.luas_permukiman_raw !== null && matchRow.luas_permukiman_raw !== '');
+    const hasSettle = hasValidSettlementValue(matchRow);
+    const parentRow = findSettlementRow(settlementKap, { tahun: targetYear, wilayah: kapName });
+    const isZeroUnderMissingParent = hasSettle
+      && Number(matchRow.luas_permukiman_raw) === 0
+      && !hasValidSettlementValue(parentRow);
     const settlementVal = hasSettle
       ? `${formatNumber(matchRow.luas_permukiman_raw, 2)} ha`
       : 'Data belum tersedia';
     const settlementTahun = hasSettle ? String(matchRow.tahun) : targetYear;
-    const settlementStatus = hasSettle
-      ? 'Lengkap'
-      : (isPendingKap2024 ? 'Survei Berjalan' : 'Belum Tersedia');
+    const settlementStatus = !hasSettle
+      ? 'Belum Tersedia'
+      : (isZeroUnderMissingParent ? 'Nol (Kapanewon belum disurvei)' : 'Lengkap');
 
     const matchRecs = riskRecords.filter(r => normKey(r.desa) === normKey(kalName));
     let relasiStatus = 'Data Belum Tersedia';
@@ -892,11 +1064,11 @@ const integratedTableList = computed(() => {
     };
   });
 
-  if (insightSelectedKalurahan.value !== 'all') {
-    const targetNorm = normKey(insightSelectedKalurahan.value);
+  if (analysisFilterKalurahan.value !== 'all') {
+    const targetNorm = normKey(analysisFilterKalurahan.value);
     list = list.filter(r => normKey(r.kalurahan) === targetNorm);
-  } else if (insightSelectedKapanewon.value !== 'all') {
-    const targetKapNorm = normKey(insightSelectedKapanewon.value);
+  } else if (analysisFilterKapanewon.value !== 'all') {
+    const targetKapNorm = normKey(analysisFilterKapanewon.value);
     list = list.filter(r => normKey(r.kapanewon) === targetKapNorm);
   }
 
@@ -930,204 +1102,17 @@ function getRelationFeatureStyle(feature, isSelected = false) {
 
 function selectRelationMapRegion(kalurahanName, kapanewonName) {
   if (!kalurahanName) return;
-  insightSelectedKalurahan.value = kalurahanName;
+
+  analysisFilterKalurahan.value = kalurahanName;
   if (kapanewonName) {
-    insightSelectedKapanewon.value = kapanewonName;
+    analysisFilterKapanewon.value = kapanewonName;
   }
-  selectedKalurahan.value = kalurahanName;
-  if (kapanewonName) {
-    selectedKapanewon.value = kapanewonName;
-  }
-  updateRelationMapSelection();
 }
 
 function onSelectIntegratedRow(item) {
   selectRelationMapRegion(item.kalurahan, item.kapanewon);
 }
 
-function updateRelationMapSelection() {
-  if (!relationGeoJsonLayer) return;
-  const targetNorm = normKey(regionInsightData.value.targetKalurahan);
-  let selectedLayer = null;
-
-  relationGeoJsonLayer.eachLayer((layer) => {
-    const p = layer.feature?.properties ?? {};
-    const name = p.wilayah || p.namobj || '';
-    const isTarget = normKey(name) === targetNorm;
-    layer.setStyle(getRelationFeatureStyle(layer.feature, isTarget));
-    if (isTarget) {
-      selectedLayer = layer;
-    }
-  });
-
-  if (selectedLayer) {
-    selectedLayer.bringToFront();
-  }
-}
-
-function resetRelationMapView() {
-  if (!relationMap) return;
-  relationMap.setView([-7.91, 110.36], 11);
-}
-
-function destroyRelationMap() {
-  if (relationMapInvalidateTimer) {
-    clearTimeout(relationMapInvalidateTimer);
-    relationMapInvalidateTimer = null;
-  }
-  if (relationGeoJsonLayer) {
-    try {
-      relationGeoJsonLayer.remove();
-    } catch (e) {
-      // ignore
-    }
-    relationGeoJsonLayer = null;
-  }
-  if (relationMap) {
-    try {
-      relationMap.remove();
-    } catch (e) {
-      // ignore
-    }
-    relationMap = null;
-  }
-}
-
-async function renderRelationMap() {
-  await nextTick();
-  const container = document.getElementById('relation-interactive-map');
-  if (!container) return;
-
-  try {
-    destroyRelationMap();
-
-    if (container._leaflet_id) {
-      delete container._leaflet_id;
-    }
-
-    relationMap = L.map(container, {
-      scrollWheelZoom: false,
-      zoomControl: false
-    }).setView([-7.91, 110.36], 11);
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(relationMap);
-
-    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(relationMap);
-
-    relationMapInvalidateTimer = setTimeout(() => {
-      relationMap?.invalidateSize();
-    }, 150);
-
-    let geoData = geospatial.value?.kalurahan;
-    if (!geoData?.features?.length) {
-      geoData = await loadLayerData('settlement');
-    }
-    if (geoData?.features?.length && relationMap) {
-      relationGeoJsonLayer = L.geoJSON(geoData, {
-        style: (feature) => getRelationFeatureStyle(feature, false),
-        onEachFeature: (feature, layer) => {
-          const p = feature.properties ?? {};
-          const name = (p.wilayah || p.namobj || '').trim();
-          const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === normKey(name));
-          const kapanewon = dim?.kecamatan?.trim() || '';
-
-          const meta = getKalurahanRiskMeta(name);
-
-          const kalRainRowsTooltip = (sources.value.areaRainfallEstimates ?? []).filter(r =>
-            (r.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' &&
-            normKey(r.wilayah) === normKey(name)
-          );
-          const rainRowTooltip =
-            kalRainRowsTooltip.find(r => String(r.tahun) === '2023') ||
-            kalRainRowsTooltip[kalRainRowsTooltip.length - 1] ||
-            null;
-          const rainText = (rainRowTooltip && rainRowTooltip.curah_hujan_estimasi_mm !== undefined && rainRowTooltip.curah_hujan_estimasi_mm !== null && rainRowTooltip.curah_hujan_estimasi_mm !== '')
-            ? `${formatNumber(Number(rainRowTooltip.curah_hujan_estimasi_mm), 1)} mm`
-            : 'Data tidak tersedia';
-
-          const luasSettle = p.tahun_2023 ?? p.luas_permukiman;
-          const settleText = (luasSettle !== undefined && luasSettle !== null && luasSettle !== '')
-            ? `${formatNumber(luasSettle, 1)} ha`
-            : 'Data tidak tersedia';
-
-          layer.bindTooltip(`
-            <div class="relation-map-tooltip">
-              <div class="tooltip-header">
-                <span class="tooltip-badge-kal">Kalurahan</span>
-                <strong class="tooltip-region-title">${name}</strong>
-                ${kapanewon ? `<span class="tooltip-parent-title">(${kapanewon})</span>` : ''}
-              </div>
-              <div class="tooltip-body">
-                <div class="tooltip-row">
-                  <span class="tooltip-label">Skor TRISK:</span>
-                  <span class="tooltip-val"><strong>${meta.triskText}</strong> <span class="badge-risk ${meta.badgeClass}">${meta.kat}</span></span>
-                </div>
-                <div class="tooltip-row">
-                  <span class="tooltip-label">Curah Hujan:</span>
-                  <span class="tooltip-val"><strong>${rainText}</strong></span>
-                </div>
-                <div class="tooltip-row">
-                  <span class="tooltip-label">Permukiman Rawan:</span>
-                  <span class="tooltip-val"><strong>${settleText}</strong></span>
-                </div>
-              </div>
-              <div class="tooltip-footer">Klik wilayah untuk memilih &amp; sinkronkan insight</div>
-            </div>
-          `, { sticky: true, className: 'custom-leaflet-tooltip' });
-
-          layer.on({
-            mouseover: () => {
-              if (normKey(name) !== normKey(regionInsightData.value.targetKalurahan)) {
-                layer.setStyle({ weight: 2.2, opacity: 1, fillOpacity: isDarkMode.value ? 0.75 : 0.65 });
-              }
-            },
-            mouseout: () => {
-              if (normKey(name) !== normKey(regionInsightData.value.targetKalurahan)) {
-                layer.setStyle(getRelationFeatureStyle(feature, false));
-              }
-            },
-            click: () => {
-              selectRelationMapRegion(name, kapanewon);
-            }
-          });
-        }
-      }).addTo(relationMap);
-
-      updateRelationMapSelection();
-    }
-  } catch (err) {
-    console.error('[Leaflet relationMap Error]', err);
-  }
-}
-
-onMounted(() => {
-  renderRelationMap();
-});
-
-watch(() => regionInsightData.value.targetKalurahan, () => {
-  if (relationMap) {
-    updateRelationMapSelection();
-  }
-});
-
-watch(isDarkMode, () => {
-  if (relationGeoJsonLayer) {
-    updateRelationMapSelection();
-  }
-});
-
-watch(() => geospatial.value?.kalurahan, () => {
-  if (relationMap && !relationGeoJsonLayer) {
-    renderRelationMap();
-  }
-});
-
-onBeforeUnmount(() => {
-  destroyRelationMap();
-});
 </script>
 
 <template>
@@ -1143,12 +1128,12 @@ onBeforeUnmount(() => {
       <div class="quality-filter-controls">
         <div class="custom-select-wrap">
           <select
-            v-model="selectedYear"
+            v-model="analysisFilterYear"
             class="custom-select"
             aria-label="Filter Tahun Analisis"
             @change="onRelationYearChange"
           >
-            <option value="all">Semua Tahun (Baseline 2023)</option>
+            <option value="all">Semua Tahun (Terbaru {{ latestSettlementYear || 'Belum tersedia' }})</option>
             <option v-for="y in yearList" :key="y.value" :value="y.value">
               {{ y.label }}
             </option>
@@ -1158,10 +1143,9 @@ onBeforeUnmount(() => {
 
         <div class="custom-select-wrap">
           <select
-            v-model="insightSelectedKapanewon"
+            v-model="analysisFilterKapanewon"
             class="custom-select"
             aria-label="Filter Kapanewon"
-            @change="onInsightKapanewonChange"
           >
             <option value="all">Semua Kapanewon (17)</option>
             <option v-for="kap in kapanewonList" :key="kap" :value="kap">
@@ -1173,15 +1157,14 @@ onBeforeUnmount(() => {
 
         <div class="custom-select-wrap">
           <select
-            v-model="insightSelectedKalurahan"
+            v-model="analysisFilterKalurahan"
             class="custom-select"
             aria-label="Filter Kalurahan"
-            @change="onInsightKalurahanChange"
           >
             <option value="all">
-              {{ insightSelectedKapanewon !== 'all' ? `Semua Kalurahan di ${insightSelectedKapanewon}` : 'Pilih Kalurahan Spesifik...' }}
+              {{ analysisFilterKapanewon !== 'all' ? `Semua Kalurahan di ${analysisFilterKapanewon}` : 'Pilih Kalurahan Spesifik...' }}
             </option>
-            <option v-for="kal in insightAvailableKalurahanList" :key="kal" :value="kal">
+            <option v-for="kal in analysisKalurahanOptions" :key="kal" :value="kal">
               {{ kal }}
             </option>
           </select>
@@ -1281,18 +1264,22 @@ onBeforeUnmount(() => {
     <div class="insight-kpi-grid three-col">
       <!-- KPI 1: Skor TRISK & Kategori -->
       <div class="insight-kpi-box">
-        <span class="kpi-box-label">Skor TRISK &amp; Kategori Risiko</span>
-        <div class="kpi-box-val-row">
-          <span class="kpi-box-num">{{ regionInsightData.triskVal }}</span>
+        <div class="kpi-box-row">
+          <span class="kpi-box-label">Skor TRISK</span>
+          <span class="kpi-box-num"><template v-if="isNumericTrisk">TRISK </template>{{ regionInsightData.triskVal }}</span>
+        </div>
+        <div class="kpi-box-row">
+          <span class="kpi-box-label">Kategori Risiko</span>
           <span class="badge-risk" :class="regionInsightData.badgeClass">{{ regionInsightData.kategoriRisiko }}</span>
+          <span v-if="hasNumericScore" class="kpi-box-class">Kelas {{ regionInsightData.skorTriskVal }}</span>
         </div>
         <span class="kpi-box-sub">Skor Indeks: {{ regionInsightData.skorTriskVal }} · {{ regionInsightData.recordCount }} Record Zonasi</span>
       </div>
 
       <!-- KPI 2: Curah Hujan Wilayah -->
       <div class="insight-kpi-box">
-        <span class="kpi-box-label">Curah Hujan Wilayah</span>
-        <div class="kpi-box-val-row">
+        <div class="kpi-box-row">
+          <span class="kpi-box-label">Curah Hujan Wilayah</span>
           <span class="kpi-box-num">{{ regionInsightData.rainfallDisplay }}</span>
         </div>
         <span class="kpi-box-sub">{{ regionInsightData.rainfallSubText || 'Sumber: Estimasi Spasial BMKG/DPUPKP' }}</span>
@@ -1300,8 +1287,8 @@ onBeforeUnmount(() => {
 
       <!-- KPI 3: Permukiman Rawan Banjir -->
       <div class="insight-kpi-box">
-        <span class="kpi-box-label">Permukiman Rawan Banjir</span>
-        <div class="kpi-box-val-row">
+        <div class="kpi-box-row">
+          <span class="kpi-box-label">Permukiman Rawan Banjir</span>
           <span class="kpi-box-num">{{ regionInsightData.settlementDisplay }}</span>
         </div>
         <span class="kpi-box-sub">{{ regionInsightData.settlementSubText || 'Sumber: Dataset Kawasan Rawan' }}</span>
@@ -1317,41 +1304,85 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="narrative-sections-grid">
-        <!-- 1. Fakta Data Wilayah -->
-        <div class="narrative-section-block">
-          <div class="narrative-sec-header">
-            <Database :size="13" class="narrative-sec-icon" />
-            <span class="narrative-sec-title">1. Fakta Data Wilayah</span>
+        <!-- 01 Fakta Data Wilayah -->
+        <section class="narrative-card narrative-card--facts" aria-labelledby="narr-facts">
+          <header class="narrative-card-header">
+            <span class="narrative-card-index">01</span>
+            <h3 id="narr-facts" class="narrative-card-title">Fakta Data Wilayah</h3>
+          </header>
+          <div class="narrative-card-body">
+            <div v-for="(fact, idx) in narrativeFacts" :key="`fact-${idx}`" class="narrative-subcard">
+              {{ fact }}
+            </div>
+            <div class="narrative-context-box">
+              <span class="narrative-context-label">Konteks wilayah</span>
+              <strong>{{ regionInsightData.regionName }}</strong>
+              <span>{{ regionInsightData.regionParent }}</span>
+            </div>
+            <div class="narrative-indicator-list">
+              <div v-for="ind in narrativeIndicators" :key="`ind-${ind.key}`" class="narrative-indicator-row">
+                <span class="narrative-indicator-name">{{ ind.name }}</span>
+                <span class="narrative-indicator-pair">
+                  <span class="narrative-indicator-label">{{ ind.valueLabel }}</span>
+                  <span class="narrative-indicator-value">{{ ind.value }}</span>
+                </span>
+                <span class="narrative-indicator-pair">
+                  <span class="narrative-indicator-label">{{ ind.scoreLabel }}</span>
+                  <span class="narrative-indicator-score">{{ ind.score }}</span>
+                </span>
+              </div>
+            </div>
           </div>
-          <p class="narrative-sec-content">{{ regionInsightData.faktaData }}</p>
-        </div>
+        </section>
 
-        <!-- 2. Interpretasi Penilaian Baku -->
-        <div class="narrative-section-block">
-          <div class="narrative-sec-header">
-            <SlidersHorizontal :size="13" class="narrative-sec-icon" />
-            <span class="narrative-sec-title">2. Interpretasi Penilaian Baku</span>
+        <!-- 02 Interpretasi Penilaian Baku -->
+        <section class="narrative-card narrative-card--interp" aria-labelledby="narr-interp">
+          <header class="narrative-card-header">
+            <span class="narrative-card-index">02</span>
+            <h3 id="narr-interp" class="narrative-card-title">Interpretasi Penilaian Baku</h3>
+          </header>
+          <div class="narrative-card-body">
+            <div v-for="(item, idx) in narrativeInterpretation" :key="`interp-${idx}`" class="narrative-numbered-box">
+              <span class="narrative-number">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <p class="narrative-box-text">{{ item }}</p>
+            </div>
           </div>
-          <p class="narrative-sec-content">{{ regionInsightData.interpretasi }}</p>
-        </div>
+        </section>
 
-        <!-- 3. Rekomendasi Tindakan -->
-        <div class="narrative-section-block">
-          <div class="narrative-sec-header">
-            <CheckCircle2 :size="13" class="narrative-sec-icon" />
-            <span class="narrative-sec-title">3. Rekomendasi Tindakan</span>
+        <!-- 03 Rekomendasi Tindakan -->
+        <section class="narrative-card narrative-card--rec" aria-labelledby="narr-rec">
+          <header class="narrative-card-header">
+            <span class="narrative-card-index">03</span>
+            <h3 id="narr-rec" class="narrative-card-title">Rekomendasi Tindakan</h3>
+          </header>
+          <div class="narrative-card-body">
+            <div class="narrative-general-box">
+              <span class="narrative-context-label">Rekomendasi umum</span>
+              <p class="narrative-box-text">{{ regionInsightData.rekomendasi }}</p>
+            </div>
+            <div v-if="narrativeTechnicalRecommendations.length > 0" class="narrative-technical-box">
+              <span class="narrative-context-label">Rekomendasi Teknis</span>
+              <div v-for="item in narrativeTechnicalRecommendations" :key="`rec-${item.key}`" class="narrative-action-row">
+                <strong>{{ item.title }}</strong>
+                <span>{{ item.text }}</span>
+              </div>
+            </div>
           </div>
-          <p class="narrative-sec-content">{{ regionInsightData.rekomendasi }}</p>
-        </div>
+        </section>
 
-        <!-- 4. Batasan Data -->
-        <div class="narrative-section-block">
-          <div class="narrative-sec-header">
-            <AlertTriangle :size="13" class="narrative-sec-icon" />
-            <span class="narrative-sec-title">4. Batasan Data</span>
+        <!-- 04 Batasan Data -->
+        <section class="narrative-card narrative-card--limits" aria-labelledby="narr-limits">
+          <header class="narrative-card-header">
+            <span class="narrative-card-index">04</span>
+            <h3 id="narr-limits" class="narrative-card-title">Batasan Data</h3>
+          </header>
+          <div class="narrative-card-body">
+            <div v-for="(item, idx) in narrativeLimitations" :key="`limit-${idx}`" class="narrative-numbered-box">
+              <span class="narrative-number">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <p class="narrative-box-text">{{ item }}</p>
+            </div>
           </div>
-          <p class="narrative-sec-content">{{ regionInsightData.batasanData }}</p>
-        </div>
+        </section>
       </div>
     </div>
 
@@ -1510,7 +1541,7 @@ onBeforeUnmount(() => {
               <div class="fokus-detail-header">
                 <span class="fokus-detail-name">Perbedaan Observasi vs Estimasi IDW</span>
               </div>
-              <p class="fokus-detail-makna">Observasi langsung: nilai yang tercatat di pos stasiun fisik (titik koordinat spesifik). Estimasi IDW: nilai yang dihitung secara spasial dari 8 stasiun valid tahun 2025 menggunakan pembobotan jarak invers. Nilai pada kartu ini adalah estimasi IDW, bukan observasi langsung di lokasi.</p>
+              <p class="fokus-detail-makna">Observasi langsung: nilai yang tercatat di pos stasiun fisik (titik koordinat spesifik). Estimasi IDW: nilai yang dihitung secara spasial dari stasiun valid tahun {{ idwYear || 'terbaru' }} menggunakan pembobotan jarak invers. Nilai pada kartu ini adalah estimasi IDW, bukan observasi langsung di lokasi.</p>
             </div>
             <div class="fokus-rekomendasi-wrap">
               <span class="fokus-rek-label"><Check :size="11" /> Rekomendasi:</span>
@@ -1706,7 +1737,7 @@ onBeforeUnmount(() => {
     </div>
   </article>
 
-  <!-- 5. TABEL HASIL INTEGRASI MULTI-SEKTOR WILAYAH -->
+  <!-- 6. TABEL HASIL INTEGRASI MULTI-SEKTOR WILAYAH -->
   <article class="card-container">
     <div class="table-header-row" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
       <div>
@@ -1824,7 +1855,7 @@ onBeforeUnmount(() => {
         </div>
         <ul style="font-size: 12px; color: var(--text-muted); line-height: 1.6; padding-left: 18px; margin: 0;">
           <li><strong>Standardisasi Wilayah:</strong> Pemetaan toponimi nama Kalurahan &amp; Kapanewon mengacu pada master data <code>dim_wilayah</code> (75 Kalurahan resmi Kabupaten Bantul).</li>
-          <li><strong>Integrasi Multi-Layer:</strong> Penggabungan dataset spasial WFS risiko (249 zonasi mikro), interpolasi curah hujan 8 stasiun valid tahun 2025, dan inventaris permukiman rawan kalurahan.</li>
+          <li><strong>Integrasi Multi-Layer:</strong> Penggabungan dataset spasial WFS risiko (249 zonasi mikro), interpolasi curah hujan stasiun valid tahun {{ idwYear || 'terbaru' }}, dan inventaris permukiman rawan kalurahan.</li>
           <li><strong>Agregasi Representatif:</strong> Perhitungan nilai representatif indikator risiko per Kalurahan menggunakan nilai dominan zonasi dengan bobot luas keterpaparan.</li>
         </ul>
       </div>
@@ -1835,7 +1866,7 @@ onBeforeUnmount(() => {
           <strong style="font-size: 13px;">Batasan Teknis Integrasi</strong>
         </div>
         <ul style="font-size: 12px; color: var(--text-muted); line-height: 1.6; padding-left: 18px; margin: 0;">
-          <li><strong>Periode Curah Hujan:</strong> Observasi stasiun pemantau mencakup rentang 2021–2025. Periode sebelum 2021 dan tahun 2026 berstatus tidak tersedia.</li>
+          <li><strong>Periode Curah Hujan:</strong> Observasi stasiun pemantau mencakup rentang {{ rainfallPeriodRange }}.</li>
           <li><strong>Geometri Permukiman:</strong> 75 dari 75 Kalurahan (100%) memiliki poligon spasial valid dan terintegrasi utuh dari layanan WFS Geoportal.</li>
           <li><strong>Klasifikasi QC_ONLY:</strong> Batas zonasi mikro risiko berstatus kontrol kualitas analitik dan tidak menggantikan batas peta administrasi resmi daerah.</li>
         </ul>
@@ -1846,9 +1877,23 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .top10-table tbody tr.is-selected-row {
-  background-color: rgba(37, 99, 235, 0.22) !important;
+  background-color: #DBEAFE !important;
   box-shadow: inset 4px 0 0 0 var(--blue-600);
   font-weight: 600;
+  color: #0F172A;
+}
+
+.top10-table tbody tr.is-selected-row:hover {
+  background-color: #BFDBFE !important;
+}
+
+[data-theme='dark'] .top10-table tbody tr.is-selected-row {
+  background-color: #1E3A5F !important;
+  color: #F8FAFC;
+}
+
+[data-theme='dark'] .top10-table tbody tr.is-selected-row:hover {
+  background-color: #24476F !important;
 }
 
 /* =============================================================================
@@ -1979,9 +2024,69 @@ onBeforeUnmount(() => {
 
 .insight-kpi-grid.three-col {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 20px;
+}
+
+.kpi-box-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.kpi-box-row .kpi-box-label {
+  margin-bottom: 0;
+  flex: 1 1 110px;
+  min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.kpi-box-row .kpi-box-num {
+  flex: 1 1 auto;
+  min-width: 8ch;
+  max-width: 100%;
+  text-align: right;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+}
+
+.kpi-box-row .kpi-box-class {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.kpi-box-row .badge-risk {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.insight-kpi-box {
+  min-width: 0;
+}
+
+.kpi-box-sub {
+  margin-top: 2px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+@media (max-width: 520px) {
+  .kpi-box-row {
+    flex-wrap: wrap;
+  }
+
+  .kpi-box-row .kpi-box-num {
+    flex: 1 1 100%;
+    text-align: left;
+  }
 }
 
 @media (max-width: 900px) {
@@ -2000,19 +2105,7 @@ onBeforeUnmount(() => {
   transition: all 0.2s ease;
 }
 
-.relation-header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 16px;
-}
 
-.relation-title-group {
-  flex: 1;
-  min-width: 280px;
-}
 
 .relation-subtitle {
   font-size: 12px;
@@ -2021,43 +2114,9 @@ onBeforeUnmount(() => {
   line-height: 1.45;
 }
 
-.relation-map-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.btn-reset-map {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-main);
-  background: var(--bg-card-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
 
-.btn-reset-map:hover {
-  background: var(--blue-600);
-  color: #FFFFFF;
-  border-color: var(--blue-600);
-}
 
-.relation-map-wrapper.full-width {
-  position: relative;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  min-height: 480px;
-  width: 100%;
-  background: var(--bg-card-subtle);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-}
 
 /* =============================================================================
    5. WILAYAH TERPILIH & DETAIL FAKTOR
@@ -2090,108 +2149,17 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.relation-map-canvas {
-  width: 100%;
-  height: 480px;
-  z-index: 10;
-}
 
-.relation-map-controls {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 400;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 
-.map-ctrl-btn {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.94);
-  color: #1E293B;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 6px;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
-  transition: all 0.15s ease;
-  backdrop-filter: blur(4px);
-}
 
-.map-ctrl-btn:hover {
-  background: #FFFFFF;
-  color: var(--blue-600);
-  transform: translateY(-1px);
-}
 
-[data-theme='dark'] .map-ctrl-btn {
-  background: rgba(30, 41, 59, 0.94);
-  color: #F1F5F9;
-  border-color: rgba(255, 255, 255, 0.15);
-}
 
-[data-theme='dark'] .map-ctrl-btn:hover {
-  background: #334155;
-  color: #60A5FA;
-}
 
-.relation-map-legend {
-  position: absolute;
-  bottom: 12px;
-  left: 12px;
-  z-index: 400;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(6px);
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 8px;
-  padding: 10px 14px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-  max-width: 290px;
-  font-size: 11px;
-}
 
-[data-theme='dark'] .relation-map-legend {
-  background: rgba(15, 23, 42, 0.94);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #F1F5F9;
-}
 
-.legend-title {
-  font-weight: 700;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-main);
-  display: block;
-  margin-bottom: 6px;
-}
 
-.legend-items {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
 
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 500;
-}
 
-.legend-color-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  flex-shrink: 0;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
-}
 
 /* Panel Kecil "Wilayah Terpilih" */
 .selected-region-panel {
@@ -3163,6 +3131,32 @@ onBeforeUnmount(() => {
   background: var(--bg-card);
 }
 
+/* Jarak dan hierarki visual antarkartu/paragraf analisis. */
+.insight-wilayah-card,
+.detail-factor-card {
+  margin-bottom: 18px;
+}
+
+.insight-wilayah-header,
+.detail-factor-header {
+  row-gap: 10px;
+}
+
+.region-parent-text,
+.relation-subtitle {
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .quality-filter-card {
+    padding: 12px;
+  }
+
+  .module-section-stack {
+    gap: 14px;
+  }
+}
+
 .integrated-sector-table {
   width: 100%;
   border-collapse: separate;
@@ -3429,5 +3423,233 @@ onBeforeUnmount(() => {
 .table-scroll-container tbody tr.is-selected-row .badge-risk-neutral {
   background: rgba(255, 255, 255, 0.92);
   color: #334155;
+}
+/* ===== Narasi Analisis Terstruktur (redesain) ===== */
+.narrative-sections-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.narrative-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.narrative-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.narrative-card-index {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0.9;
+}
+
+.narrative-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.narrative-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.narrative-card--facts .narrative-card-header { background: rgba(37, 99, 235, 0.12); color: #1D4ED8; border-left: 4px solid #3B82F6; }
+.narrative-card--interp .narrative-card-header { background: rgba(139, 92, 246, 0.14); color: #6D28D9; border-left: 4px solid #8B5CF6; }
+.narrative-card--rec .narrative-card-header { background: rgba(16, 185, 129, 0.14); color: #047857; border-left: 4px solid #10B981; }
+.narrative-card--limits .narrative-card-header { background: rgba(245, 158, 11, 0.16); color: #B45309; border-left: 4px solid #F59E0B; }
+
+.narrative-subcard,
+.narrative-numbered-box,
+.narrative-general-box,
+.narrative-technical-box,
+.narrative-action-row,
+.narrative-context-box {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.narrative-subcard {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-card-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-default);
+}
+
+.narrative-context-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid #3B82F6;
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.06);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.narrative-context-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.narrative-indicator-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.narrative-indicator-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-card-subtle);
+  font-size: 11px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.narrative-indicator-name {
+  min-width: 0;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.narrative-indicator-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.narrative-indicator-label {
+  flex: 1 1 90px;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.narrative-indicator-value,
+.narrative-indicator-score {
+  flex: 0 1 auto;
+  min-width: 6ch;
+  max-width: 100%;
+  text-align: right;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+.narrative-indicator-value { font-weight: 700; }
+.narrative-indicator-score { color: var(--text-muted); }
+
+@media (max-width: 520px) {
+  .narrative-indicator-value,
+  .narrative-indicator-score {
+    flex: 1 1 100%;
+    text-align: left;
+  }
+}
+
+.narrative-numbered-box {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-card-subtle);
+}
+
+.narrative-number {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+.narrative-box-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-default);
+}
+
+.narrative-general-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.narrative-technical-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.05);
+  border: 1px dashed rgba(16, 185, 129, 0.35);
+}
+
+.narrative-action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.narrative-action-row strong { font-size: 11px; }
+
+@media (max-width: 1400px) {
+  .narrative-sections-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 800px) {
+  .narrative-sections-grid { grid-template-columns: 1fr; }
 }
 </style>

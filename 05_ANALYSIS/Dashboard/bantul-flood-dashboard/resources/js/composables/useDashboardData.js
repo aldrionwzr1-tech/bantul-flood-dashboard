@@ -13,6 +13,7 @@ const stage6Quality = ref([]);
 const loading = ref(true);
 const loadError = ref('');
 const loadAttempt = ref(0);
+const dataRevision = ref(0);
 
 export function useDashboardData() {
   async function loadDashboard(options = {}) {
@@ -36,6 +37,7 @@ export function useDashboardData() {
       stage6Quality.value = payload.stage6Quality ?? [];
 
       loading.value = false;
+      dataRevision.value += 1;
 
       if (typeof onPostLoad === 'function') {
         await onPostLoad(payload);
@@ -75,6 +77,7 @@ export function useDashboardData() {
     loading,
     loadError,
     loadAttempt,
+    dataRevision,
     loadDashboard,
     loadLayerData
   };

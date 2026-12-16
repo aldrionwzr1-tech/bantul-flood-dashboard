@@ -3,9 +3,16 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet';
 import PageHero from '../components/PageHero.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
+import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getLatestYear } from '../utils/periodMetadata.js';
+import { buildSettlementTargetSummary, buildSettlementYearOptions, buildTargetOutsideRangeNote, classifyTargetYearAvailability, extractSettlementDataYears, resolveEffectiveTargetYear, resolveNoDataLiveRole, resolveScopeDefaultYear, resolveSelectedTargetYear, resolveTargetSelectValue, settlementPendingNote, settlementStatusLabel } from '../utils/settlementTarget.js';
 import { createComboLabelsPlugin } from '../utils/chartDataLabels.js';
+import SourceMeta from '../components/SourceMeta.vue';
+import { MAP_LAYER_SOURCES } from '../utils/dataSourceCatalog.js';
+import { buildSettlementFindings } from '../utils/settlementFindings.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
+import { useStationLocalFilters } from '../composables/useStationLocalFilters.js';
+import { useSettlementLocalFilters } from '../composables/useSettlementLocalFilters.js';
 import { useChartManager } from '../composables/useChartManager.js';
 import { useTheme } from '../composables/useTheme.js';
 import {
@@ -37,13 +44,9 @@ const props = defineProps({
     type: String,
     default: '/images/Wallpaper%20Wisata%20Bantul.jpg'
   },
-  settlementAnalysisStats: {
-    type: Object,
-    required: true
-  },
   stationTopStats: {
     type: Object,
-    default: () => ({ topName: 'Bunder', topVal: '2.482,88' })
+    default: () => ({ topName: 'Data tidak tersedia', topVal: null })
   },
   totalStations: {
     type: Number,
@@ -52,19 +55,95 @@ const props = defineProps({
 });
 
 const { sources, analytics, geospatial, loadLayerData } = useDashboardData();
+const { kapanewonList } = useDashboardFilters();
 const {
-  selectedYear,
-  selectedKapanewon,
-  selectedKalurahan,
-  kapanewonList,
-  activeRegionName
-} = useDashboardFilters();
+  kapanewon: stationFilterKapanewon,
+  kalurahan: stationFilterKalurahan,
+  kapanewonOptions: stationKapanewonOptions,
+  kalurahanOptions: stationKalurahanOptions,
+  reset: resetStationLocalFilters
+} = useStationLocalFilters();
 const { replaceChart, destroyChart } = useChartManager();
 const { isDarkMode } = useTheme();
 
+const rainfallPeriodRange = computed(() =>
+  formatPeriodRange(extractRainfallYears(sources.value, analytics.value), 'Belum tersedia')
+);
+const settlementYears = computed(() =>
+  extractSettlementYears(sources.value, analytics.value, geospatial.value)
+);
+const settlementDataYears = computed(() =>
+  extractSettlementDataYears(sources.value.settlementKapanewonLong ?? [])
+);
+const settlementPeriodRange = computed(() => formatPeriodRange(settlementYears.value, 'Belum tersedia'));
+const settlementTrendPeriodRange = computed(() => {
+  const trendYears = (analytics.value.settlement ?? [])
+    .map(r => String(r.tahun))
+    .filter(y => /^\d{4}$/.test(y));
+  return formatPeriodRange(trendYears, 'Belum tersedia');
+});
+const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
+// Lima tahun terakhir yang tersedia; seluruh kolom tabel mengikuti daftar ini.
+const settlementDisplayYears = computed(() => {
+  const years = [...new Set(settlementYears.value.map(String))]
+    .filter(y => /^\d{4}$/.test(y))
+    .sort((a, b) => Number(a) - Number(b));
+  return years.slice(-5);
+});
+
+// Filter wilayah LOKAL halaman Permukiman Rawan (tidak menyentuh filter global).
+const {
+  kapanewon: settlementFilterKapanewon,
+  kalurahan: settlementFilterKalurahan,
+  kalurahanOptions: settlementKalurahanFilterOptions,
+  reset: resetSettlementLocalFilters
+} = useSettlementLocalFilters();
+const settlementChartCoverage = ref([]);
+const settlementTargetYear = ref(null);
+
+// Cakupan bulan observasi per stasiun dari record bulanan aktual (bukan asumsi).
+const stationMonthlyCoverage = computed(() => {
+  const years = extractRainfallYears(sources.value, analytics.value);
+  const span = years.length * 12;
+  const byKey = new Map();
+
+  (sources.value.rainfallRecords ?? []).forEach(r => {
+    if (r.jenis_periode !== 'BULANAN') return;
+    const raw = r.curah_hujan_mm;
+    if (raw === null || raw === undefined || raw === '') return;
+    if (String(r.status_data || '').trim().toLowerCase() === 'tidakada') return;
+    const bulan = Number(r.bulan);
+    if (!(bulan >= 1 && bulan <= 12)) return;
+
+    const rawName = String(r.nama_stasiun || r.base_id_data || '').trim();
+    const key = normKey(rawName.replace(/^(Stasiun|Pos Hujan)\s+/i, ''));
+    if (!byKey.has(key)) byKey.set(key, { name: rawName, months: new Set() });
+    byKey.get(key).months.add(`${r.tahun}-${bulan}`);
+  });
+
+  const rows = [...byKey.entries()].map(([key, v]) => {
+    const yearsWith = [...new Set([...v.months].map(m => m.split('-')[0]))]
+      .sort((a, b) => Number(a) - Number(b));
+    return { key, name: v.name, months: v.months.size, years: yearsWith };
+  });
+
+  return {
+    span,
+    rows,
+    complete: rows.filter(r => span > 0 && r.months >= span),
+    partial: rows.filter(r => r.months > 0 && r.months < span),
+    byKey: new Map(rows.map(r => [r.key, r]))
+  };
+});
+
+function getStationCoverage(name) {
+  const key = normKey(String(name || '').replace(/^(Stasiun|Pos Hujan)\s+/i, ''));
+  return stationMonthlyCoverage.value.byKey.get(key) ?? null;
+}
+
 // Local Settlement Table State
 const settlementSearchQuery = ref('');
-const settlementTableSortKey = ref('val2023');
+const settlementTableSortKey = ref('latestVal');
 const settlementTableSortDir = ref('desc');
 
 // Local Leaflet Mini Map State (Owned exclusively by GeospatialView)
@@ -90,59 +169,57 @@ function setSettlementTableSort(key) {
 }
 
 function selectKapanewonFromSettlementTable(kapName) {
-  if (selectedKapanewon.value === kapName) {
-    selectedKapanewon.value = 'all';
+  if (settlementFilterKapanewon.value === kapName) {
+    settlementFilterKapanewon.value = 'all';
   } else {
-    selectedKapanewon.value = kapName;
-    selectedKalurahan.value = 'all';
+    settlementFilterKapanewon.value = kapName;
+    settlementFilterKalurahan.value = 'all';
   }
 }
+
+// Scope Kapanewon yang sama untuk tabel dan ringkasan tahun target.
+const settlementScopedKapanewon = computed(() => {
+  let kaps = [...(kapanewonList.value ?? [])];
+
+  if (settlementFilterKapanewon.value !== 'all') {
+    kaps = kaps.filter(k => normKey(k) === normKey(settlementFilterKapanewon.value));
+  } else if (settlementFilterKalurahan.value !== 'all') {
+    const parent = (sources.value.dimWilayah ?? []).find(
+      d => normKey(d.desa) === normKey(settlementFilterKalurahan.value)
+    )?.kecamatan;
+    if (parent) kaps = kaps.filter(k => normKey(k) === normKey(parent));
+  }
+
+  return kaps;
+});
 
 // Tabel Rincian Permukiman per Kapanewon
 const settlementKapanewonTableRows = computed(() => {
   const longKap = sources.value.settlementKapanewonLong ?? [];
-  const kaps = kapanewonList.value ?? [];
-  if (!kaps || kaps.length === 0) return [];
+  const kaps = settlementScopedKapanewon.value;
+  const years = settlementDisplayYears.value;
+  if (!kaps || kaps.length === 0 || years.length === 0) return [];
 
   const rows = kaps.map(kapName => {
     const kapNorm = normKey(kapName);
     const kRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
 
-    const getVal = (yr) => {
+    const values = years.map(yr => {
       const match = kRows.find(r => String(r.tahun) === yr);
       if (match && match.luas_permukiman_raw !== undefined && match.luas_permukiman_raw !== null && match.luas_permukiman_raw !== '') {
         return Number(Number(match.luas_permukiman_raw || match.luas || 0).toFixed(2));
       }
       return null;
-    };
+    });
 
-    const val2020 = getVal('2020');
-    const val2021 = getVal('2021');
-    const val2022 = getVal('2022');
-    const val2023 = getVal('2023');
-    const val2024 = getVal('2024');
+    const latestIdx = values.length - 1;
+    const latestVal = latestIdx >= 0 ? values[latestIdx] : null;
+    const prevVal = latestIdx > 0 ? values[latestIdx - 1] : null;
+    const hasLatest = latestVal !== null;
+    const diffLatest = (hasLatest && prevVal !== null) ? Number((latestVal - prevVal).toFixed(2)) : null;
+    const pctLatest = (diffLatest !== null && prevVal > 0) ? Number(((diffLatest / prevVal) * 100).toFixed(1)) : null;
 
-    const has2024 = val2024 !== null;
-    let diff2024_2023 = null;
-    let pct2024_2023 = null;
-
-    if (has2024 && val2023 !== null) {
-      diff2024_2023 = Number((val2024 - val2023).toFixed(2));
-      pct2024_2023 = val2023 > 0 ? Number((((val2024 - val2023) / val2023) * 100).toFixed(1)) : 0;
-    }
-
-    return {
-      kapanewon: kapName,
-      val2020,
-      val2021,
-      val2022,
-      val2023,
-      val2024,
-      has2024,
-      diff2024_2023,
-      pct2024_2023,
-      status2024: has2024 ? 'Tercatat' : 'Pending'
-    };
+    return { kapanewon: kapName, values, latestVal, prevVal, hasLatest, diffLatest, pctLatest };
   });
 
   // Filter pencarian
@@ -155,9 +232,28 @@ const settlementKapanewonTableRows = computed(() => {
   // Sort
   const key = settlementTableSortKey.value;
   const dir = settlementTableSortDir.value === 'asc' ? 1 : -1;
+  const yearIdx = key.startsWith('y:') ? years.indexOf(key.slice(2)) : -1;
+
   return [...filtered].sort((a, b) => {
-    let aVal = a[key];
-    let bVal = b[key];
+    let aVal;
+    let bVal;
+    if (key === 'kapanewon') {
+      aVal = a.kapanewon;
+      bVal = b.kapanewon;
+    } else if (key === 'latestVal') {
+      aVal = a.latestVal;
+      bVal = b.latestVal;
+    } else if (key === 'diffLatest') {
+      aVal = a.diffLatest;
+      bVal = b.diffLatest;
+    } else if (yearIdx >= 0) {
+      aVal = a.values[yearIdx];
+      bVal = b.values[yearIdx];
+    } else {
+      aVal = null;
+      bVal = null;
+    }
+
     if (aVal === null && bVal === null) return 0;
     if (aVal === null) return 1;
     if (bVal === null) return -1;
@@ -166,84 +262,210 @@ const settlementKapanewonTableRows = computed(() => {
   });
 });
 
-const settlementTableSummary = computed(() => {
-  const rows = settlementKapanewonTableRows.value;
-  const sum2020 = rows.reduce((acc, r) => acc + (r.val2020 || 0), 0);
-  const sum2021 = rows.reduce((acc, r) => acc + (r.val2021 || 0), 0);
-  const sum2022 = rows.reduce((acc, r) => acc + (r.val2022 || 0), 0);
-  const sum2023 = rows.reduce((acc, r) => acc + (r.val2023 || 0), 0);
+// Kapanewon yang belum memiliki nilai valid pada tahun terbaru.
+const settlementPendingKapanewon = computed(() => {
+  const years = settlementDisplayYears.value;
+  const latest = years[years.length - 1];
+  if (!latest) return [];
 
-  const rowsWith2024 = rows.filter(r => r.has2024);
-  const sum2024 = rowsWith2024.reduce((acc, r) => acc + (r.val2024 || 0), 0);
-  const sum2023LikeForLike = rowsWith2024.reduce((acc, r) => acc + (r.val2023 || 0), 0);
-  const diffLikeForLike = sum2024 - sum2023LikeForLike;
-  const pctLikeForLike = sum2023LikeForLike > 0 ? ((diffLikeForLike / sum2023LikeForLike) * 100).toFixed(1) : '0.0';
+  const validSet = new Set(
+    (sources.value.settlementKapanewonLong ?? [])
+      .filter(r => String(r.tahun) === latest
+        && r.luas_permukiman_raw !== undefined
+        && r.luas_permukiman_raw !== null
+        && r.luas_permukiman_raw !== '')
+      .map(r => normKey(r.wilayah || r.namobj || r.kapanewon))
+  );
+
+  let scope = kapanewonList.value ?? [];
+  if (settlementFilterKapanewon.value !== 'all') {
+    scope = scope.filter(name => normKey(name) === normKey(settlementFilterKapanewon.value));
+  } else if (settlementFilterKalurahan.value !== 'all') {
+    const parent = (sources.value.dimWilayah ?? []).find(
+      d => normKey(d.desa) === normKey(settlementFilterKalurahan.value)
+    )?.kecamatan;
+    if (parent) scope = scope.filter(name => normKey(name) === normKey(parent));
+  }
+
+  return scope.filter(name => !validSet.has(normKey(name)));
+});
+
+const settlementLatestStatusLabel = computed(() =>
+  settlementTableSummary.value.totalCount > 0
+    && settlementTableSummary.value.latestCount >= settlementTableSummary.value.totalCount
+    ? 'Tervalidasi Penuh'
+    : 'Data Berjalan'
+);
+
+const settlementTableSummary = computed(() => {
+  const years = settlementDisplayYears.value;
+  const rows = settlementKapanewonTableRows.value;
+
+  const perYear = years.map((yr, idx) => {
+    const vals = rows.map(r => r.values[idx]).filter(v => v !== null && v !== undefined);
+    return {
+      tahun: yr,
+      sum: Number(vals.reduce((acc, v) => acc + v, 0).toFixed(2)),
+      count: vals.length
+    };
+  });
+
+  const latest = perYear[perYear.length - 1] ?? { tahun: '', sum: 0, count: 0 };
+  const prev = perYear[perYear.length - 2] ?? { tahun: '', sum: 0, count: 0 };
+
+  const rowsWithLatest = rows.filter(r => r.latestVal !== null);
+  const sumLatest = Number(rowsWithLatest.reduce((acc, r) => acc + (r.latestVal || 0), 0).toFixed(2));
+  const sumPrevLikeForLike = Number(rowsWithLatest.reduce((acc, r) => acc + (r.prevVal || 0), 0).toFixed(2));
+  const diffLikeForLike = Number((sumLatest - sumPrevLikeForLike).toFixed(2));
+  const pctLikeForLike = sumPrevLikeForLike > 0
+    ? ((diffLikeForLike / sumPrevLikeForLike) * 100).toFixed(1)
+    : '0.0';
 
   return {
-    sum2020: sum2020.toFixed(2),
-    sum2021: sum2021.toFixed(2),
-    sum2022: sum2022.toFixed(2),
-    sum2023: sum2023.toFixed(2),
-    sum2024: sum2024.toFixed(2),
-    validCount2024: rowsWith2024.length,
+    perYear,
+    latestYear: latest.tahun,
+    prevYear: prev.tahun,
+    latestSum: latest.sum.toFixed(2),
+    latestCount: latest.count,
     totalCount: rows.length,
-    sum2023LikeForLike: sum2023LikeForLike.toFixed(2),
+    sumPrevLikeForLike: sumPrevLikeForLike.toFixed(2),
     diffLikeForLike: diffLikeForLike.toFixed(2),
     pctLikeForLike
   };
 });
 
+const settlementScopeDefaultYear = computed(() => resolveScopeDefaultYear(
+  sources.value.settlementKapanewonLong ?? [],
+  settlementScopedKapanewon.value
+));
+
+const settlementEffectiveTargetYear = computed(
+  () => resolveEffectiveTargetYear(settlementTargetYear.value, settlementScopeDefaultYear.value)
+);
+
+const settlementTargetAvailability = computed(() => classifyTargetYearAvailability({
+  explicitYear: settlementTargetYear.value,
+  dataYears: settlementDataYears.value,
+  longRows: sources.value.settlementKapanewonLong ?? [],
+  scopeKapanewon: settlementScopedKapanewon.value
+}));
+
+const settlementSelectValue = computed(() => resolveTargetSelectValue(
+  settlementTargetAvailability.value,
+  settlementEffectiveTargetYear.value
+));
+
+const settlementYearOptions = computed(() => buildSettlementYearOptions({
+  dataYears: settlementDataYears.value,
+  longRows: sources.value.settlementKapanewonLong ?? [],
+  scopeKapanewon: settlementScopedKapanewon.value
+}));
+
+const settlementTargetOutsideRangeNote = computed(() => buildTargetOutsideRangeNote(
+  settlementEffectiveTargetYear.value,
+  settlementDisplayYears.value
+));
+
+const settlementNoDataLiveRole = computed(() => resolveNoDataLiveRole(settlementTargetAvailability.value));
+
+const settlementTargetSummary = computed(() => buildSettlementTargetSummary({
+  longRows: sources.value.settlementKapanewonLong ?? [],
+  targetYear: settlementEffectiveTargetYear.value,
+  latestYear: settlementTableSummary.value.latestYear,
+  scopeKapanewon: settlementScopedKapanewon.value
+}));
+
+function resetSettlementTargetYear() {
+  settlementTargetYear.value = null;
+}
+
+function onSettlementTargetYearChange(event) {
+  const value = String(event?.target?.value ?? '').trim();
+  settlementTargetYear.value = resolveSelectedTargetYear(value, settlementScopeDefaultYear.value);
+}
+
+const settlementTargetPending = computed(() => settlementTargetSummary.value.pending);
+
+const settlementFindings = computed(() => {
+  const isKalurahan = settlementFilterKalurahan.value !== 'all';
+  const isKapanewon = settlementFilterKapanewon.value !== 'all';
+
+  return buildSettlementFindings({
+    longRows: isKalurahan
+      ? (sources.value.settlementKalurahanLong ?? [])
+      : (sources.value.settlementKapanewonLong ?? []),
+    scopeName: isKalurahan
+      ? settlementFilterKalurahan.value
+      : (isKapanewon ? settlementFilterKapanewon.value : ''),
+    years: settlementDisplayYears.value
+  });
+});
+
+const settlementLocalScope = computed(() => {
+  const summary = settlementTableSummary.value;
+  const latest = summary.perYear[summary.perYear.length - 1] ?? { tahun: '', sum: 0, count: 0 };
+  const hasData = latest.count > 0;
+  const pct = Number(summary.pctLikeForLike);
+
+  return {
+    hasData,
+    latestYear: latest.tahun,
+    latestCount: latest.count,
+    totalCount: summary.totalCount,
+    currentHa: hasData ? Number(latest.sum.toFixed(2)) : null,
+    changePct: Number(summary.sumPrevLikeForLike) > 0 && Number.isFinite(pct) ? pct.toFixed(1) : null,
+    reason: hasData ? null : 'Data permukiman rawan banjir tidak tersedia untuk wilayah yang dipilih.'
+  };
+});
+
 const heroMetricsSettlement = computed(() => {
-  const stats = props.settlementAnalysisStats;
-  if (!stats || !stats.hasData) {
-    return [
-      { label: 'Paparan Permukiman', value: 'Data belum tersedia', note: stats?.reason || 'Data belum tersedia pada sumber' },
-      { label: 'Tren Perubahan', value: '-', note: 'Data tidak tersedia' },
-      { label: 'Integritas Geometri', value: '75 / 75', note: '100% Valid' }
-    ];
-  }
-  const isYear2024 = selectedYear.value === '2024';
-  const isAllRegion = selectedKapanewon.value === 'all' && selectedKalurahan.value === 'all';
+  const target = settlementTargetSummary.value;
+  const statusLabel = settlementStatusLabel(target.status);
+  const regionLabel = settlementFilterKalurahan.value !== 'all'
+    ? `Kalurahan ${settlementFilterKalurahan.value}`
+    : (settlementFilterKapanewon.value !== 'all' ? `Kapanewon ${settlementFilterKapanewon.value}` : 'Kabupaten Bantul');
+  const pendingNote = settlementPendingNote(target.tahun, target.totalCount, settlementTargetPending.value);
+
   return [
     {
-      label: selectedYear.value !== 'all' ? `Paparan ${selectedYear.value}` : 'Paparan 2023',
-      value: `${formatNumber(stats.currentHa, 1)} ha`,
-      note: stats.provisionalNote || (isYear2024 && isAllRegion ? `${settlementTableSummary.value.validCount2024} dari 17 Kapanewon Terdata` : activeRegionName.value)
+      label: `Paparan ${target.tahun || 'tahun target'}`,
+      value: target.hasData ? `${formatNumber(target.sumHa, 1)} ha` : 'Tidak tersedia',
+      note: target.hasData
+        ? `${target.validCount} dari ${target.totalCount} Kapanewon · ${regionLabel}`
+        : `Tidak ada nilai permukiman pada tahun ${target.tahun || '-'}`
     },
     {
-      label: 'Tren Perubahan',
-      value: stats.changePct ? `${Number(stats.changePct) > 0 ? '+' : ''}${stats.changePct}%` : '-',
-      note: (isYear2024 && isAllRegion) ? 'Like-for-like 13 Kapanewon (vs 2023)' : (isYear2024 ? 'vs 2023' : 'Dinamika Luas Rawan')
+      label: 'Cakupan Wilayah',
+      value: `${target.validCount} / ${target.totalCount}`,
+      note: `${formatNumber(target.coverage, 1)}% Kapanewon terdata`
     },
     {
-      label: 'Kelengkapan Data 2024',
-      value: `${settlementTableSummary.value.validCount2024} / 17`,
-      note: settlementTableSummary.value.validCount2024 >= 17
-        ? 'Tervalidasi Penuh 100% (17 Kapanewon)'
-        : `Data Berjalan — ${settlementTableSummary.value.validCount2024} dari 17 Kapanewon (${((settlementTableSummary.value.validCount2024 / 17) * 100).toFixed(1)}%)`
+      label: `Status Data ${target.tahun || ''}`.trim(),
+      value: statusLabel,
+      note: pendingNote
     }
   ];
 });
 
 const heroMetricsStations = computed(() => {
-  if (selectedKalurahan.value !== 'all') {
+  if (stationFilterKalurahan.value !== 'all') {
     return [
-      { label: 'Total Stasiun', value: 'Belum Tervalidasi', note: `Kalurahan ${selectedKalurahan.value} (Tidak terikat poligon)` },
+      { label: 'Total Stasiun', value: 'Belum Tervalidasi', note: `Kalurahan ${stationFilterKalurahan.value} (Tidak terikat poligon)` },
       { label: 'Curah Tertinggi', value: '-', note: 'Hubungan belum tervalidasi' },
-      { label: 'Periode Analisis', value: '2021–2025', note: '5 Tahun Arsip' }
+      { label: 'Periode Analisis', value: rainfallPeriodRange.value, note: `${extractRainfallYears(sources.value, analytics.value).length} Tahun Arsip` }
     ];
   }
-  if (selectedKapanewon.value !== 'all') {
+  if (stationFilterKapanewon.value !== 'all') {
     return [
-      { label: 'Total Stasiun', value: '9 Titik Jaringan', note: `Titik Pemantau Lintas Batas (${selectedKapanewon.value})` },
-      { label: 'Curah Tertinggi', value: props.stationTopStats.topName, note: `Rata-rata: ${props.stationTopStats.topVal} mm (Telaah Nilai)` },
-      { label: 'Status Verifikasi', value: '8 Tuntas · 1 Sebagian', note: 'Sedayu 48/60 bln (2025 n/a)' }
+      { label: 'Total Stasiun', value: '9 Titik Jaringan', note: `Titik Pemantau Lintas Batas (${stationFilterKapanewon.value})` },
+      { label: 'Curah Tertinggi', value: props.stationTopStats.topName, note: `Rata-rata: ${props.stationTopStats.topVal ?? '-'} mm (Telaah Nilai)` },
+      { label: 'Status Verifikasi', value: `${stationMonthlyCoverage.value.complete.length} Tuntas · ${stationMonthlyCoverage.value.partial.length} Sebagian`, note: stationMonthlyCoverage.value.partial.length > 0 ? stationMonthlyCoverage.value.partial.map(p => `${p.name} ${p.months}/${stationMonthlyCoverage.value.span} bln`).join(' · ') : 'Seluruh stasiun lengkap' }
     ];
   }
   return [
     { label: 'Total Stasiun', value: `${props.totalStations} Titik Resmi`, note: '100% Koordinat Spasial Valid' },
-    { label: 'Curah Tertinggi', value: props.stationTopStats.topName, note: `Rata-rata: ${props.stationTopStats.topVal} mm (Telaah Nilai)` },
-    { label: 'Kelengkapan Periode', value: '8 Tuntas · 1 Sebagian', note: 'Sedayu 48/60 bln (2025 n/a)' }
+    { label: 'Curah Tertinggi', value: props.stationTopStats.topName, note: `Rata-rata: ${props.stationTopStats.topVal ?? '-'} mm (Telaah Nilai)` },
+    { label: 'Kelengkapan Periode', value: `${stationMonthlyCoverage.value.complete.length} Tuntas · ${stationMonthlyCoverage.value.partial.length} Sebagian`, note: stationMonthlyCoverage.value.partial.length > 0 ? stationMonthlyCoverage.value.partial.map(p => `${p.name} ${p.months}/${stationMonthlyCoverage.value.span} bln`).join(' · ') : 'Seluruh stasiun lengkap' }
   ];
 });
 
@@ -271,7 +493,7 @@ function destroyStationMiniMap() {
 }
 
 async function renderStationMiniMap() {
-  if (!showStations.value || selectedKalurahan.value !== 'all') {
+  if (!showStations.value || stationFilterKalurahan.value !== 'all') {
     destroyStationMiniMap();
     return;
   }
@@ -327,10 +549,10 @@ async function renderStationMiniMap() {
           const mean = stationStat ? formatNumber(stationStat.mean_mm, 2) : '-';
           const max = stationStat ? formatNumber(stationStat.max_mm, 2) : '-';
 
-          const isSedayu = (p.nama_stasiun || '').toLowerCase().includes('sedayu');
-          const periodBadge = isSedayu
-            ? '<strong style="color: #D97706;">48 / 60 bln (2025 n/a)</strong>'
-            : '<strong style="color: #10B981;">60 / 60 bln (Lengkap 5 Thn)</strong>';
+          const coverage = getStationCoverage(p.nama_stasiun);
+          const periodBadge = coverage
+            ? `<strong style="color: ${coverage.months >= stationMonthlyCoverage.value.span ? '#10B981' : '#D97706'};">${coverage.months} / ${stationMonthlyCoverage.value.span} bln${coverage.months < stationMonthlyCoverage.value.span ? ' (belum lengkap)' : ' (Lengkap)'}</strong>`
+            : '<strong style="color: var(--text-muted);">Periode tidak tersedia</strong>';
 
           const extremeNote = Number(stationStat?.max_mm || 0) > 2000
             ? '<strong style="color: #EF4444;">Ekstrem Tahunan Historis (&gt;2.000 mm)</strong>'
@@ -370,71 +592,59 @@ async function renderStationMiniMap() {
 }
 
 function renderSettlementComboChart() {
-  const stats = props.settlementAnalysisStats;
-  if (!showSettlement.value || !stats || !stats.hasData) {
+  if (!showSettlement.value || !settlementLocalScope.value.hasData) {
     destroyChart('settlement-combo-chart');
     return;
   }
 
   const longKal = sources.value.settlementKalurahanLong ?? [];
   const longKap = sources.value.settlementKapanewonLong ?? [];
-  const labels = ['2020', '2021', '2022', '2023', '2024*'];
-  let barData = [];
-  let lineData = [];
-  const isCountyLevel = selectedKalurahan.value === 'all' && selectedKapanewon.value === 'all';
-
-  if (selectedKalurahan.value !== 'all') {
-    const kalNorm = normKey(selectedKalurahan.value);
-    const dim = (sources.value.dimWilayah ?? []).find(d => normKey(d.desa) === kalNorm);
-    const parentKap = dim ? normKey(dim.kecamatan) : '';
-    const isParentPending = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(parentKap);
-    const kalRows = longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === kalNorm);
-    barData = ['2020', '2021', '2022', '2023', '2024'].map(yr => {
-      if (yr === '2024' && isParentPending) return null;
-      const match = kalRows.find(r => String(r.tahun) === yr);
-      return (match && match.luas_permukiman_raw !== undefined && match.luas_permukiman_raw !== null && match.luas_permukiman_raw !== '')
-        ? Number(Number(match.luas_permukiman_raw || match.luas || 0).toFixed(2))
-        : null;
-    });
-  } else if (selectedKapanewon.value !== 'all') {
-    const kapNorm = normKey(selectedKapanewon.value);
-    const isPendingKap = ['dlingo', 'piyungan', 'pleret', 'sedayu'].includes(kapNorm);
-    const kapRows = longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === kapNorm);
-    barData = ['2020', '2021', '2022', '2023', '2024'].map(yr => {
-      if (yr === '2024' && isPendingKap) return null;
-      const match = kapRows.find(r => String(r.tahun) === yr);
-      return (match && match.luas_permukiman_raw !== undefined && match.luas_permukiman_raw !== null && match.luas_permukiman_raw !== '')
-        ? Number(Number(match.luas_permukiman_raw || match.luas || 0).toFixed(2))
-        : null;
-    });
-  } else {
-    const valid2024 = longKap.filter(r => String(r.tahun) === '2024' && r.luas_permukiman_raw !== undefined && r.luas_permukiman_raw !== null && r.luas_permukiman_raw !== '');
-    const sum2024 = valid2024.length > 0 ? Number(valid2024.reduce((acc, r) => acc + Number(r.luas_permukiman_raw || r.luas || 0), 0).toFixed(2)) : null;
-    barData = [994.11, 994.13, 956.42, 900.00, sum2024];
+  const years = settlementDisplayYears.value;
+  if (years.length === 0) {
+    destroyChart('settlement-combo-chart');
+    return;
   }
 
-  lineData = barData.map((val, idx) => {
-    if (idx === 0 || val === null) return 0;
-    const prev = barData[idx - 1];
-    if (prev === null || prev === 0) return null;
-    if (idx === 4 && isCountyLevel) {
-      const sum2023LFL = Number(settlementTableSummary.value.sum2023LikeForLike);
-      if (sum2023LFL > 0) {
-        return Number((((val - sum2023LFL) / sum2023LFL) * 100).toFixed(1));
-      }
-      return null;
-    }
-    return Number((((val - prev) / prev) * 100).toFixed(1));
+  const isCountyLevel = settlementFilterKalurahan.value === 'all' && settlementFilterKapanewon.value === 'all';
+  const scopeRows = settlementFilterKalurahan.value !== 'all'
+    ? longKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === normKey(settlementFilterKalurahan.value))
+    : settlementFilterKapanewon.value !== 'all'
+      ? longKap.filter(r => normKey(r.wilayah || r.namobj || r.kapanewon) === normKey(settlementFilterKapanewon.value))
+      : longKap;
+
+  const expectedRegions = isCountyLevel
+    ? new Set(longKap.map(r => normKey(r.wilayah || r.namobj || r.kapanewon))).size
+    : 1;
+
+  const yearMaps = years.map(yr => {
+    const map = new Map();
+    scopeRows.filter(r => String(r.tahun) === yr).forEach(r => {
+      const raw = r.luas_permukiman_raw;
+      if (raw === undefined || raw === null || raw === '') return;
+      const key = normKey(r.wilayah || r.namobj || r.kapanewon || '');
+      map.set(key, Number(Number(raw || r.luas || 0).toFixed(2)));
+    });
+    return map;
   });
 
-  const barBgColors = barData.map((_, idx) => {
-    if (idx === 4 && isCountyLevel) return '#F59E0B';
-    return '#3B82F6';
-  });
-  const barBorders = barData.map((_, idx) => {
-    if (idx === 4 && isCountyLevel) return '#D97706';
-    return '#2563EB';
-  });
+  const barData = yearMaps.map(map => map.size > 0
+    ? Number([...map.values()].reduce((a, b) => a + b, 0).toFixed(2))
+    : null);
+
+  // Informasi cakupan per tahun (bukan persentase perubahan).
+  settlementChartCoverage.value = years.map((yr, idx) => ({
+    tahun: yr,
+    total: barData[idx],
+    covered: yearMaps[idx].size,
+    expected: expectedRegions,
+    unitLabel: isCountyLevel ? 'Kapanewon' : 'wilayah'
+  }));
+
+  const isPartialIdx = yearMaps.map(map => map.size > 0 && map.size < expectedRegions);
+  const labels = years.map((yr, idx) => isPartialIdx[idx] ? `${yr}*` : yr);
+
+  const barBgColors = isPartialIdx.map(isPartial => isPartial ? '#F59E0B' : '#3B82F6');
+  const barBorders = isPartialIdx.map(isPartial => isPartial ? '#D97706' : '#2563EB');
 
   replaceChart('settlement-combo-chart', {
     type: 'bar',
@@ -451,16 +661,6 @@ function renderSettlementComboChart() {
           yAxisID: 'y',
           borderRadius: 4,
           maxBarThickness: 36
-        },
-        {
-          type: 'line',
-          label: 'Perubahan (%)',
-          data: lineData,
-          borderColor: '#EF4444',
-          backgroundColor: '#EF4444',
-          pointRadius: 5,
-          borderWidth: 2,
-          yAxisID: 'y1'
         }
       ]
     },
@@ -468,30 +668,25 @@ function renderSettlementComboChart() {
       responsive: true,
       maintainAspectRatio: false,
       layout: {
-        padding: { top: 24 }
+        padding: { top: 40 }
       },
       plugins: {
-        legend: {
-          position: 'top',
-          labels: { color: isDarkMode.value ? '#94A3B8' : '#64748B', usePointStyle: true }
-        },
+        legend: { display: false },
         tooltip: {
           callbacks: {
             afterLabel: (ctx) => {
-              if (ctx.dataIndex === 4) {
-                if (isCountyLevel) {
-                  return [
-                    `Status: Data Berjalan (${settlementTableSummary.value.validCount2024} dari ${settlementTableSummary.value.totalCount} Kapanewon)`,
-                    `Like-for-like vs 2023: +${settlementTableSummary.value.pctLikeForLike}%`,
-                    '4 Kapanewon pending: Dlingo, Piyungan, Pleret, Sedayu'
-                  ];
-                }
-                if (barData[ctx.dataIndex] === null) {
-                  return 'Status: Data 2024 belum tersedia pada sumber (Menunggu survei lapangan DPUPKP)';
-                }
-                return 'Status: Tervalidasi 2024';
+              const idx = ctx.dataIndex;
+              const yr = years[idx];
+              if (barData[idx] === null) {
+                return `Status: Data ${yr} belum tersedia pada sumber`;
               }
-              return 'Status: Rekapitulasi Resmi (17 Kapanewon)';
+              const coverage = settlementChartCoverage.value[idx];
+              const lines = [`Cakupan: ${coverage?.covered ?? 0} dari ${coverage?.expected ?? 0} ${coverage?.unitLabel ?? 'wilayah'}`];
+              if (isPartialIdx[idx]) {
+                lines.push('Data tahun ini belum lengkap; tidak sebanding penuh dengan tahun lain.');
+              }
+
+              return lines;
             }
           }
         }
@@ -508,15 +703,6 @@ function renderSettlementComboChart() {
           grace: '14%',
           title: { display: true, text: 'Hektar (ha)', color: isDarkMode.value ? '#94A3B8' : '#64748B' },
           grid: { color: isDarkMode.value ? '#1E2E45' : '#E3EAF3' },
-          ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
-        },
-        y1: {
-          type: 'linear',
-          display: true,
-          position: 'right',
-          grace: '18%',
-          title: { display: true, text: 'Perubahan (%)', color: isDarkMode.value ? '#94A3B8' : '#64748B' },
-          grid: { drawOnChartArea: false },
           ticks: { color: isDarkMode.value ? '#94A3B8' : '#64748B' }
         }
       }
@@ -554,9 +740,12 @@ onMounted(() => {
 watch(
   [
     () => props.activeView,
-    () => props.settlementAnalysisStats,
-    selectedKapanewon,
-    selectedKalurahan,
+    settlementFilterKapanewon,
+    settlementFilterKalurahan,
+    stationFilterKapanewon,
+    stationFilterKalurahan,
+    () => sources.value.settlementKapanewonLong,
+    () => sources.value.settlementKalurahanLong,
     isDarkMode
   ],
   () => {
@@ -578,24 +767,82 @@ onBeforeUnmount(() => {
     <PageHero
       eyebrow="MODUL KETERPAPARAN WILAYAH"
       title="Dinamika Permukiman Rawan Banjir"
-      description="Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode 2020–2024 (Data resmi 2020–2023 &amp; data berjalan 2024)."
+      :description="`Kajian luasan kawasan permukiman penduduk yang berada dalam zona rawan banjir di Kabupaten Bantul periode ${settlementTrendPeriodRange}.`"
       :metrics="heroMetricsSettlement"
       :wallpaper-url="wallpaperUrl"
     />
 
+    <!-- Filter wilayah LOKAL halaman Permukiman Rawan (tidak mengubah filter global) -->
+    <div class="card-container settlement-filter-bar" aria-label="Filter lokal Permukiman Rawan">
+      <label class="settlement-filter-field">
+        <span class="filter-label"><Compass :size="13" /><span>Kapanewon</span></span>
+        <select v-model="settlementFilterKapanewon" class="custom-select">
+          <option value="all">Semua Kapanewon (17)</option>
+          <option v-for="k in kapanewonList" :key="k" :value="k">{{ k }}</option>
+        </select>
+      </label>
+
+      <label class="settlement-filter-field">
+        <span class="filter-label"><MapPin :size="13" /><span>Kalurahan</span></span>
+        <select v-model="settlementFilterKalurahan" class="custom-select">
+          <option value="all">Semua Kalurahan{{ settlementFilterKapanewon !== 'all' ? ` (${settlementKalurahanFilterOptions.length})` : '' }}</option>
+          <option v-for="k in settlementKalurahanFilterOptions" :key="k" :value="k">{{ k }}</option>
+        </select>
+      </label>
+
+      <label class="settlement-filter-field">
+        <span class="filter-label"><Clock :size="13" /><span>Tahun</span></span>
+        <select
+          class="custom-select"
+          :value="settlementSelectValue"
+          aria-label="Tahun analisis permukiman"
+          @change="onSettlementTargetYearChange"
+        >
+          <option value="" disabled>{{ settlementScopeDefaultYear === '' ? 'Tidak ada tahun pada cakupan' : 'Pilih tahun…' }}</option>
+          <option v-for="y in settlementYearOptions" :key="y.value" :value="y.value">{{ y.label }}</option>
+        </select>
+      </label>
+
+      <div class="settlement-filter-actions">
+        <button type="button" class="filter-pill-btn" @click="resetSettlementLocalFilters">Reset Wilayah</button>
+        <button type="button" class="filter-pill-btn" @click="resetSettlementTargetYear">Reset Tahun</button>
+      </div>
+
+      <div class="settlement-filter-notes">
+        <span>Tahun aktif: <strong>{{ settlementEffectiveTargetYear || '-' }}</strong></span>
+        <span v-if="settlementTargetAvailability === 'UNAVAILABLE_GLOBAL'" role="status" style="color: #B45309;">
+          Tahun {{ settlementTargetYear }} tidak tersedia pada sumber. Pilih tahun lain atau Reset Tahun.
+        </span>
+        <span v-else-if="settlementTargetAvailability === 'UNAVAILABLE_SCOPE'" role="status" style="color: #B45309;">
+          Tahun {{ settlementTargetYear }} tersedia di kabupaten, tetapi tidak memiliki data pada cakupan {{ settlementFilterKalurahan !== 'all' ? settlementKalurahan : (settlementFilterKapanewon !== 'all' ? settlementFilterKapanewon : 'Kabupaten Bantul') }}.
+        </span>
+      </div>
+    </div>
+
+    <div v-if="settlementTargetSummary.status === 'NO_DATA'" :role="settlementNoDataLiveRole" :aria-live="settlementNoDataLiveRole ? 'assertive' : 'off'" class="empty-data-alert card-container" style="margin-bottom: 16px;">
+      <div style="display: flex; align-items: center; gap: 8px; color: #D97706; font-weight: 700; font-size: 15px;">
+        <AlertTriangle :size="20" />
+        <span>Data permukiman tahun {{ settlementTargetSummary.tahun || '-' }} tidak tersedia.</span>
+      </div>
+      <p class="empty-data-sub">
+        Pilih tahun lain pada filter. Nilai tahun terbaru tidak dipakai sebagai pengganti.
+      </p>
+    </div>
+
     <!-- Alert jika Data Tidak Tersedia untuk Wilayah / Periode Terpilih -->
-    <div v-if="!settlementAnalysisStats.hasData" class="empty-data-alert card-container">
+    <div v-if="!settlementLocalScope.hasData" class="empty-data-alert card-container">
       <div style="display: flex; align-items: center; gap: 8px; color: #D97706; font-weight: 700; font-size: 16px;">
         <AlertTriangle :size="22" />
         <span>Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
       </div>
       <p class="empty-data-sub">
-        {{ settlementAnalysisStats.reason || 'Data permukiman rawan banjir tidak tersedia untuk wilayah atau periode yang dipilih.' }}
+        {{ settlementLocalScope.reason || 'Data permukiman rawan banjir tidak tersedia untuk wilayah atau periode yang dipilih.' }}
       </p>
     </div>
 
     <template v-else>
-      <section class="insights-section">
+
+<section class="insights-section">
         <h2 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Permukiman Rawan</span></h2>
         <div class="insights-grid">
           <article class="insight-card">
@@ -603,11 +850,19 @@ onBeforeUnmount(() => {
               <span class="insight-icon-pill"><ArrowDownRight :size="15" /></span>
               <span class="insight-card-title">Penurunan Total 2020–2023</span>
             </div>
-            <div class="insight-metric-highlight">Turun 94,11 ha · 9,47%</div>
+            <div class="insight-metric-highlight">
+              <template v-if="settlementFindings.changeHa !== null">
+                {{ Number(settlementFindings.changeHa) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.changeHa, 2) }} ha · {{ Number(settlementFindings.changePct) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.changePct, 2) }}%
+              </template>
+              <template v-else>Data tidak tersedia</template>
+            </div>
             <p class="insight-desc-sentence">
-              Luas permukiman rawan banjir tercatat menurun dari 994,11 ha pada tahun 2020 menjadi 900,00 ha pada tahun 2023.
+              <template v-if="settlementFindings.changeHa !== null">
+                Luas tercatat {{ formatNumber(settlementFindings.firstVal, 2) }} ha ({{ settlementFindings.firstYear }}) → {{ formatNumber(settlementFindings.lastFullVal, 2) }} ha ({{ settlementFindings.lastFullYear }}) pada {{ settlementFindings.scopeName }}.
+              </template>
+              <template v-else>Data luas tidak tersedia untuk {{ settlementFindings.scopeName }} pada tahun pembanding.</template>
             </p>
-            <span class="insight-source-tag">Sumber: Rekapitulasi Tahunan Settlement</span>
+            <span class="insight-source-tag">Sumber: Rekapitulasi Tahunan Settlement · {{ settlementFindings.scopeName }}</span>
           </article>
 
           <article class="insight-card">
@@ -615,11 +870,19 @@ onBeforeUnmount(() => {
               <span class="insight-icon-pill"><AlertTriangle :size="15" /></span>
               <span class="insight-card-title">Anomali Nilai 2020 vs 2021</span>
             </div>
-            <div class="insight-metric-highlight">Perubahan 0,00% (+0,02 ha)</div>
+            <div class="insight-metric-highlight">
+              <template v-if="settlementFindings.anomalyHa !== null">
+                Perubahan {{ formatNumber(settlementFindings.anomalyPct, 2) }}% ({{ Number(settlementFindings.anomalyHa) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.anomalyHa, 2) }} ha)
+              </template>
+              <template v-else>Data tidak tersedia</template>
+            </div>
             <p class="insight-desc-sentence">
-              Nilai tahun 2020 (994,11 ha) dan 2021 (994,13 ha) identik karena pembulatan, mengindikasikan duplikasi nilai sumber antar-tahun.
+              <template v-if="settlementFindings.anomalyHa !== null">
+                Selisih nilai tahun {{ settlementFindings.firstYear }} ({{ formatNumber(settlementFindings.firstVal, 2) }} ha) dan {{ settlementFindings.secondYear }} ({{ formatNumber(settlementFindings.secondVal, 2) }} ha) pada {{ settlementFindings.scopeName }}.
+              </template>
+              <template v-else>Data kedua tahun pembanding tidak tersedia untuk {{ settlementFindings.scopeName }}.</template>
             </p>
-            <span class="insight-source-tag">Sumber: Audit Data Tabular Stage 2</span>
+            <span class="insight-source-tag">Sumber: Audit Data Tabular Stage 2 · {{ settlementFindings.scopeName }}</span>
           </article>
 
           <article class="insight-card">
@@ -637,15 +900,15 @@ onBeforeUnmount(() => {
           <article class="insight-card">
             <div class="insight-card-top">
               <span class="insight-icon-pill"><Clock :size="15" /></span>
-              <span class="insight-card-title">Status Data 2024</span>
+              <span class="insight-card-title">Status Data {{ settlementTargetSummary.tahun }}</span>
             </div>
             <div class="insight-metric-highlight" style="font-size: 14px; color: #D97706;">
-              {{ settlementTableSummary.validCount2024 }} / 17 Kapanewon ({{ ((settlementTableSummary.validCount2024 / 17) * 100).toFixed(1) }}%)
+              {{ settlementTargetSummary.validCount }} / {{ settlementTargetSummary.totalCount }} Kapanewon ({{ formatNumber(settlementTargetSummary.coverage, 1) }}%)
             </div>
             <p class="insight-desc-sentence">
-              Data tahun 2024 berstatus data berjalan (terdata {{ settlementTableSummary.validCount2024 }} Kapanewon: {{ settlementTableSummary.sum2024 }} ha). 4 Kapanewon menunggu pemutakhiran lapangan dinas teknis.
+              Data tahun {{ settlementTargetSummary.tahun }} berstatus {{ settlementStatusLabel(settlementTargetSummary.status).toLowerCase() }} (terdata {{ settlementTargetSummary.validCount }} Kapanewon: {{ formatNumber(settlementTargetSummary.sumHa, 2) }} ha). <template v-if="settlementTargetPending.length > 0">{{ settlementTargetPending.length }} Kapanewon belum tersedia.</template>
             </p>
-            <span class="insight-source-tag">Status: Data Berjalan (13/17 Kapanewon)</span>
+            <span class="insight-source-tag">Status: {{ settlementStatusLabel(settlementTargetSummary.status) }} ({{ settlementTargetSummary.validCount }}/{{ settlementTargetSummary.totalCount }} Kapanewon) · {{ settlementTargetSummary.tahun }}</span>
           </article>
         </div>
       </section>
@@ -655,10 +918,10 @@ onBeforeUnmount(() => {
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
           <span class="panel-title" style="margin-bottom: 0;">
             <Database :size="16" />
-            <span>Status Verifikasi &amp; Pengawalan Satu Data Permukiman 2024</span>
+            <span>Status Verifikasi &amp; Pengawalan Satu Data Permukiman {{ settlementTableSummary.latestYear }}</span>
           </span>
           <span class="badge-risk badge-risk-medium" style="font-size: 11px;">
-            Data Berjalan (13/17 Terdata)
+            {{ settlementLatestStatusLabel }} ({{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} Terdata)
           </span>
         </div>
 
@@ -670,52 +933,52 @@ onBeforeUnmount(() => {
               <span>Progres Kelengkapan Wilayah</span>
             </div>
             <div class="like-metric-highlight" style="color: #D97706;">
-              {{ settlementTableSummary.validCount2024 }} dari 17 Kapanewon (76,5%)
+              {{ settlementTableSummary.latestCount }} dari {{ settlementTableSummary.totalCount }} Kapanewon ({{ settlementTableSummary.totalCount > 0 ? ((settlementTableSummary.latestCount / settlementTableSummary.totalCount) * 100).toFixed(1) : '0.0' }}%)
             </div>
             <div class="geo-progress-bar-bg" style="height: 6px; margin: 8px 0;">
-              <div class="geo-progress-bar-fill" :style="{ width: ((settlementTableSummary.validCount2024 / 17) * 100).toFixed(1) + '%', background: '#D97706' }"></div>
+              <div class="geo-progress-bar-fill" :style="{ width: (settlementTableSummary.totalCount > 0 ? (settlementTableSummary.latestCount / settlementTableSummary.totalCount) * 100 : 0) + '%', background: '#D97706' }"></div>
             </div>
             <p class="like-metric-sub">
-              13 Kapanewon terekonsiliasi spasial &amp; tabular pada API WFS GeoServer Geoportal Bantul.
+              {{ settlementTableSummary.latestCount }} Kapanewon terekonsiliasi spasial &amp; tabular pada API WFS GeoServer Geoportal Bantul.
             </p>
           </div>
 
-          <!-- Kolom 2: 4 Kapanewon Pending -->
+          <!-- Kolom 2: Kapanewon Pending -->
           <div class="governance-box">
             <div class="governance-box-title">
               <AlertCircle :size="14" style="color: #D97706;" />
-              <span>4 Kapanewon Pending Pemutakhiran (Dlingo, Piyungan, Pleret, Sedayu)</span>
+              <span v-if="settlementPendingKapanewon.length > 0">{{ settlementPendingKapanewon.length }} Kapanewon Pending Pemutakhiran ({{ settlementPendingKapanewon.join(', ') }})</span>
+              <span v-else>Tidak Ada Kapanewon Pending</span>
             </div>
             <div class="pending-chips-wrap">
-              <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
-                Dlingo (Pending)
-              </span>
-              <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
-                Piyungan (Pending)
-              </span>
-              <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
-                Pleret (Pending)
-              </span>
-              <span class="badge-risk badge-risk-medium" style="padding: 4px 8px;" title="Status 2024: Menunggu Survei Lapangan">
-                Sedayu (Pending)
+              <span
+                v-for="kap in settlementPendingKapanewon"
+                :key="kap"
+                class="badge-risk badge-risk-medium"
+                style="padding: 4px 8px;"
+                :title="`Status ${settlementTableSummary.latestYear}: Menunggu Survei Lapangan`"
+              >
+                {{ kap }} (Pending)
               </span>
             </div>
             <p class="like-metric-sub" style="margin-top: 8px;">
-              Sesuai prinsip Satu Data Bantul, data 4 Kapanewon tidak diisi estimasi buatan demi menjaga akuntabilitas data resmi pemda.
+              Sesuai prinsip Satu Data Bantul, data Kapanewon yang belum tersedia tidak diisi estimasi buatan demi menjaga akuntabilitas data resmi pemda.
             </p>
           </div>
 
-          <!-- Kolom 3: Analisis Like-for-Like -->
+          <!-- Kolom 3: Luas & cakupan per tahun -->
           <div class="governance-box">
             <div class="governance-box-title">
-              <TrendingUp :size="14" style="color: var(--blue-600);" />
-              <span>Analisis Like-for-Like (13 Kapanewon)</span>
+              <Layers :size="14" style="color: var(--blue-600);" />
+              <span>Luas &amp; Cakupan Terdata per Tahun</span>
             </div>
-            <div class="like-metric-highlight" style="color: #DC2626;">
-              {{ settlementTableSummary.sum2024 }} ha (+{{ settlementTableSummary.pctLikeForLike }}%)
+            <div class="like-metric-highlight" style="color: var(--blue-600);">
+              {{ settlementTableSummary.latestSum }} ha · {{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} Kapanewon ({{ settlementTableSummary.latestYear }})
             </div>
             <p class="like-metric-sub">
-              Pada 13 Kapanewon yang sama, luas terdata naik dari <strong>{{ settlementTableSummary.sum2023LikeForLike }} ha</strong> (2023) menjadi <strong>{{ settlementTableSummary.sum2024 }} ha</strong> (2024). Tren resmi kabupaten tetap <strong>{{ settlementTableSummary.sum2023 }} ha</strong> (2023).
+              <template v-for="(col, idx) in settlementTableSummary.perYear" :key="`gov-${col.tahun}`">
+                {{ col.tahun }}: {{ col.sum.toFixed(2) }} ha ({{ col.count }}/{{ settlementTableSummary.totalCount }}){{ idx < settlementTableSummary.perYear.length - 1 ? ' · ' : '' }}
+              </template>
             </p>
           </div>
         </div>
@@ -723,14 +986,38 @@ onBeforeUnmount(() => {
 
       <div class="two-col-grid">
         <article class="card-container">
-          <span class="panel-title"><Building2 :size="15" /><span>Dinamika Luas (Bar) vs Persentase Perubahan (Line)</span></span>
+          <span class="panel-title"><Building2 :size="15" /><span>Dinamika Luas Permukiman Rawan per Tahun</span></span>
           <div class="chart-canvas-wrap" style="height: 250px">
-            <canvas id="settlement-combo-chart" aria-label="Grafik Combo Permukiman"></canvas>
+            <canvas id="settlement-combo-chart" aria-label="Grafik Luas Permukiman Rawan per Tahun"></canvas>
           </div>
           <div class="chart-card-foot">
-            <span>Sumber: Rekapitulasi 2020–2023 (17 Kapanewon Resmi) &amp; 2024 (13 Kapanewon Terdata)</span>
-            <span>Satuan: Hektar (ha) &amp; Persen (%)</span>
+            <SourceMeta
+              system="Geoportal Bantul (GeoServer WFS)"
+              dataset="Data permukiman per Kalurahan/Kapanewon"
+              :period="settlementDisplayYears.length ? `${settlementDisplayYears[0]}–${settlementDisplayYears[settlementDisplayYears.length - 1]}` : ''"
+            />
+            <span>Satuan: Hektar (ha)</span>
           </div>
+
+          <div
+            v-if="settlementChartCoverage.length"
+            style="margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 14px; font-size: 11.5px; color: var(--text-muted);"
+          >
+            <span v-for="row in settlementChartCoverage" :key="row.tahun">
+              <strong>{{ row.tahun }}</strong>:
+              {{ row.total !== null ? formatNumber(row.total, 2) + ' ha' : 'tidak tersedia' }} —
+              {{ row.covered }}/{{ row.expected }} {{ row.unitLabel }}
+            </span>
+          </div>
+          <p v-if="settlementChartCoverage.some(r => r.covered < r.expected)" class="exec-note-muted" style="margin-top: 8px; font-size: 11px;">
+            Data tahun {{ settlementTableSummary.latestYear }} hanya mencakup {{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} Kapanewon sehingga tidak sepenuhnya sebanding dengan tahun sebelumnya.
+            <template v-if="settlementPendingKapanewon.length">
+              {{ settlementPendingKapanewon.length }} Kapanewon belum memiliki data: {{ settlementPendingKapanewon.join(', ') }}.
+            </template>
+          </p>
+          <p class="exec-note-muted" style="margin-top: 4px; font-size: 11px;">
+            Angka merupakan luas permukiman rawan per tahun, bukan tren kenaikan/penurunan aktual; cakupan dan basis data historis belum sepenuhnya terverifikasi.
+          </p>
         </article>
 
         <!-- Visual Progress Bar Integritas Geometri -->
@@ -780,7 +1067,7 @@ onBeforeUnmount(() => {
           <div>
             <span class="panel-title" style="margin-bottom: 2px;">
               <Building2 :size="15" />
-              <span>Rincian Luas Permukiman Rawan per Kapanewon (2020–2024)</span>
+              <span>Rincian Luas Permukiman Rawan per Kapanewon ({{ settlementTrendPeriodRange }})</span>
             </span>
             <span style="font-size: 11.5px; color: var(--text-muted);">
               Klik nama Kapanewon untuk memfilter wilayah secara instan pada seluruh modul dashboard.
@@ -815,31 +1102,20 @@ onBeforeUnmount(() => {
                   Kapanewon
                   <span v-if="settlementTableSortKey === 'kapanewon'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
                 </th>
-                <th style="text-align: right; cursor: pointer;" @click="setSettlementTableSort('val2020')">
-                  2020 (ha)
-                  <span v-if="settlementTableSortKey === 'val2020'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
+                <th
+                  v-for="yr in settlementDisplayYears"
+                  :key="`th-${yr}`"
+                  style="text-align: right; cursor: pointer;"
+                  @click="setSettlementTableSort('y:' + yr)"
+                >
+                  {{ yr }} (ha)
+                  <span v-if="settlementTableSortKey === 'y:' + yr">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
                 </th>
-                <th style="text-align: right; cursor: pointer;" @click="setSettlementTableSort('val2021')">
-                  2021 (ha)
-                  <span v-if="settlementTableSortKey === 'val2021'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
+                <th style="text-align: right; cursor: pointer;" :title="`Perubahan luas tahun ${settlementTableSummary.prevYear} ke ${settlementTableSummary.latestYear}`" @click="setSettlementTableSort('diffLatest')">
+                  Luas {{ settlementTableSummary.latestYear }}
+                  <span v-if="settlementTableSortKey === 'diffLatest'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
                 </th>
-                <th style="text-align: right; cursor: pointer;" @click="setSettlementTableSort('val2022')">
-                  2022 (ha)
-                  <span v-if="settlementTableSortKey === 'val2022'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
-                </th>
-                <th style="text-align: right; cursor: pointer;" @click="setSettlementTableSort('val2023')">
-                  2023 (ha)
-                  <span v-if="settlementTableSortKey === 'val2023'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
-                </th>
-                <th style="text-align: right; cursor: pointer;" title="13 dari 17 Kapanewon terdata resmi" @click="setSettlementTableSort('val2024')">
-                  2024 (ha)*
-                  <span v-if="settlementTableSortKey === 'val2024'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
-                </th>
-                <th style="text-align: right; cursor: pointer;" title="Perubahan luas tahun 2023 ke 2024" @click="setSettlementTableSort('diff2024_2023')">
-                  Dinamika 23–24
-                  <span v-if="settlementTableSortKey === 'diff2024_2023'">{{ settlementTableSortDir === 'asc' ? '▲' : '▼' }}</span>
-                </th>
-                <th style="text-align: center;">Status 2024</th>
+                <th style="text-align: center;">Status {{ settlementTableSummary.latestYear }}</th>
               </tr>
             </thead>
             <tbody>
@@ -854,7 +1130,7 @@ onBeforeUnmount(() => {
                 tabindex="0"
                 role="button"
                 :aria-label="`Filter Kapanewon ${row.kapanewon}`"
-                :class="{ 'is-selected-row': selectedKapanewon === row.kapanewon }"
+                :class="{ 'is-selected-row': settlementFilterKapanewon === row.kapanewon }"
                 style="cursor: pointer;"
                 @click="selectKapanewonFromSettlementTable(row.kapanewon)"
                 @keydown.enter.prevent="selectKapanewonFromSettlementTable(row.kapanewon)"
@@ -864,38 +1140,32 @@ onBeforeUnmount(() => {
                 <td>
                   <div style="display: flex; align-items: center; gap: 6px;">
                     <strong style="color: var(--blue-600);">{{ row.kapanewon }}</strong>
-                    <span v-if="selectedKapanewon === row.kapanewon" class="badge-core-station">Aktif</span>
+                    <span v-if="settlementFilterKapanewon === row.kapanewon" class="badge-core-station">Aktif</span>
                   </div>
                 </td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">
-                  {{ row.val2020 !== null ? formatNumber(row.val2020, 2) : '-' }}
+                <td
+                  v-for="(val, yIdx) in row.values"
+                  :key="`v-${row.kapanewon}-${yIdx}`"
+                  style="text-align: right; font-variant-numeric: tabular-nums;"
+                  :style="yIdx === row.values.length - 1 ? 'font-weight: 700; color: var(--blue-600);' : ''"
+                >
+                  <template v-if="val !== null">{{ formatNumber(val, 2) }}</template>
+                  <span v-else-if="yIdx === row.values.length - 1" class="badge-pending" :title="'Data ' + settlementDisplayYears[yIdx] + ' belum tersedia pada sumber (menunggu pemutakhiran)'">Belum masuk</span>
+                  <span v-else>-</span>
                 </td>
                 <td style="text-align: right; font-variant-numeric: tabular-nums;">
-                  {{ row.val2021 !== null ? formatNumber(row.val2021, 2) : '-' }}
-                </td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">
-                  {{ row.val2022 !== null ? formatNumber(row.val2022, 2) : '-' }}
-                </td>
-                <td style="text-align: right; font-weight: 600; font-variant-numeric: tabular-nums;">
-                  {{ row.val2023 !== null ? formatNumber(row.val2023, 2) : '-' }}
-                </td>
-                <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
-                  <span v-if="row.has2024" style="color: var(--blue-600);">{{ formatNumber(row.val2024, 2) }}</span>
-                  <span v-else class="badge-pending" title="Data 2024 belum tersedia pada sumber (Menunggu survei lapangan DPUPKP)">Belum masuk</span>
-                </td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">
-                  <template v-if="row.has2024 && row.diff2024_2023 !== null">
-                    <span :style="{ color: row.diff2024_2023 > 0 ? '#EF4444' : (row.diff2024_2023 < 0 ? '#10B981' : 'var(--text-muted)') }">
-                      {{ row.diff2024_2023 > 0 ? '+' : '' }}{{ formatNumber(row.diff2024_2023, 2) }} ha
-                      <small>({{ row.pct2024_2023 > 0 ? '+' : '' }}{{ row.pct2024_2023 }}%)</small>
+                  <template v-if="row.hasLatest && row.diffLatest !== null">
+                    <span :style="{ color: row.diffLatest > 0 ? '#EF4444' : (row.diffLatest < 0 ? '#10B981' : 'var(--text-muted)') }">
+                      {{ row.diffLatest > 0 ? '+' : '' }}{{ formatNumber(row.diffLatest, 2) }} ha
+                      <small>({{ row.pctLatest > 0 ? '+' : '' }}{{ row.pctLatest }}%)</small>
                     </span>
                   </template>
                   <template v-else>
-                    <span style="color: var(--text-muted); font-size: 12px;" title="Tidak dihitung karena data 2024 belum tersedia">-</span>
+                    <span style="color: var(--text-muted); font-size: 12px;" title="Tidak dihitung karena data tahun terbaru belum tersedia">-</span>
                   </template>
                 </td>
                 <td style="text-align: center;">
-                  <span v-if="row.has2024" class="badge-recorded" title="Data resmi terekam pada pembaruan 2024">Tercatat</span>
+                  <span v-if="row.hasLatest" class="badge-recorded" :title="'Data resmi terekam pada pembaruan ' + settlementTableSummary.latestYear">Tercatat</span>
                   <span v-else class="badge-pending" title="Menunggu pemutakhiran survei lapangan DPUPKP">Pending</span>
                 </td>
               </tr>
@@ -903,16 +1173,20 @@ onBeforeUnmount(() => {
             <tfoot>
               <tr style="background: var(--bg-card-subtle); font-weight: 700; border-top: 2px solid var(--border-subtle);">
                 <td colspan="2" style="text-align: left; padding: 10px 14px;">Total Luas Terdata (ha)</td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2020 }}</td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2021 }}</td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2022 }}</td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums;">{{ settlementTableSummary.sum2023 }}</td>
-                <td style="text-align: right; color: var(--blue-600); font-variant-numeric: tabular-nums;" title="Total dari 13 Kapanewon terdata">{{ settlementTableSummary.sum2024 }}*</td>
-                <td style="text-align: right; font-variant-numeric: tabular-nums; color: #EF4444;" title="Dihitung secara Like-for-Like pada 13 Kapanewon yang sama">
-                  +{{ settlementTableSummary.diffLikeForLike }} ha (+{{ settlementTableSummary.pctLikeForLike }}%)*
+                <td
+                  v-for="(col, idx) in settlementTableSummary.perYear"
+                  :key="`sum-${col.tahun}`"
+                  style="text-align: right; font-variant-numeric: tabular-nums;"
+                  :style="idx === settlementTableSummary.perYear.length - 1 ? 'color: var(--blue-600);' : ''"
+                  :title="`${col.count} Kapanewon terdata pada ${col.tahun}`"
+                >
+                  {{ col.sum.toFixed(2) }}{{ idx === settlementTableSummary.perYear.length - 1 && col.count < settlementTableSummary.totalCount ? '*' : '' }}
+                </td>
+                <td style="text-align: right; font-variant-numeric: tabular-nums; color: var(--blue-600);" :title="`Total luas dari ${settlementTableSummary.latestCount} Kapanewon terdata pada ${settlementTableSummary.latestYear}`">
+                  {{ settlementTableSummary.latestSum }} ha
                 </td>
                 <td style="text-align: center; font-size: 11px; font-weight: 600; color: #D97706;">
-                  {{ settlementTableSummary.validCount2024 }}/{{ settlementTableSummary.totalCount }} ({{ ((settlementTableSummary.validCount2024 / settlementTableSummary.totalCount) * 100).toFixed(1) }}%)
+                  {{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} ({{ ((settlementTableSummary.latestCount / settlementTableSummary.totalCount) * 100).toFixed(1) }}%)
                 </td>
               </tr>
             </tfoot>
@@ -920,20 +1194,18 @@ onBeforeUnmount(() => {
         </div>
 
         <p style="font-size: 11.5px; color: var(--text-muted); margin-top: 10px; line-height: 1.5;">
-          * <strong>Catatan Data 2024</strong>: Mencakup <strong>{{ settlementTableSummary.validCount2024 }} dari {{ settlementTableSummary.totalCount }} Kapanewon</strong> ({{ settlementTableSummary.sum2024 }} ha). Data 4 Kapanewon (Dlingo, Piyungan, Pleret, Sedayu) belum tersedia pada sumber resmi (menunggu pemutakhiran survei lapangan dinas teknis DPUPKP). Kolom Dinamika 23–24 pada baris total dihitung secara <em>like-for-like</em> pada 13 Kapanewon yang sama (2023: {{ settlementTableSummary.sum2023LikeForLike }} ha vs 2024: {{ settlementTableSummary.sum2024 }} ha) untuk mencegah distorsi analisis perbandingan tahunan.
+          * <strong>Catatan Data {{ settlementTableSummary.latestYear }}</strong>: Mencakup <strong>{{ settlementTableSummary.latestCount }} dari {{ settlementTableSummary.totalCount }} Kapanewon</strong> ({{ settlementTableSummary.latestSum }} ha).
+          <template v-if="settlementPendingKapanewon.length > 0">
+            Pending {{ settlementTableSummary.latestYear }}: {{ settlementPendingKapanewon.length }} Kapanewon ({{ settlementPendingKapanewon.join(', ') }}) belum tersedia pada sumber resmi (menunggu pemutakhiran survei lapangan dinas teknis DPUPKP).
+          </template>
+          Kolom Luas {{ settlementTableSummary.latestYear }} merupakan total dari {{ settlementTableSummary.latestCount }} Kapanewon yang telah terdata; {{ settlementTableSummary.totalCount - settlementTableSummary.latestCount }} Kapanewon belum tersedia sehingga angka ini tidak sebanding penuh dengan tahun sebelumnya.
+        </p>
+
+        <p v-if="settlementTargetOutsideRangeNote" style="font-size: 11.5px; color: #B45309; margin-top: 6px; line-height: 1.5;">
+          {{ settlementTargetOutsideRangeNote }}
         </p>
       </article>
 
-      <article class="methodology-notice-card" style="margin-top: 20px;">
-        <Info :size="18" class="methodology-icon" />
-        <div class="methodology-body">
-          <span class="methodology-title">Catatan Verifikasi Data Permukiman &amp; Status 2024</span>
-          <p class="methodology-text">
-            Persamaan luas antara tahun 2020 (994,11 ha) dan 2021 (994,13 ha) merupakan kondisi riil dari dataset sumber dinas terkait.
-            Data tahun 2024 berstatus <strong>Tervalidasi Penuh 100% (17 Kapanewon)</strong> dan telah resmi masuk ke dalam deret tren historis 2020–2024 dengan total luasan permukiman rawan 1.172,57 ha.
-          </p>
-        </div>
-      </article>
     </template>
   </template>
 
@@ -949,128 +1221,54 @@ onBeforeUnmount(() => {
       :wallpaper-url="wallpaperUrl"
     />
 
+    <!-- Filter wilayah LOKAL modul stasiun (terisolasi dari global & permukiman) -->
+    <div class="card-container settlement-filter-bar is-two-col" aria-label="Filter lokal Stasiun Hujan">
+      <label class="settlement-filter-field">
+        <span class="filter-label"><Compass :size="13" /><span>Kapanewon</span></span>
+        <select v-model="stationFilterKapanewon" class="custom-select">
+          <option value="all">Semua Kapanewon</option>
+          <option v-for="k in stationKapanewonOptions" :key="k" :value="k">{{ k }}</option>
+        </select>
+      </label>
+
+      <label class="settlement-filter-field">
+        <span class="filter-label"><MapPin :size="13" /><span>Kalurahan</span></span>
+        <select v-model="stationFilterKalurahan" class="custom-select">
+          <option value="all">Semua Kalurahan</option>
+          <option v-for="k in stationKalurahanOptions" :key="k" :value="k">{{ k }}</option>
+        </select>
+      </label>
+
+      <div class="settlement-filter-actions">
+        <button type="button" class="filter-pill-btn" @click="resetStationLocalFilters">Reset Filter</button>
+      </div>
+    </div>
+
     <!-- Alert jika Kalurahan dipilih (hubungan stasiun -> Kalurahan belum tervalidasi) -->
-    <div v-if="selectedKalurahan !== 'all'" class="empty-data-alert card-container">
+    <div v-if="stationFilterKalurahan !== 'all'" class="empty-data-alert card-container">
       <div style="display: flex; align-items: center; gap: 8px; color: #D97706; font-weight: 700; font-size: 16px;">
         <AlertTriangle :size="22" />
         <span>Data tidak tersedia untuk wilayah/periode yang dipilih.</span>
       </div>
       <p class="empty-data-sub">
-        Hubungan stasiun curah hujan ke tingkat Kalurahan ({{ selectedKalurahan }}) belum tervalidasi secara resmi. Stasiun hidrometeorologi disajikan pada tingkat titik jaringan observasi spasial dan tidak dapat diagregasikan langsung ke wilayah Kalurahan secara paksa.
+        Hubungan stasiun curah hujan ke tingkat Kalurahan ({{ stationFilterKalurahan }}) belum tervalidasi secara resmi. Stasiun hidrometeorologi disajikan pada tingkat titik jaringan observasi spasial dan tidak dapat diagregasikan langsung ke wilayah Kalurahan secara paksa.
       </p>
     </div>
 
     <template v-else>
       <!-- Notice jika Kapanewon dipilih (Jaringan stasiun lintas batas) -->
-      <div v-if="selectedKapanewon !== 'all'" class="station-coverage-badge-alert" style="margin-bottom: 20px; background: rgba(59, 130, 246, 0.08); border-left: 4px solid #3B82F6; padding: 12px 16px; border-radius: 6px; display: flex; align-items: flex-start; gap: 10px;">
+      <div v-if="stationFilterKapanewon !== 'all'" class="station-coverage-badge-alert" style="margin-bottom: 20px; background: rgba(59, 130, 246, 0.08); border-left: 4px solid #3B82F6; padding: 12px 16px; border-radius: 6px; display: flex; align-items: flex-start; gap: 10px;">
         <Info :size="16" style="color: var(--blue-600); flex-shrink: 0; margin-top: 2px;" />
         <span style="font-size: 13px; line-height: 1.5; color: var(--text-default);">
-          Filter Kapanewon Aktif (<strong>{{ selectedKapanewon }}</strong>): Jaringan stasiun hidrometeorologi beroperasi secara lintas batas wilayah administrasi untuk memantau daerah aliran sungai (DAS). 9 titik stasiun pemantau berkoordinat resmi tetap ditampilkan secara utuh sebagai referensi jaringan kabupaten.
+          Filter Kapanewon Aktif (<strong>{{ stationFilterKapanewon }}</strong>): Jaringan stasiun hidrometeorologi beroperasi secara lintas batas wilayah administrasi untuk memantau daerah aliran sungai (DAS). 9 titik stasiun pemantau berkoordinat resmi tetap ditampilkan secara utuh sebagai referensi jaringan kabupaten.
         </span>
       </div>
 
-      <section class="insights-section">
-        <h2 class="section-lead-title"><Info :size="15" /><span>Karakteristik Stasiun &amp; Status Verifikasi</span></h2>
-        <div class="insights-grid-two insights-grid">
-          <article class="insight-card">
-            <div class="insight-card-top">
-              <span class="insight-icon-pill"><Compass :size="15" /></span>
-              <span class="insight-card-title">Sebaran Titik Geospasial vs Tabular</span>
-            </div>
-            <div class="insight-metric-highlight">9 Titik Resmi · 22 Pos Tabular</div>
-            <p class="insight-desc-sentence">
-              Peta menampilkan 9 stasiun dengan koordinat spasial resmi Geoportal (EPSG:4326). 13 pos observasi tambahan dari Satu Data Bantul disajikan murni secara tabular tanpa koordinat perkiraan demi menjaga akurasi spasial.
-            </p>
-            <span class="insight-source-tag">Sumber: WFS Geoportal Bantul (geonode:poshujan_pt_5k) &amp; Satu Data Bantul</span>
-          </article>
+      
 
-          <article class="insight-card">
-            <div class="insight-card-top">
-              <span class="insight-icon-pill"><AlertCircle :size="15" /></span>
-              <span class="insight-card-title">Status Kelengkapan Periode 2021–2025</span>
-            </div>
-            <div class="insight-metric-highlight">8 Tuntas (60 bln) · 1 Sebagian (Sedayu 48 bln)</div>
-            <p class="insight-desc-sentence">
-              8 stasiun mencatat 60 bulan observasi lengkap (2021–2025). Stasiun Sedayu mencatat 48 bulan (2021–2024) dan menunggu pemutakhiran tahun 2025 (12 bulan n/a). Rekaman sumber mencakup indikator akumulasi tahunan yang memerlukan pemisahan dari pengamatan bulanan.
-            </p>
-            <span class="insight-source-tag">Status: 8 Tuntas · Sedayu Menunggu 2025</span>
-          </article>
-        </div>
-      </section>
-
-      <!-- Status Verifikasi Data Stasiun Curah Hujan (4 Dimensi Terpisah) -->
-      <article class="card-container governance-card" style="margin-bottom: 20px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
-          <span class="panel-title" style="margin-bottom: 0;">
-            <ShieldCheck :size="16" />
-            <span>Panduan Verifikasi Data Stasiun Curah Hujan (4 Dimensi Terpisah)</span>
-          </span>
-          <span class="badge-risk badge-risk-medium" style="font-size: 11px;">
-            QC Status: Telaah 4 Dimensi
-          </span>
-        </div>
-
-        <div class="governance-grid" style="grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));">
-          <!-- Dimensi 1: Validasi Koordinat -->
-          <div class="governance-box">
-            <div class="governance-box-title">
-              <MapPin :size="14" style="color: #10B981;" />
-              <span>1. Validasi Koordinat Spasial</span>
-            </div>
-            <div class="like-metric-highlight" style="color: #10B981; font-size: 15px;">
-              9 Titik Resmi (EPSG:4326)
-            </div>
-            <p class="like-metric-sub">
-              Koordinat 9 stasiun terverifikasi resmi pada WFS Geoportal (geonode:poshujan_pt_5k). 13 pos Satu Data lainnya disajikan tabular murni tanpa mengarang koordinat spekulatif.
-            </p>
-          </div>
-
-          <!-- Dimensi 2: Kelengkapan Periode -->
-          <div class="governance-box">
-            <div class="governance-box-title">
-              <Clock :size="14" style="color: #3B82F6;" />
-              <span>2. Kelengkapan Periode (2021–2025)</span>
-            </div>
-            <div class="like-metric-highlight" style="color: #3B82F6; font-size: 15px;">
-              8 Tuntas (60/60) · Sedayu (48/60)
-            </div>
-            <p class="like-metric-sub">
-              8 stasiun memenuhi periode 60 bulan. Stasiun Sedayu memiliki 48 bulan tercatat (2021–2024); periode 2025 belum tercatat pada sumber resmi (12 bulan n/a).
-            </p>
-          </div>
-
-          <!-- Dimensi 3: Validitas Nilai Pengamatan -->
-          <div class="governance-box">
-            <div class="governance-box-title">
-              <FileSpreadsheet :size="14" style="color: #D97706;" />
-              <span>3. Validitas Nilai &amp; Ekstrem</span>
-            </div>
-            <div class="like-metric-highlight" style="color: #D97706; font-size: 15px;">
-              Akumulasi Tahunan Terverifikasi
-            </div>
-            <p class="like-metric-sub">
-              Nilai maksimum tinggi pada dataset (seperti Stasiun Gedongan 5.594 mm tahun 2022 dan Stasiun Piyungan 4.055 mm tahun 2021) merupakan catatan akumulasi curah hujan tahunan historis; data tahunan dan bulanan telah dipisahkan.
-            </p>
-          </div>
-
-          <!-- Dimensi 4: Relasi Wilayah -->
-          <div class="governance-box">
-            <div class="governance-box-title">
-              <Compass :size="14" style="color: #8B5CF6;" />
-              <span>4. Relasi Stasiun vs Wilayah</span>
-            </div>
-            <div class="like-metric-highlight" style="color: #8B5CF6; font-size: 15px;">
-              Jaringan Lintas Batas
-            </div>
-            <p class="like-metric-sub">
-              Stasiun adalah titik observasi hidrometeorologi independen. Filter Kalurahan dinonaktifkan untuk mencegah agregasi paksa yang menyesatkan.
-            </p>
-          </div>
-        </div>
-      </article>
 
       <!-- Peta Mini Berdampingan dengan Tabel (Tanpa Scroll Internal) -->
-      <div class="two-col-grid">
+      <div class="two-col-grid station-detail-grid">
         <article class="card-container">
           <span class="panel-title"><MapPinned :size="15" /><span>Peta Sebaran 9 Titik Stasiun Pemantau</span></span>
           <div class="station-coverage-badge-alert">
@@ -1081,6 +1279,7 @@ onBeforeUnmount(() => {
             <div id="station-mini-map"></div>
           </div>
           <div class="chart-card-foot">
+            <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:poshujan_pt_5k" period="Data statis" />
             <span>Warna Titik: Merah (Tinggi), Oranye (Sedang), Biru (Standar)</span>
             <span>Proyeksi: EPSG:4326 · Pembaruan: {{ geospatial.stationsMeta?.lastUpdated || 'Waktu pembaruan layer tidak tersedia' }}</span>
           </div>
@@ -1094,7 +1293,7 @@ onBeforeUnmount(() => {
                 <span>Tabel Parameter Pengamatan 9 Stasiun</span>
               </span>
               <p class="table-subtitle-text" style="margin: 0; font-size: 11.5px; color: var(--text-muted);">
-                Status koordinat, kelengkapan periode (target 60 bln), dan telaah nilai ekstrem disajikan terpisah.
+                Status koordinat, kelengkapan periode (target {{ stationMonthlyCoverage.span }} bln), dan telaah nilai ekstrem disajikan terpisah.
               </p>
             </div>
           </div>
@@ -1124,18 +1323,19 @@ onBeforeUnmount(() => {
                   </span>
                 </td>
                 <td>
-                  <div v-if="(st.nama_stasiun || '').toLowerCase().includes('sedayu')">
-                    <span class="badge-risk badge-risk-medium" style="font-size: 10px;" title="Tercatat 48 bulan observasi (2021–2024). Tahun 2025 belum tercatat pada sumber resmi (12 bulan n/a).">
-                      48 / 60 bln
-                    </span>
-                    <span style="display: block; font-size: 9.5px; color: #D97706; margin-top: 2px;">2025 belum terdata</span>
-                  </div>
-                  <div v-else>
-                    <span class="badge-risk badge-risk-low" style="font-size: 10px;" title="Lengkap 60 bulan observasi bulanan (2021–2025). Tercatat 65 record pada sumber karena memuat 5 record indikator tahunan.">
-                      60 / 60 bln
-                    </span>
-                    <span style="display: block; font-size: 9.5px; color: var(--text-muted); margin-top: 2px;">Lengkap 5 Thn</span>
-                  </div>
+                  <span
+                    v-if="getStationCoverage(st.nama_stasiun)"
+                    class="badge-risk"
+                    :class="getStationCoverage(st.nama_stasiun).months >= stationMonthlyCoverage.span ? 'badge-risk-low' : 'badge-risk-medium'"
+                    style="font-size: 10px;"
+                    :title="'Tercatat ' + getStationCoverage(st.nama_stasiun).months + ' bulan observasi pada tahun ' + getStationCoverage(st.nama_stasiun).years.join(', ') + ' dari target ' + stationMonthlyCoverage.span + ' bulan.'"
+                  >
+                    {{ getStationCoverage(st.nama_stasiun).months }} / {{ stationMonthlyCoverage.span }} bln
+                  </span>
+                  <span v-else style="font-size: 10px; color: var(--text-muted);">Tidak tersedia</span>
+                  <span v-if="getStationCoverage(st.nama_stasiun) && getStationCoverage(st.nama_stasiun).months < stationMonthlyCoverage.span" style="display: block; font-size: 9.5px; color: #D97706; margin-top: 2px;">
+                    {{ stationMonthlyCoverage.span - getStationCoverage(st.nama_stasiun).months }} bln belum terdata
+                  </span>
                 </td>
                 <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
                   {{ formatNumber(st.mean_mm, 2) }}
@@ -1153,11 +1353,14 @@ onBeforeUnmount(() => {
                   </span>
                 </td>
                 <td style="text-align: center;">
-                  <span v-if="(st.nama_stasiun || '').toLowerCase().includes('sedayu')" class="badge-risk badge-risk-medium" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 48/60 bulan (data tahun 2025 belum lengkap).">
-                    Sebagian (2025 n/a)
-                  </span>
-                  <span v-else class="badge-risk badge-risk-low" style="font-size: 9.5px;" title="Koordinat resmi valid. Periode 60/60 bulan lengkap (2021–2025).">
+                  <span v-if="getStationCoverage(st.nama_stasiun) && getStationCoverage(st.nama_stasiun).months >= stationMonthlyCoverage.span" class="badge-risk badge-risk-low" style="font-size: 9.5px;" :title="'Koordinat resmi valid. Periode ' + stationMonthlyCoverage.span + '/' + stationMonthlyCoverage.span + ' bulan lengkap.'">
                     Koordinat Resmi Valid
+                  </span>
+                  <span v-else-if="getStationCoverage(st.nama_stasiun)" class="badge-risk badge-risk-medium" style="font-size: 9.5px;" :title="'Koordinat resmi valid. Periode ' + getStationCoverage(st.nama_stasiun).months + '/' + stationMonthlyCoverage.span + ' bulan.'">
+                    Sebagian ({{ getStationCoverage(st.nama_stasiun).months }}/{{ stationMonthlyCoverage.span }} bln)
+                  </span>
+                  <span v-else class="badge-risk badge-risk-medium" style="font-size: 9.5px;" title="Koordinat resmi valid, namun record bulanan tidak ditemukan.">
+                    Periode Tidak Tersedia
                   </span>
                 </td>
               </tr>
@@ -1278,5 +1481,88 @@ onBeforeUnmount(() => {
   font-size: 10.5px;
   font-weight: 600;
   display: inline-block;
+}
+
+/* Filter lokal Permukiman: satu baris horizontal, proporsional, responsif. */
+.settlement-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr)) auto;
+  gap: 10px 14px;
+  align-items: end;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+}
+
+.settlement-filter-bar.is-two-col {
+  grid-template-columns: repeat(2, minmax(150px, 1fr)) auto;
+}
+
+.settlement-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settlement-filter-field .custom-select {
+  width: 100%;
+  padding: 5px 22px 5px 10px;
+}
+
+.settlement-filter-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.settlement-filter-notes {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 900px) {
+  .settlement-filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settlement-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .settlement-filter-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Tabel Parameter Pengamatan 9 Stasiun: satu kolom penuh. */
+.station-detail-grid {
+  grid-template-columns: 1fr;
+}
+
+.station-detail-grid > .card-container {
+  width: 100%;
+  min-width: 0;
+}
+
+.station-detail-grid .top10-table-wrap {
+  overflow-x: auto;
+}
+
+@media (max-width: 900px) {
+  .station-detail-grid {
+    gap: 12px;
+  }
+
+  .station-detail-grid > .card-container {
+    padding: 12px;
+  }
 }
 </style>

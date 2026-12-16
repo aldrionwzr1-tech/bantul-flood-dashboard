@@ -1,6 +1,0 @@
-﻿dataset,total_record,valid_numeric,missing_or_non_numeric,valid_pct,catatan
-rainfall_overall,1430,1064,366,74.41,Missing/placeholder tidak diubah menjadi 0.
-rainfall_tahunan,110,82,28,74.55,Analisis TAHUNAN dipisahkan.
-rainfall_bulanan,1320,982,338,74.39,Analisis BULANAN dipisahkan.
-risk_kapanewon,17,17,0,100.0,Skor risiko dipakai sebagai statistik deskriptif.
-settlement_kapanewon,153,81,72,52.94,Tren utama 2020–2023; 2024 dipisahkan untuk completeness.

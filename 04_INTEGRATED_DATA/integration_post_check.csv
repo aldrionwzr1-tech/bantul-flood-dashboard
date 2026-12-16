@@ -1,5 +1,0 @@
-﻿pemeriksaan,status,detail
-Rainfall tidak kehilangan record,LULUS,Input 1430; output 1430
-Risk bridge mempertahankan risk_record_id,LULUS,Input unique 249; bridge unique 249
-Kalurahan profile mempertahankan seluruh wilayah sumber,LULUS,Input 75; output 75
-Missing permukiman tidak diubah menjadi nol,LULUS,Nilai missing dipertahankan sebagai NaN

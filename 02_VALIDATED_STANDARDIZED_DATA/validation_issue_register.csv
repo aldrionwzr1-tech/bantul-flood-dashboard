@@ -1,8 +1,0 @@
-﻿ID,Dataset,Temuan,Status,Tindakan
-VAL-001,Curah Hujan,0 nilai masih belum dapat diparsing dengan aturan format yang tersedia.,VALIDATED,Seluruh nilai yang dapat dipastikan telah distandardisasi.
-VAL-002,Curah Hujan,Tidak ditemukan nilai curah hujan negatif.,VALIDATED,Tidak ada tindakan korektif.
-VAL-003,Curah Hujan,0 record bulanan tidak memiliki bulan.,VALIDATED,Bulan berhasil dipetakan dari field JSON/nama bulan.
-VAL-004,Tingkat Risiko Banjir,249 record dan 75 kode_desa unik; satu kode_desa dapat memiliki beberapa record.,VALIDATED,Pertahankan grain sumber dan buat risk_record_id. Agregasi tidak dilakukan pada tahap validasi.
-VAL-005,Permukiman Kapanewon,4 record tahun 2024 bernilai missing.,VALIDATED,Pertahankan sebagai missing; tidak diubah menjadi 0 karena tidak ada aturan sumber yang membenarkan konversi.
-VAL-006,Permukiman,Distribusi nilai tahun 2023 telah diperiksa.,VALIDATED,Nilai dipertahankan karena pola seragam saja tidak cukup untuk menyatakan data salah.
-VAL-007,Sebaran Stasiun + Curah Hujan,156 kombinasi metadata belum memiliki kandidat stasiun pada dataset lokasi.,VALIDATED,Simpan nama_stasiun terpetakan jika tersedia; dataset tanpa pasangan spasial tidak dipaksakan untuk JOIN.

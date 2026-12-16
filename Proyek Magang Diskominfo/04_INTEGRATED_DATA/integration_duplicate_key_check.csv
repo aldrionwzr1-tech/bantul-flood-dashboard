@@ -1,4 +1,0 @@
-﻿dataset,key,jumlah_baris,jumlah_key_unik,status
-dim_station,key_nama_stasiun,9,9,VALID
-integrated_kalurahan_profile,key_wilayah,75,75,VALID
-dim_wilayah,kode_desa,75,75,VALID

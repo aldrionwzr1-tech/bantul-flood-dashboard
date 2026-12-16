@@ -68,3 +68,16 @@ Untuk setiap sumber data eksternal, sistem menerapkan arsitektur pertahanan berl
    - Perintah `php artisan bantul:sync-rainfall` mengunduh data baru ke berkas `.tmp`.
    - File lama hanya digantikan jika berkas baru terbukti valid (`validatePayload`).
    - Jika endpoint Satu Data Bantul gagal merespons, snapshot lokal yang sudah ada **tetap dipertahankan** sehingga dashboard tidak kehilangan data historis.
+
+### 2.5 Portal HTML Satu Data (pelengkap 2026) — **NONAKTIF**
+
+1. **Status:** adapter tersedia di kode, tetapi `portal_rainfall_enabled=false` secara default dan **belum diaktifkan**.
+2. **Sumber:** halaman statistik Satu Data Bantul (`/search/detail?data_id=...&ryear=...`), **bukan API resmi**.
+3. **Penyimpanan:** tabel terpisah `portal_rainfall_fetches` dan `portal_rainfall_values` (belum dibuat di PostgreSQL produksi). Adapter **tidak menulis** ke `fact_curah_hujan`.
+4. **Penyajian:** hanya melalui `sources.portalRainfall` pada `/api/dashboard`, berlabel **“Portal HTML (bukan API resmi)”** dan selalu berstatus **PARTIAL**.
+5. **Batasan:**
+   - Tidak dipakai untuk IDW/interpolasi maupun statistik tahunan resmi.
+   - Tidak menimpa data API resmi.
+   - Hanya fetch dengan struktur VALID dan kalibrasi PASS yang disajikan.
+   - Bila tabel belum tersedia, API mengembalikan status `TABLE_UNAVAILABLE` tanpa error.
+6. **Prasyarat aktivasi dan prosedur penghentian:** lihat [`PORTAL_RAINFALL_ADAPTER.md`](../05_ANALYSIS/Dashboard/bantul-flood-dashboard/docs/PORTAL_RAINFALL_ADAPTER.md).

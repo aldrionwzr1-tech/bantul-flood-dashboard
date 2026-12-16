@@ -1,4 +1,0 @@
-﻿dataset,kolom,q1,q3,iqr,lower,upper,outlier_count
-rainfall,curah_hujan_eda,22.2,352.25,330.05,-472.87500000000006,847.325,88
-risk_kapanewon,risk_score_eda,1.5,2.3,0.7999999999999998,0.30000000000000027,3.4999999999999996,0
-settlement_kapanewon,nilai_eda,22.64,96.0,73.36,-87.39999999999999,206.04,4

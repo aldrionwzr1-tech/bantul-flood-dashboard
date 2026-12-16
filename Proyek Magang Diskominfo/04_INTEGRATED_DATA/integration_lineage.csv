@@ -1,8 +1,0 @@
-﻿lineage_id,input,output,transformasi,aturan
-INT-001,rainfall_master_validated + sebaran_stasiun_validated,integrated_rainfall_station.csv,LEFT JOIN key_nama_stasiun,Unmatched dipertahankan; key stasiun ambigu tidak dipasangkan
-INT-002,tingkat_risiko_banjir_validated + permukiman_kalurahan_validated,integrated_risk_settlement_bridge.csv,Bridge nama wilayah ter-normalisasi,risk_record_id dipertahankan; key ambigu tidak dipasangkan
-INT-003,tingkat_risiko_banjir_validated + permukiman_kapanewon_validated,integrated_risk_kapanewon_bridge.csv,Bridge nama kecamatan ter-normalisasi,Tidak dianggap sebagai kode resmi
-INT-004,permukiman_kalurahan_validated,settlement_kalurahan_long.csv,Wide-to-long tahun,Missing dipertahankan
-INT-005,permukiman_kapanewon_validated,settlement_kapanewon_long.csv,Wide-to-long tahun,Missing dipertahankan
-INT-006,tingkat_risiko_banjir_validated,dim_wilayah.csv,Deduplicate referensi wilayah,Sumber referensi berasal dari data risiko
-INT-007,seluruh output integrasi,integration_*_check.csv,Post-integration validation,Tidak mengubah nilai sumber

@@ -1,6 +1,0 @@
-Area,Status,Catatan
-Geospatial Risk,Terbatas,"Geometry valid tersedia, tetapi CRS sumber belum terkonfirmasi; layer tidak dipaksakan ke peta."
-Settlement Kalurahan,Partial,Data tabular 2023 lengkap; geometry spasial belum lengkap pada sumber.
-Settlement Kapanewon,Partial,Data tabular 2023 lengkap; geometry spasial belum lengkap pada sumber.
-Rainfall → Wilayah,Estimasi eksploratif (IDW),Estimasi IDW pangkat 2 pada titik representatif wilayah dari 9 lokasi stasiun hujan terhubung; bukan observasi langsung atau rerata areal tervalidasi. Lima Kalurahan memakai proxy titik Kapanewon karena geometri sumber tidak tersedia.
-Prediction,Tidak dilakukan,"Project merupakan Flood Intelligence/analytics, bukan model prediksi kejadian banjir."

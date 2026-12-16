@@ -1,9 +1,0 @@
-﻿dataset,rows,columns,missing_cells,duplicate_rows
-rainfall,1430,21,4376,0
-kalurahan,75,29,502,0
-settlement_kalurahan,675,12,977,0
-settlement_kapanewon,153,12,225,0
-risk_kapanewon,17,12,0,0
-risk_class,63,4,0,0
-station_quality,286,7,312,0
-settlement_kapanewon_eda,68,14,68,0

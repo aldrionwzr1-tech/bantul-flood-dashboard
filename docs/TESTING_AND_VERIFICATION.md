@@ -3,6 +3,8 @@
 
 Dokumentasi ini mencantumkan bukti verifikasi aktual dari seluruh rangkaian pengujian unit, integrasi fitur, build aset frontend, dan pengujian asap (*smoke test*) reaktivitas antarmuka.
 
+> **CATATAN HISTORIS:** angka pengujian, durasi, dan hasil pada dokumen ini adalah snapshot saat penyusunan dan tidak diperbarui otomatis. Untuk hasil terbaru, jalankan ulang perintah pada §4. Status adapter Portal HTML 2026 ada pada [`PORTAL_RAINFALL_ADAPTER.md`](../05_ANALYSIS/Dashboard/bantul-flood-dashboard/docs/PORTAL_RAINFALL_ADAPTER.md).
+
 ---
 
 ## 1. Ringkasan Hasil Pengujian Terakhir
@@ -46,7 +48,7 @@ Dokumentasi ini mencantumkan bukti verifikasi aktual dari seluruh rangkaian peng
 1. **`Tests\Feature\DashboardDataTest` (1 test):**
    - Menguji endpoint `/api/dashboard` hanya menyajikan layer peta yang telah tervalidasi.
 2. **`Tests\Feature\DashboardFilterAuditTest` (5 tests):**
-   - Menguji cakupan tahun curah hujan (2021-2025) dan ketiadaan data tahun 2026.
+   - Menguji cakupan tahun curah hujan dan kesiapan 2026 (status kelengkapan FULL/PARTIAL), bukan melarang keberadaan 2026. Per audit 11 Des 2026, API resmi belum menyediakan 2026; adapter Portal HTML (nonaktif) tidak dihitung sebagai data resmi.
    - Menguji kelengkapan data permukiman 2024 (13 dari 17 Kapanewon) dan pencegahan *zero-fallback* wilayah missing (Dlingo, Piyungan, Pleret, Sedayu).
    - Menguji sifat dataset risiko banjir sebagai 249 poligon zona statis tanpa dimensi waktu tahunan.
    - Menguji konsistensi hierarki administratif 17 Kapanewon dan 75 Kalurahan.
@@ -106,7 +108,8 @@ public/build/assets/app-CUKx_Siw.js               251.56 kB │ gzip: 64.19 kB
 - **Skenario 3 (Aggregations & Fallbacks Verification):**
   - Memverifikasi nilai fallback baseline KPI Kalurahan (75) dan Settlement (900,0 ha) [PASS].
 - **Skenario 4 (Filter Pergantian Tahun 2020-2026):**
-  - Memverifikasi penanganan tahun 2026 (`"Data belum tersedia"`), 2024 parsial (13 dari 17 Kapanewon), dan 2023 [PASS].
+  - Memverifikasi penanganan tahun 2026 pada API resmi (`"Data belum tersedia"`), 2024 parsial (13 dari 17 Kapanewon), dan 2023 [PASS].
+  - Catatan 2026: bila sumber pelengkap Portal HTML aktif (saat ini **NONAKTIF**), tahun 2026 disajikan terpisah sebagai **PARTIAL**, bukan data resmi. Lihat `PORTAL_RAINFALL_ADAPTER.md`.
 - **Skenario 5 (Filter Wilayah & Hierarki Administrasi):**
   - Memverifikasi cascading Kapanewon ke Kalurahan dan auto-select parent Kapanewon saat Kalurahan dipilih [PASS].
 - **Skenario 6 (Reset Filter Consistency):**

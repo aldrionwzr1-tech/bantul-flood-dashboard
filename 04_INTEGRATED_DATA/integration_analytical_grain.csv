@@ -1,8 +1,0 @@
-﻿dataset_analitik,grain,fungsi,siap_eda
-integrated_kalurahan_profile.csv,1 baris = 1 kalurahan,Profil dasar wilayah kalurahan untuk EDA,YA
-settlement_kalurahan_long.csv,1 baris = 1 kalurahan x tahun,Analisis temporal luas permukiman rawan banjir,YA
-settlement_kapanewon_long.csv,1 baris = 1 kapanewon x tahun,Data sumber temporal; EDA utama menggunakan subset 2020-2023,YA - DENGAN FILTER PERIODE
-integrated_rainfall_station.csv,1 baris = 1 id_data x periode,Analisis curah hujan dan keterhubungan metadata stasiun,YA
-integrated_risk_settlement_bridge.csv,1 baris = 1 risk_record_id,Penelusuran record risiko ke wilayah; bukan grain agregat,YA - UNTUK TRACEABILITY
-integrated_risk_kapanewon_bridge.csv,1 baris = 1 risk_record_id,Penelusuran record risiko ke kapanewon; bukan grain agregat,YA - UNTUK TRACEABILITY
-risk_kapanewon_eda.csv,1 baris = 1 kapanewon,Ringkasan deskriptif risiko per kapanewon,YA

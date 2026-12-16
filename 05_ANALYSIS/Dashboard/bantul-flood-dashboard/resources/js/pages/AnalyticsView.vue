@@ -1844,56 +1844,25 @@ function onSelectIntegratedRow(item) {
     </div>
   </article>
 
-  <!-- 6. METODOLOGI DAN BATASAN INTEGRASI -->
-  <article class="card-container">
-    <span class="panel-title"><Info :size="15" /><span>Metodologi dan Batasan Integrasi Multi-Sektor</span></span>
-    <div class="methodology-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px;">
-      <div class="methodology-card" style="padding: 16px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-hover);">
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-          <CheckCircle2 :size="16" style="color: var(--blue-600);" />
-          <strong style="font-size: 13px;">Metodologi Integrasi Spasial &amp; Tabular</strong>
-        </div>
-        <ul style="font-size: 12px; color: var(--text-muted); line-height: 1.6; padding-left: 18px; margin: 0;">
-          <li><strong>Standardisasi Wilayah:</strong> Pemetaan toponimi nama Kalurahan &amp; Kapanewon mengacu pada master data <code>dim_wilayah</code> (75 Kalurahan resmi Kabupaten Bantul).</li>
-          <li><strong>Integrasi Multi-Layer:</strong> Penggabungan dataset spasial WFS risiko (249 zonasi mikro), interpolasi curah hujan stasiun valid tahun {{ idwYear || 'terbaru' }}, dan inventaris permukiman rawan kalurahan.</li>
-          <li><strong>Agregasi Representatif:</strong> Perhitungan nilai representatif indikator risiko per Kalurahan menggunakan nilai dominan zonasi dengan bobot luas keterpaparan.</li>
-        </ul>
-      </div>
-
-      <div class="methodology-card" style="padding: 16px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-hover);">
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-          <AlertTriangle :size="16" style="color: #FB8C00;" />
-          <strong style="font-size: 13px;">Batasan Teknis Integrasi</strong>
-        </div>
-        <ul style="font-size: 12px; color: var(--text-muted); line-height: 1.6; padding-left: 18px; margin: 0;">
-          <li><strong>Periode Curah Hujan:</strong> Observasi stasiun pemantau mencakup rentang {{ rainfallPeriodRange }}.</li>
-          <li><strong>Geometri Permukiman:</strong> 75 dari 75 Kalurahan (100%) memiliki poligon spasial valid dan terintegrasi utuh dari layanan WFS Geoportal.</li>
-          <li><strong>Klasifikasi QC_ONLY:</strong> Batas zonasi mikro risiko berstatus kontrol kualitas analitik dan tidak menggantikan batas peta administrasi resmi daerah.</li>
-        </ul>
-      </div>
-    </div>
-  </article>
 </template>
 
 <style scoped>
-.top10-table tbody tr.is-selected-row {
-  background-color: #DBEAFE !important;
-  box-shadow: inset 4px 0 0 0 var(--blue-600);
-  font-weight: 600;
-  color: #0F172A;
-}
-
-.top10-table tbody tr.is-selected-row:hover {
-  background-color: #BFDBFE !important;
-}
-
+/* Baris terpilih: pertahankan latar gelap normal, bedakan dengan aksen halus. */
+.top10-table tbody tr.is-selected-row,
 [data-theme='dark'] .top10-table tbody tr.is-selected-row {
-  background-color: #1E3A5F !important;
-  color: #F8FAFC;
+  background-color: #111D2E !important;
+  box-shadow: inset 3px 0 0 0 var(--blue-600, #2563EB), inset 0 0 0 1px rgba(37, 99, 235, 0.45);
+  color: inherit;
 }
 
+.top10-table tbody tr.is-selected-row:hover,
 [data-theme='dark'] .top10-table tbody tr.is-selected-row:hover {
-  background-color: #24476F !important;
+  background-color: #16273D !important;
+}
+
+.top10-table tbody tr.is-selected-row:focus-visible {
+  outline: 2px solid var(--blue-600, #2563EB);
+  outline-offset: -2px;
 }
 
 /* =============================================================================
@@ -3210,33 +3179,35 @@ function onSelectIntegratedRow(item) {
   color: #FFFFFF;
 }
 
-/* Baris Terpilih (Selected) - Aksen biru navy tegas dengan border kiri, tanpa kontras silau */
-.integrated-sector-table tbody tr.is-selected-row {
-  background-color: rgba(37, 99, 235, 0.28) !important;
+/* Baris Terpilih (Selected) - tetap navy gelap, aksen biru di sisi kiri */
+.integrated-sector-table tbody tr.is-selected-row,
+.integrated-sector-table tbody tr.is-selected-row:nth-child(even) {
+  background-color: #111D2E !important;
   box-shadow: inset 4px 0 0 0 #3B82F6 !important;
 }
 
 .integrated-sector-table tbody tr.is-selected-row td {
-  color: #FFFFFF !important;
+  color: #F8FAFC !important;
 }
 
 .integrated-sector-table tbody tr.is-selected-row .top10-name-cell {
-  color: #60A5FA !important;
+  color: #93C5FD !important;
   font-weight: 700;
 }
 
 .integrated-sector-table tbody tr.is-selected-row .top10-kap-sub {
-  color: #93C5FD !important;
+  color: #BFDBFE !important;
 }
 
 .integrated-sector-table tbody tr.is-selected-row .top10-rank-num {
-  color: #60A5FA !important;
+  color: #93C5FD !important;
   font-weight: 700;
 }
 
-/* Hover pada Baris Terpilih */
-.integrated-sector-table tbody tr.is-selected-row:hover {
-  background-color: rgba(37, 99, 235, 0.38) !important;
+/* Hover pada Baris Terpilih - tetap gelap */
+.integrated-sector-table tbody tr.is-selected-row:hover,
+.integrated-sector-table tbody tr.is-selected-row:nth-child(even):hover {
+  background-color: #16273D !important;
 }
 
 /* Fokus Aksesibilitas */

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import PageHero from '../components/PageHero.vue';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { normKey } from '../utils/formatters.js';
-import { normalizeDataSourceMetadata } from '../utils/dataSourceMetadata.js';
+import { normalizeDataSourceMetadata, omitInactivePortalSource } from '../utils/dataSourceMetadata.js';
 import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIdwStationCount, getIdwYear, getLatestYear, summarizeSettlementYear } from '../utils/periodMetadata.js';
 import {
   AlertTriangle,
@@ -72,7 +72,7 @@ const rainfallAvailabilityNote = computed(() => latestRainfallYear.value
   ? `data curah hujan terbaru tersedia hingga tahun ${latestRainfallYear.value}`
   : 'data curah hujan belum tersedia');
 
-const dataSourceRows = computed(() => normalizeDataSourceMetadata(meta.value?.dataSources ?? []));
+const dataSourceRows = computed(() => normalizeDataSourceMetadata(omitInactivePortalSource(meta.value?.dataSources ?? [])));
 
 const toneStyle = (tone) => {
   const map = {
@@ -400,36 +400,6 @@ const heroMetricsAbout = computed(() => [
       </div>
     </article>
 
-    <!-- 5. Informasi CRS, Kualitas Geometri, Glosarium & Batasan Sistem -->
-    <article class="card-container">
-      <span class="panel-title"><HelpCircle :size="15" /><span>Glosarium Istilah Teknis &amp; Informasi Batasan Sistem</span></span>
-      <div class="glossary-grid" style="margin-top: 14px;">
-        <div class="glossary-card">
-          <span class="glossary-term">QC_ONLY (Quality Control Only)</span>
-          <p class="glossary-meaning">
-            Data atribut 249 zona mikro risiko banjir tervalidasi utuh dan dipetakan sebagai unit kontrol kualitas analitik mikro, namun tidak menggantikan batas peta administrasi resmi Kalurahan/Kapanewon.
-          </p>
-        </div>
-        <div class="glossary-card">
-          <span class="glossary-term">CRS (Coordinate Reference System)</span>
-          <p class="glossary-meaning">
-            Sistem acuan matematika yang memproyeksikan permukaan bumi ke koordinat peta. Memastikan CRS EPSG:4326 terkonfirmasi menjamin layer antar-OPD dapat di-overlay secara akurat di atas peta dasar (basemap) tanpa distorsi spasial.
-          </p>
-        </div>
-        <div class="glossary-card">
-          <span class="glossary-term">EPSG:4326 (WGS 84)</span>
-          <p class="glossary-meaning">
-            Standar koordinat bumi berbasis derajat lintang dan bujur yang dipakai secara internasional oleh teknologi GPS, GeoServer Geoportal Bantul, dan mesin visualisasi Leaflet.
-          </p>
-        </div>
-        <div class="glossary-card">
-          <span class="glossary-term">Geometri Terpotong (Source Truncated)</span>
-          <p class="glossary-meaning">
-            Keterbatasan teknis format spreadsheet lama (Excel BI/97-2003) yang membatasi teks poligon maksimal 32.767 karakter sehingga 15 kalurahan terpotong di file sumber aslinya. Pada dashboard saat ini, kendala tersebut telah teratasi 100% (0 geometri terpotong) melalui integrasi WFS GeoServer GeoJSON.
-          </p>
-        </div>
-      </div>
-    </article>
   </template>
 
   <!-- =====================================================================
@@ -437,6 +407,7 @@ const heroMetricsAbout = computed(() => [
        ===================================================================== -->
   <template v-if="activeView === 'quality' || activeView === 'about'">
     <PageHero
+      v-if="activeView === 'about'"
       eyebrow="TENTANG INISIATIF"
       title="Bantul Flood Intelligence"
       description="Portal analitik data terpadu risiko banjir, curah hujan, dan keterpaparan permukiman Pemerintah Kabupaten Bantul yang diselenggarakan oleh Dinas Komunikasi dan Informatika."
@@ -444,7 +415,7 @@ const heroMetricsAbout = computed(() => [
       :wallpaper-url="wallpaperUrl"
     />
 
-    <div class="two-col-grid">
+    <div v-if="activeView === 'about'" class="two-col-grid">
       <article class="card-container">
         <span class="panel-title"><CheckCircle2 :size="15" color="#2563EB" /><span>Pertanyaan yang Dijawab oleh Dashboard</span></span>
         <p class="relation-subtitle" style="margin: 2px 0 10px 0;">
@@ -523,7 +494,7 @@ const heroMetricsAbout = computed(() => [
     </div>
 
     <!-- Diagram Alur Data Spasial -->
-    <article class="card-container">
+    <article v-if="activeView === 'about'" class="card-container">
       <span class="panel-title"><Database :size="15" /><span>Alur Pengolahan Data Spasial Bantul Flood Intelligence</span></span>
       <p class="relation-subtitle" style="margin: 2px 0 10px 0;">
         Siklus pengolahan data terpadu dari inventarisasi sumber resmi hingga penyajian dashboard eksekutif.

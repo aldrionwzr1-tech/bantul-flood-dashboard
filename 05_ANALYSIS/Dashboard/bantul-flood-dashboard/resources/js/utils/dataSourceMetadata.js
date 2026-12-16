@@ -23,7 +23,9 @@ export const SOURCE_TYPE_LABELS = {
 export const COVERAGE_STATUS_META = {
   SUCCESS: { label: 'Cakupan Penuh', tone: 'ok' },
   PARTIAL: { label: 'Cakupan Parsial', tone: 'warn' },
-  NO_DATA: { label: 'Belum Ada Data', tone: 'muted' },
+  NO_DATA: { label: 'Tidak tersedia', tone: 'muted' },
+  NOT_EVALUATED: { label: 'Belum dapat dinilai', tone: 'muted' },
+  NOT_AVAILABLE: { label: 'Tidak tersedia', tone: 'muted' },
   STATIC_AVAILABLE: { label: 'Tersedia (Statis)', tone: 'ok' },
   AVAILABLE: { label: 'Tersedia (Portal)', tone: 'warn' },
   DISABLED: { label: 'Nonaktif', tone: 'muted' },
@@ -47,6 +49,19 @@ export function formatMetaCount(value) {
   if (value === null || value === undefined || value === '') return 'Tidak tersedia';
   const num = Number(value);
   return Number.isFinite(num) ? String(num) : 'Tidak tersedia';
+}
+
+/**
+ * Sembunyikan sumber Portal HTML nonaktif dari tabel status.
+ * Hanya untuk tampilan; metadata backend tetap utuh.
+ */
+export function omitInactivePortalSource(sources = []) {
+  return (sources ?? []).filter((source) => {
+    const type = String(source?.source_type ?? '').toLowerCase();
+    const name = String(source?.source_name ?? '').toLowerCase();
+
+    return type !== 'portal_html' && ! name.includes('portal html');
+  });
 }
 
 export function normalizeDataSourceMetadata(sources = []) {

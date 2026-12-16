@@ -124,6 +124,8 @@ class DataSourceMetadataService
             $status = self::STATUS_OUT_OF_SYNC;
         }
 
+        $rainfallCoverage = $this->rainfallCoverage();
+
         return [
             'source_name' => 'Satu Data Bantul - Curah Hujan',
             'source_type' => 'api',
@@ -133,6 +135,8 @@ class DataSourceMetadataService
             'source_period' => $sourcePeriod,
             'stored_period' => $storedPeriod,
             'status' => $status,
+            'coverage_status' => $rainfallCoverage['status'],
+            'coverage_detail' => $rainfallCoverage['detail'],
             'record_count' => FactCurahHujan::count(),
             'metadata_source' => 'postgres:api_sync_logs',
             'indicator_attempt_count' => $attemptCount,
@@ -277,6 +281,8 @@ class DataSourceMetadataService
             }
         }
 
+        $idwCoverage = $this->idwCoverage();
+
         return [
             'source_name' => 'Interpolasi IDW (turunan)',
             'source_type' => 'derived',
@@ -286,6 +292,8 @@ class DataSourceMetadataService
             'source_period' => $storedPeriod,
             'stored_period' => $storedPeriod,
             'status' => $status,
+            'coverage_status' => $idwCoverage['status'],
+            'coverage_detail' => $idwCoverage['detail'],
             'record_count' => $recordCount,
             'total_record_count' => FactCurahHujanInterpolasi::count(),
             'metadata_source' => 'postgres+file_verified',
@@ -431,6 +439,104 @@ class DataSourceMetadataService
         return $list->count() === 1
             ? (string) $list->first()
             : $list->first().'–'.$list->last();
+    }
+
+    private function rainfallCoverage(): array
+    {
+        try {
+            $expectedIndicators = $this->expectedRainfallIndicators();
+            $years = FactCurahHujan::query()
+                ->distinct()
+                ->orderBy('tahun')
+                ->pluck('tahun')
+                ->map(static fn ($year): int => (int) $year)
+                ->filter(static fn (int $year): bool => $year >= 2000)
+                ->values()
+                ->all();
+
+            if ($expectedIndicators <= 0 || $years === []) {
+                return ['status' => 'NOT_EVALUATED', 'detail' => [
+                    'reason' => 'Target indikator atau tahun data belum diketahui.',
+                    'indicators_expected' => $expectedIndicators,
+                    'years' => $years,
+                ]];
+            }
+
+            $expectedCells = $expectedIndicators * count($years) * 13;
+            $validCells = FactCurahHujan::query()
+                ->whereNotNull('curah_hujan_mm')
+                ->whereRaw("lower(coalesce(status_data,'')) <> 'tidakada'")
+                ->count();
+
+            $pct = round(min(100, ($validCells / max(1, $expectedCells)) * 100), 1);
+            $status = $validCells === 0 ? 'NO_DATA' : ($validCells >= $expectedCells ? 'SUCCESS' : 'PARTIAL');
+
+            return ['status' => $status, 'detail' => [
+                'indicators_expected' => $expectedIndicators,
+                'years' => [$years[0], $years[count($years) - 1]],
+                'expected_cells' => $expectedCells,
+                'valid_cells' => $validCells,
+                'coverage_pct' => $pct,
+                'method' => 'sel valid / (indikator x tahun x 13 periode)',
+            ]];
+        } catch (\Throwable $e) {
+            return ['status' => 'NOT_EVALUATED', 'detail' => ['reason' => 'Query cakupan gagal: '.$e->getMessage()]];
+        }
+    }
+
+    private function expectedRainfallIndicators(): int
+    {
+        $groups = config('bantul.rainfall_indicators', []);
+        $count = 0;
+        if (is_array($groups)) {
+            foreach ($groups as $group) {
+                $count += count($group['id_data'] ?? []);
+            }
+        }
+
+        return $count;
+    }
+
+    private function idwCoverage(): array
+    {
+        try {
+            $preferred = FactCurahHujanInterpolasi::preferredYear();
+            if ($preferred === null) {
+                return ['status' => 'NO_DATA', 'detail' => ['reason' => 'Belum ada hasil interpolasi IDW.']];
+            }
+
+            $year = (int) $preferred['tahun'];
+            $rows = FactCurahHujanInterpolasi::query()->where('tahun', $year)->count();
+            $stations = (int) (FactCurahHujanInterpolasi::query()->where('tahun', $year)->max('jumlah_stasiun_pengamat') ?? 0);
+            $expectedRows = DimKapanewon::count() + DimKalurahan::count();
+            $yearStatus = $preferred['is_partial'] ? 'PARTIAL' : 'FULL';
+
+            if ($expectedRows <= 0 || $stations < 3) {
+                return ['status' => 'NOT_EVALUATED', 'detail' => [
+                    'reason' => 'Metadata dasar (wilayah tujuan atau stasiun valid) tidak lengkap.',
+                    'tahun' => $year,
+                    'rows' => $rows,
+                    'stations' => $stations,
+                    'expected_rows' => $expectedRows,
+                ]];
+            }
+
+            $pct = round(min(100, ($rows / max(1, $expectedRows)) * 100), 1);
+            $status = $rows === 0
+                ? 'NO_DATA'
+                : (($yearStatus === 'FULL' && $rows >= $expectedRows) ? 'SUCCESS' : 'PARTIAL');
+
+            return ['status' => $status, 'detail' => [
+                'tahun' => $year,
+                'year_status' => $yearStatus,
+                'rows' => $rows,
+                'expected_rows' => $expectedRows,
+                'stations' => $stations,
+                'coverage_pct' => $pct,
+            ]];
+        } catch (\Throwable $e) {
+            return ['status' => 'NOT_EVALUATED', 'detail' => ['reason' => 'Query cakupan gagal: '.$e->getMessage()]];
+        }
     }
 
     private function maxYear(string $period): int

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\SyncAlertService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -38,7 +37,6 @@ class SyncSatuDataRainfallCommandTest extends TestCase
     protected string $tempStateFile;
     protected string $syncStatePath;
     protected ?string $backupSyncState = null;
-    protected string $tempGeoDir;
 
     protected function setUp(): void
     {
@@ -59,14 +57,6 @@ class SyncSatuDataRainfallCommandTest extends TestCase
         $this->app->singleton(AppCycleSyncService::class, fn () => $cycle);
 
         // Isolasi keluaran interpolasi dari storage runtime.
-        $this->tempGeoDir = sys_get_temp_dir().'/bantul_command_geo_'.uniqid();
-        @mkdir($this->tempGeoDir, 0755, true);
-        $this->app->singleton(RainfallInterpolationService::class, fn ($app) => new RainfallInterpolationService(
-            $app->make(RainfallDataService::class),
-            $app->make(\App\Services\RainfallStationService::class),
-            $app->make(\App\Services\VulnerableSettlementService::class),
-            $this->tempGeoDir
-        ));
 
         $this->tempDir = storage_path('app/temp_command_test_json_'.uniqid('', true));
         if (! is_dir($this->tempDir)) {
@@ -122,11 +112,6 @@ class SyncSatuDataRainfallCommandTest extends TestCase
             file_put_contents($this->syncStatePath, $this->backupSyncState, LOCK_EX);
         }
 
-        foreach (glob($this->tempGeoDir.'/*') ?: [] as $file) {
-            @unlink($file);
-        }
-        @rmdir($this->tempGeoDir);
-
         parent::tearDown();
     }
 
@@ -164,7 +149,7 @@ class SyncSatuDataRainfallCommandTest extends TestCase
             'https://data.bantulkab.go.id/api/indikator/*' => Http::response($this->validPayload, 200),
         ]);
 
-        $this->artisan('bantul:sync-rainfall --delay=0 --timeout=5 --no-interpolate')->assertExitCode(0);
+        $this->artisan('bantul:sync-rainfall --delay=0 --timeout=5')->assertExitCode(0);
 
         $after = is_file($prodPath) ? (string) file_get_contents($prodPath) : null;
         $this->assertSame($before, $after, 'State siklus produksi tidak boleh berubah.');

@@ -41,7 +41,7 @@ it('default seluruh wilayah tanpa memilih satu Kalurahan otomatis', () => {
 
 it('agregasi kabupaten memuat risiko, hujan, dan permukiman', () => {
   assert.ok(analytics.includes('const totalZona = riskRecords.length;'));
-  assert.ok(analytics.includes('const rainMean = rainValues.length > 0'));
+  assert.ok(analytics.includes('const rainObs = observedRainfallForYear(rainYear);'));
   assert.ok(analytics.includes('const settSum = settRows.reduce('));
   assert.ok(analytics.includes('Ringkasan seluruh wilayah; pilih Kapanewon/Kalurahan untuk analisis terperinci.'));
 });
@@ -49,7 +49,7 @@ it('agregasi kabupaten memuat risiko, hujan, dan permukiman', () => {
 it('tahun curah hujan dan permukiman memakai filter tahun yang sama', () => {
   assert.ok(analytics.includes('const rainYear = analysisFilterYear.value !== \'all\''));
   assert.ok(analytics.includes('resolveSettlementTargetYear(analysisFilterYear.value, latestSettlementYear.value)'));
-  assert.ok(analytics.includes('matchedRainRows.find(r => String(r.tahun) === analysisFilterYear.value)'));
+  assert.ok(analytics.includes('observedRainfallFor(targetKapanewon, rainYearForRegion)'));
   assert.ok(! analytics.includes('matchedRainRows[matchedRainRows.length - 1]'), 'Tidak boleh fallback diam-diam ke tahun lain.');
 });
 
@@ -71,8 +71,8 @@ it('seluruh bagian analisis memakai regionInsightData yang sama', () => {
 
 it('tabel integrasi memakai filter lokal dan kontras baris terpilih', () => {
   assert.ok(analytics.includes('settlementKap,'));
-  assert.ok(analytics.includes('background-color: #DBEAFE !important;'));
-  assert.ok(analytics.includes('background-color: #1E3A5F !important;'));
+  assert.ok(analytics.includes('background-color: #111D2E !important;'));
+  assert.ok(analytics.includes('background-color: #16273D !important;'));
   assert.ok(analytics.includes(":class=\"{ 'is-selected-row':"));
 });
 

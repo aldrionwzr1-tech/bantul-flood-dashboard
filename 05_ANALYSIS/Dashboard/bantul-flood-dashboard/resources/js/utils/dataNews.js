@@ -9,8 +9,7 @@ export const DATA_SOURCE_GROUPS = [
   { key: 'rainfall', label: 'Satu Data Bantul API', matches: (name) => name.includes('Satu Data Bantul - Curah Hujan') },
   { key: 'risk', label: 'Risiko Banjir (WFS)', matches: (name) => name.includes('Risiko Banjir') },
   { key: 'settlement', label: 'Permukiman Rawan (WFS)', matches: (name) => name.includes('Permukiman Rawan') },
-  { key: 'stations', label: 'Stasiun Hujan (WFS)', matches: (name) => name.includes('Stasiun Hujan') },
-  { key: 'idw', label: 'Interpolasi IDW', matches: (name) => name.includes('Interpolasi IDW') }
+  { key: 'stations', label: 'Stasiun Hujan (WFS)', matches: (name) => name.includes('Stasiun Hujan') }
 ];
 
 const BAD_STATUSES = ['NO_SYNC_LOG', 'NO_DATA', 'DISABLED'];
@@ -84,7 +83,6 @@ export function describeNewsSources(item = {}) {
   const list = [];
   if (item.rainfall_changed) list.push('Satu Data Bantul API');
   if (item.wfs_changed) list.push('GeoServer WFS');
-  if (item.idw_changed) list.push('Interpolasi IDW');
 
   return list;
 }

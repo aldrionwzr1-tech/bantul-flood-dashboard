@@ -7,7 +7,6 @@ import {
   extractAllAvailableYears,
   getLatestYear,
   formatPeriodRange,
-  getIdwYear,
   getIndicatorCount,
   getPeakAnnualRainfall
 } from '../resources/js/utils/periodMetadata.js';
@@ -48,7 +47,7 @@ assert.deepEqual(liveRainYears, ['2021', '2022', '2023', '2024', '2025']);
 assert.ok(liveSettleYears.includes('2024'));
 assert.equal(liveAllYears[0], '2025');
 assert.equal(formatPeriodRange(liveRainYears), '2021–2025');
-assert.equal(getIdwYear(livePayload.geospatial, livePayload.sources), '2025');
+assert.equal(getLatestYear(extractRainfallYears(livePayload.sources, livePayload.analytics)), '2025');
 assert.equal(getIndicatorCount(livePayload.meta, livePayload.sources), 22);
 assert.equal(getPeakAnnualRainfall(livePayload.analytics)?.tahun, '2022');
 
@@ -73,7 +72,7 @@ assert.ok(settleYears26.includes('2026'), 'Nilai 0 valid harus mempertahankan ta
 assert.equal(allYears26[0], '2026');
 assert.ok(allYears26.includes('2021'), 'Tahun historis tetap tersedia.');
 assert.equal(formatPeriodRange(rainYears26), '2021–2026');
-assert.equal(getIdwYear(payload2026.geospatial, payload2026.sources), '2026');
+assert.equal(getLatestYear(extractRainfallYears(payload2026.sources, payload2026.analytics)), '2026');
 assert.equal(getIndicatorCount(payload2026.meta, payload2026.sources), 23);
 assert.equal(getPeakAnnualRainfall(payload2026.analytics)?.tahun, '2026');
 
@@ -93,9 +92,9 @@ meta.value = payload2026.meta;
 const { layerMetadataList } = useMapLayers();
 const rainLayerMeta = layerMetadataList.value.find((l) => l.key === 'rainfall');
 const settleLayerMeta = layerMetadataList.value.find((l) => l.key === 'settlement');
-assert.equal(rainLayerMeta.period, '2026');
-assert.equal(rainLayerMeta.typeName, 'derived:idw_curah_hujan_tahunan_2026');
-assert.equal(settleLayerMeta.period, 'Historis 2016–2026 (Terbaru 2026)');
+assert.equal(rainLayerMeta, undefined, 'Layer IDW tidak boleh ada pada katalog frontend');
+assert.equal(layerMetadataList.value.length, 3);
+assert.ok(String(settleLayerMeta.period).includes('2026'));
 
 // Verifikasi integrasi periodMetadata.js pada seluruh komponen utama
 const rootDir = process.cwd();
@@ -104,8 +103,7 @@ for (const relPath of [
   'resources/js/pages/HomeView.vue',
   'resources/js/pages/RainfallView.vue',
   'resources/js/pages/ExecutiveSummaryView.vue',
-  'resources/js/pages/AnalyticsView.vue',
-  'resources/js/composables/useMapLayers.js'
+  'resources/js/pages/AnalyticsView.vue'
 ]) {
   const src = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
   assert.ok(src.includes('periodMetadata.js'), `${relPath} harus menggunakan periodMetadata.js.`);

@@ -49,7 +49,7 @@ class ConsolidatedAtomicLockTest extends TestCase
         $this->app->instance(RainfallDataService::class, $mockRainfall);
 
         try {
-            $exitCode = Artisan::call('bantul:sync-rainfall', ['--no-alert' => true, '--no-interpolate' => true]);
+            $exitCode = Artisan::call('bantul:sync-rainfall', ['--no-alert' => true]);
             $this->assertSame(0, $exitCode);
             $this->assertStringContainsString('atomic lock', Artisan::output());
         } finally {
@@ -97,7 +97,7 @@ class ConsolidatedAtomicLockTest extends TestCase
             });
         $this->app->instance(RainfallDataService::class, $mockRainfall);
 
-        $exitCode = Artisan::call('bantul:sync-rainfall', ['--no-alert' => true, '--no-interpolate' => true]);
+        $exitCode = Artisan::call('bantul:sync-rainfall', ['--no-alert' => true]);
         $this->assertSame(0, $exitCode);
         $this->assertSame(1, $syncCallCount);
         $this->assertSame('SUCCESS', $this->cycleService->getCycleState()['status']);
@@ -118,7 +118,7 @@ class ConsolidatedAtomicLockTest extends TestCase
 
         $threw = false;
         try {
-            Artisan::call('bantul:sync-rainfall', ['--no-alert' => true, '--no-interpolate' => true]);
+            Artisan::call('bantul:sync-rainfall', ['--no-alert' => true]);
         } catch (RuntimeException $e) {
             $threw = true;
             $this->assertSame('Simulated CLI sync crash', $e->getMessage());

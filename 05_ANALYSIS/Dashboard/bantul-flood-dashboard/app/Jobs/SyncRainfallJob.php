@@ -4,7 +4,6 @@ namespace App\Jobs;
 
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\SyncAlertService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -81,15 +80,8 @@ class SyncRainfallJob implements ShouldQueue
                 'cycle_id'          => $this->cycleId,
             ]);
 
-            // Pembaruan interpolasi spasial pasca-sinkronisasi (jika minimal 1 endpoint berhasil)
+            // Analisis interpolasi spasial IDW sudah dihentikan.
             if (($result['synced_count'] ?? 0) > 0) {
-                try {
-                    $interpolation = app(RainfallInterpolationService::class);
-                    $interpolation->generateInterpolation();
-                } catch (Throwable $ie) {
-                    Log::channel('satu_data_sync')->warning('[SyncRainfallJob] Interpolasi IDW dilewati: '.$ie->getMessage());
-                }
-
                 $cycleService->markSyncCompleted($result);
                 Log::channel('satu_data_sync')->info('[SyncRainfallJob] Sinkronisasi tuntas berhasil.', [
                     'synced' => $result['synced_count'],

@@ -182,14 +182,14 @@ runTest('useMapLayers: activeLayers dan effectiveLayers bekerja sinkron', () => 
   assert.strictEqual(effectiveLayers.value.settlement, true);
 
   // Jika selectedAnalysisType aktif, effectiveLayers tetap true meski activeLayers false
-  activeLayers.value.rainfall = false;
-  selectedAnalysisType.value = 'rainfall';
-  assert.strictEqual(effectiveLayers.value.rainfall, true);
+  activeLayers.value.risk = false;
+  selectedAnalysisType.value = 'risk';
+  assert.strictEqual(effectiveLayers.value.risk, true);
 
   // Reset
   selectedAnalysisType.value = 'all';
   toggleAllLayers(true);
-  assert.strictEqual(activeLayers.value.rainfall, true);
+  assert.strictEqual(activeLayers.value.risk, true);
   assert.strictEqual(activeLayers.value.settlement, true);
 });
 
@@ -203,20 +203,17 @@ runTest('useMapLayers: syncLayersWithMap memasang dan melepas layer ke instance 
   };
 
   const mockGroups = {
-    rainfall: { id: 'grp-rainfall' },
     risk: { id: 'grp-risk' },
     settlement: { id: 'grp-settlement' },
     stations: { id: 'grp-stations' }
   };
 
-  activeLayers.value.rainfall = true;
   activeLayers.value.risk = true;
   activeLayers.value.settlement = false;
   activeLayers.value.stations = true;
 
   syncLayersWithMap(mockMap, mockGroups);
 
-  assert.strictEqual(mockMap.hasLayer(mockGroups.rainfall), true);
   assert.strictEqual(mockMap.hasLayer(mockGroups.risk), true);
   assert.strictEqual(mockMap.hasLayer(mockGroups.settlement), false);
   assert.strictEqual(mockMap.hasLayer(mockGroups.stations), true);

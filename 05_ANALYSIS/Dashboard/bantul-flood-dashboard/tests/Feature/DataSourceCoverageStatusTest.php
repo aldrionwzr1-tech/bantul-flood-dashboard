@@ -135,33 +135,17 @@ class DataSourceCoverageStatusTest extends TestCase
         $this->assertArrayHasKey('reason', $source['coverage_detail']);
     }
 
-    public function test_idw_coverage_success_from_seeded_results(): void
+    public function test_idw_metadata_is_not_exposed_but_data_is_kept(): void
     {
-        $source = $this->source('Interpolasi IDW (turunan)');
+        $payload = $this->getJson('/api/dashboard')->assertStatus(200)->json();
+        $names = array_column($payload['meta']['dataSources'] ?? [], 'source_name');
 
-        $this->assertSame('SUCCESS', $source['coverage_status']);
-        $this->assertSame(92, (int) $source['coverage_detail']['rows']);
-        $this->assertSame(DimKapanewon::count() + DimKalurahan::count(), (int) $source['coverage_detail']['expected_rows']);
-    }
+        $this->assertNotContains('Interpolasi IDW (turunan)', $names);
+        $this->assertGreaterThan(0, \App\Models\FactCurahHujanInterpolasi::count(), 'Data IDW tidak boleh dihapus.');
 
-    public function test_idw_coverage_partial_when_year_is_partial(): void
-    {
-        FactCurahHujanInterpolasi::query()->update(['status_estimasi' => 'ESTIMASI_SPASIAL_PARSIAL']);
-
-        $this->assertSame('PARTIAL', $this->source('Interpolasi IDW (turunan)')['coverage_status']);
-    }
-
-    public function test_idw_coverage_no_data_without_results(): void
-    {
-        FactCurahHujanInterpolasi::query()->delete();
-
-        $this->assertSame('NO_DATA', $this->source('Interpolasi IDW (turunan)')['coverage_status']);
-    }
-
-    public function test_idw_coverage_not_evaluated_when_station_metadata_incomplete(): void
-    {
-        FactCurahHujanInterpolasi::query()->update(['jumlah_stasiun_pengamat' => 1]);
-
-        $this->assertSame('NOT_EVALUATED', $this->source('Interpolasi IDW (turunan)')['coverage_status']);
+        // Metode metadata IDW sudah dihapus; tabel/histori tetap ada.
+        $service = app(\App\Services\DataSourceMetadataService::class);
+        $this->assertFalse(method_exists($service, 'idwMetadata'));
+        $this->assertFalse(method_exists($service, 'idwCoverage'));
     }
 }

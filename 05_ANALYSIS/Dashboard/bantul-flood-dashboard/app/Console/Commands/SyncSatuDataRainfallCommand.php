@@ -21,8 +21,7 @@ class SyncSatuDataRainfallCommand extends Command
                             {--delay=100        : Jeda antar pemanggilan endpoint dalam milidetik (mencegah rate-limiting)}
                             {--force            : Paksa sinkronisasi ulang dan invalidasi cache}
                             {--dry-run          : Cek ketersediaan 22 endpoint Satu Data tanpa menyimpan perubahan}
-                            {--no-alert         : Nonaktifkan pengiriman alert/webhook meskipun ada kegagalan}
-                            {--no-interpolate   : Nonaktifkan pembaruan interpolasi spasial otomatis pasca-sinkronisasi}';
+                            {--no-alert         : Nonaktifkan pengiriman alert/webhook meskipun ada kegagalan}';
 
     /**
      * The console command description.
@@ -157,24 +156,7 @@ class SyncSatuDataRainfallCommand extends Command
             }
         }
 
-        // ─────────────────────────────────────────────────────────────────────
-        // PEMBARUAN INTERPOLASI SPASIAL (Hanya jika sinkronisasi berhasil)
-        // ─────────────────────────────────────────────────────────────────────
-        if ($result['synced_count'] > 0 && ! (bool) $this->option('no-interpolate')) {
-            $this->info('Memulai pembaruan interpolasi spasial curah hujan (IDW)...');
-            try {
-                $interpolationService = app(\App\Services\RainfallInterpolationService::class);
-                $interpResult = $interpolationService->generateInterpolation();
-                if ($interpResult['success']) {
-                    $this->info("Interpolasi spasial berhasil diperbarui (Tahun: {$interpResult['year']}, {$interpResult['station_count']} stasiun pengamat).");
-                } else {
-                    $this->warn("Interpolasi spasial dilewati: {$interpResult['message']}");
-                }
-            } catch (Throwable $e) {
-                $this->warn('Peringatan: Gagal memperbarui interpolasi spasial: '.$e->getMessage());
-                Log::channel(self::SYNC_LOG_CHANNEL)->warning('Interpolasi pasca-sinkronisasi gagal: '.$e->getMessage());
-            }
-        }
+        // Interpolasi IDW tidak lagi tersedia (mesin interpolasi telah dihentikan).
 
         // ─────────────────────────────────────────────────────────────────────
         // SIKLUS SINKRONISASI: Perbarui status pada AppCycleSyncService

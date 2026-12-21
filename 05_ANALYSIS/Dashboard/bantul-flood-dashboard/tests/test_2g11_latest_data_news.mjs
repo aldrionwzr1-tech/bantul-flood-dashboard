@@ -46,8 +46,8 @@ const dataSources = [
 const grouped = groupDataSourceStatus(dataSources);
 const byKey = Object.fromEntries(grouped.map((g) => [g.key, g]));
 
-it('lima sumber utama terpetakan', () => {
-  assert.deepStrictEqual(grouped.map((g) => g.key), ['rainfall', 'risk', 'settlement', 'stations', 'idw']);
+it('empat sumber utama terpetakan', () => {
+  assert.deepStrictEqual(grouped.map((g) => g.key), ['rainfall', 'risk', 'settlement', 'stations']);
 });
 
 it('permukiman menggabungkan layer Kalurahan dan Kapanewon', () => {
@@ -58,12 +58,11 @@ it('permukiman menggabungkan layer Kalurahan dan Kapanewon', () => {
   assert.strictEqual(s.status, 'NO_SYNC_LOG');
 });
 
-it('curah hujan dan IDW memakai metadata aktual', () => {
+it('curah hujan memakai metadata aktual', () => {
   assert.strictEqual(byKey.rainfall.status, 'SUCCESS');
   assert.strictEqual(byKey.rainfall.lastSync, '2026-12-12 10:00:00');
   assert.strictEqual(byKey.rainfall.dataPeriod, '2021–2025');
   assert.strictEqual(byKey.rainfall.recordCount, 1430);
-  assert.strictEqual(byKey.idw.recordCount, 92);
 });
 
 it('prioritas status: FAILED > PARTIAL > NO_SYNC_LOG > SUCCESS', () => {
@@ -77,12 +76,12 @@ it('prioritas status: FAILED > PARTIAL > NO_SYNC_LOG > SUCCESS', () => {
 it('pembaruan per sumber dijelaskan tanpa mengklaim sumber lain', () => {
   assert.deepStrictEqual(describeNewsSources({ rainfall_changed: true }), ['Satu Data Bantul API']);
   assert.deepStrictEqual(describeNewsSources({ wfs_changed: true }), ['GeoServer WFS']);
-  assert.deepStrictEqual(describeNewsSources({ idw_changed: true }), ['Interpolasi IDW']);
+  assert.deepStrictEqual(describeNewsSources({ idw_changed: true }), []);
 });
 
 it('beberapa sumber berubah → berita terpadu', () => {
   const item = { rainfall_changed: true, wfs_changed: true, idw_changed: true };
-  assert.strictEqual(describeNewsSources(item).length, 3);
+  assert.strictEqual(describeNewsSources(item).length, 2);
   assert.strictEqual(isMultiSourceNews(item), true);
   assert.strictEqual(isMultiSourceNews({ rainfall_changed: true }), false);
 });

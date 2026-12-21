@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Jobs\SyncRainfallJob;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\SyncAlertService;
 use App\Services\WfsSyncService;
 use Carbon\Carbon;
@@ -47,13 +46,8 @@ class SchedulerAndTimezoneTest extends TestCase
             $events,
             fn ($event) => str_contains((string) $event->command, 'bantul:sync-rainfall')
         ));
-        $interpEvents = array_values(array_filter(
-            $events,
-            fn ($event) => str_contains((string) $event->command, 'bantul:interpolate-rainfall')
-        ));
 
         $this->assertCount(2, $syncEvents, 'Harus terdapat tepat 2 jadwal sync (mingguan dan bulanan).');
-        $this->assertCount(0, $interpEvents, 'Tidak boleh ada jadwal terpisah bantul:interpolate-rainfall agar IDW tidak berjalan dua kali.');
 
         foreach ($syncEvents as $event) {
             $this->assertSame('Asia/Jakarta', $event->timezone);
@@ -104,20 +98,10 @@ class SchedulerAndTimezoneTest extends TestCase
                 'details'          => [],
             ]);
 
-        $interpMock = Mockery::mock(RainfallInterpolationService::class);
-        $interpMock->shouldReceive('generateInterpolation')
-            ->once()
-            ->andReturn([
-                'success'       => true,
-                'year'          => 2025,
-                'station_count' => 11,
-                'message'       => 'OK',
-            ]);
 
         $alertMock = Mockery::mock(SyncAlertService::class);
 
         $this->app->instance(RainfallDataService::class, $rainfallMock);
-        $this->app->instance(RainfallInterpolationService::class, $interpMock);
         $this->app->instance(SyncAlertService::class, $alertMock);
 
         $this->artisan('bantul:sync-rainfall', ['--no-alert' => true])

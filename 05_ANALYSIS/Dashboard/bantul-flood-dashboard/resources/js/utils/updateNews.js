@@ -5,8 +5,7 @@
 
 export const NEWS_SOURCE_BADGES = [
   { key: 'rainfall_changed', label: 'Curah Hujan' },
-  { key: 'wfs_changed', label: 'WFS' },
-  { key: 'idw_changed', label: 'IDW' }
+  { key: 'wfs_changed', label: 'WFS' }
 ];
 
 /**
@@ -58,12 +57,6 @@ export function summarizeNewsDetails(item = {}) {
   const wfs = Number(details?.wfs?.total ?? 0);
   if (Number.isFinite(wfs) && wfs > 0) {
     parts.push(`${wfs} fitur WFS berubah`);
-  }
-
-  if (details?.idw?.changed) {
-    const idw = details.idw;
-    const changed = Number(idw.baris_baru ?? 0) + Number(idw.baris_berubah ?? 0) + Number(idw.baris_hilang ?? 0);
-    parts.push(`${Number.isFinite(changed) ? changed : 0} baris IDW berubah`);
   }
 
   return parts;

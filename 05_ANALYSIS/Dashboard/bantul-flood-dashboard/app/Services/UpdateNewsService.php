@@ -18,7 +18,7 @@ use Throwable;
 class UpdateNewsService
 {
     /**
-     * @param  array{rainfall?: ?array, wfs?: ?array, idw?: ?array}  $changes
+     * @param  array{rainfall?: ?array, wfs?: ?array}  $changes
      */
     public function publish(string $cycleId, string $cycleStatus, array $changes, ?string $completedAt = null): ?UpdateNews
     {
@@ -29,13 +29,11 @@ class UpdateNewsService
 
         $rainfall = $changes['rainfall'] ?? null;
         $wfs = $changes['wfs'] ?? null;
-        $idw = $changes['idw'] ?? null;
 
         $rainfallChanged = (int) ($rainfall['count'] ?? 0) > 0;
         $wfsChanged = (int) ($wfs['total'] ?? 0) > 0;
-        $idwChanged = (bool) ($idw['changed'] ?? false);
 
-        if (! $rainfallChanged && ! $wfsChanged && ! $idwChanged) {
+        if (! $rainfallChanged && ! $wfsChanged) {
             return null;
         }
 
@@ -47,15 +45,17 @@ class UpdateNewsService
         if ($wfsChanged) {
             $sources[] = 'WFS';
         }
-        if ($idwChanged) {
-            $sources[] = 'IDW';
-        }
 
         $title = ($isPartial ? 'Pembaruan Data Sebagian' : 'Pembaruan Data Berhasil')
             .': '.implode(', ', $sources);
         $summary = $isPartial
             ? 'Sebagian sumber berhasil diperbarui dan terverifikasi. Sumber yang gagal tidak diklaim berhasil.'
             : 'Data berhasil diperbarui dari sumber resmi.';
+
+        $details = array_filter([
+            'rainfall' => $changes['rainfall'] ?? null,
+            'wfs' => $changes['wfs'] ?? null,
+        ], static fn ($value): bool => $value !== null);
 
         try {
             $completed = $completedAt !== null
@@ -73,8 +73,7 @@ class UpdateNewsService
                     'summary' => $summary,
                     'rainfall_changed' => $rainfallChanged,
                     'wfs_changed' => $wfsChanged,
-                    'idw_changed' => $idwChanged,
-                    'details' => $changes,
+                    'details' => $details,
                 ]
             );
         } catch (Throwable $e) {

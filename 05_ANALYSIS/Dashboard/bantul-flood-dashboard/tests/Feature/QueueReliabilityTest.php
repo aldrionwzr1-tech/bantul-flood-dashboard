@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Jobs\SyncRainfallJob;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\SyncAlertService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
@@ -178,9 +177,6 @@ class QueueReliabilityTest extends TestCase
         ]);
         $this->app->instance(RainfallDataService::class, $rainfallMock);
 
-        $interpMock = Mockery::mock(RainfallInterpolationService::class);
-        $interpMock->shouldReceive('generateInterpolation')->once()->andReturn(['tahun' => 2025]);
-        $this->app->instance(RainfallInterpolationService::class, $interpMock);
 
         // Masukkan 1 job lain di queue 'default' yang tidak boleh disentuh
         DB::table('jobs')->insert([

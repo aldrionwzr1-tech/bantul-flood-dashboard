@@ -6,7 +6,6 @@ use App\Jobs\UpdateDataJob;
 use App\Models\SyncCycle;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\WfsSyncService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -83,10 +82,8 @@ class UpdateDataJobOwnershipTest extends TestCase
         $wfs->shouldNotReceive('syncLayers');
         $wfs->shouldNotReceive('acquireLock');
 
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldNotReceive('generateInterpolation');
 
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $old = SyncCycle::find($cycleId);
         $this->assertSame('FAILED', $old->status);
@@ -111,10 +108,8 @@ class UpdateDataJobOwnershipTest extends TestCase
 
         $wfs = Mockery::mock(WfsSyncService::class);
         $wfs->shouldNotReceive('syncLayers');
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldNotReceive('generateInterpolation');
 
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $this->assertSame('FAILED', SyncCycle::find($cycleId)->status);
     }

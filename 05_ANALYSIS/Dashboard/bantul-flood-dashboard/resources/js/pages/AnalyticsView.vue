@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import PageHero from '../components/PageHero.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
-import { extractRainfallYears, extractSettlementYears, findSettlementRow, formatPeriodRange, getIdwStationCount, getIdwYear, getLatestYear, hasValidSettlementValue, resolvePendingSettlementYear, resolveSettlementTargetYear } from '../utils/periodMetadata.js';
+import { extractRainfallYears, extractSettlementYears, findSettlementRow, formatPeriodRange, getLatestYear, hasValidSettlementValue, resolvePendingSettlementYear, resolveSettlementTargetYear } from '../utils/periodMetadata.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
 import { useAnalyticsLocalFilters } from '../composables/useAnalyticsLocalFilters.js';
@@ -45,9 +45,56 @@ const rainfallYears = computed(() => extractRainfallYears(sources.value, analyti
 const rainfallPeriodRange = computed(() => formatPeriodRange(rainfallYears.value, 'Belum tersedia'));
 const settlementYears = computed(() => extractSettlementYears(sources.value, analytics.value, geospatial.value));
 const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
-const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
-const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
-const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
+// Observasi curah hujan resmi per Kapanewon/tahun (bukan interpolasi area).
+const observedRainfallIndex = computed(() => {
+  const map = new Map();
+  (sources.value.rainfallRecords ?? []).forEach(r => {
+    if (r.jenis_periode !== 'TAHUNAN') return;
+    const raw = r.curah_hujan_mm;
+    if (raw === null || raw === undefined || raw === '') return;
+    if (String(r.status_data || '').trim().toLowerCase() === 'tidakada') return;
+    const val = Number(raw);
+    if (!Number.isFinite(val)) return;
+    const kap = r.kapanewon ? normKey(r.kapanewon) : '';
+    if (kap === '') return;
+    const key = `${kap}|${String(r.tahun)}`;
+    if (!map.has(key)) map.set(key, { sum: 0, count: 0 });
+    const item = map.get(key);
+    item.sum += val;
+    item.count += 1;
+  });
+  return map;
+});
+
+const latestObservedRainYear = computed(() => {
+  const years = [...observedRainfallIndex.value.keys()]
+    .map(key => Number(key.split('|')[1]))
+    .filter(Number.isInteger);
+  return years.length > 0 ? String(Math.max(...years)) : '';
+});
+
+function observedRainfallFor(kapanewonName, year) {
+  const target = String(year ?? '').trim();
+  const kap = normKey(kapanewonName);
+  if (target === '' || kap === '') return null;
+  const item = observedRainfallIndex.value.get(`${kap}|${target}`);
+  if (!item || item.count === 0) return null;
+  return { mean: item.sum / item.count, count: item.count, tahun: target };
+}
+
+function observedRainfallForYear(year) {
+  const target = String(year ?? '').trim();
+  let sum = 0;
+  let count = 0;
+  let stations = 0;
+  observedRainfallIndex.value.forEach((item, key) => {
+    if (!key.endsWith(`|${target}`)) return;
+    sum += item.sum;
+    count += item.count;
+    stations += 1;
+  });
+  return count > 0 ? { mean: sum / count, count, stations, tahun: target } : null;
+}
 const { kapanewonList } = useDashboardFilters();
 const {
   tahun: analysisFilterYear,
@@ -92,7 +139,6 @@ function resetGlobalFilter() {
 const regionInsightData = computed(() => {
   const riskIndicators = sources.value.riskIndicators ?? [];
   const riskRecords = sources.value.riskRecords ?? [];
-  const rainEstimates = sources.value.areaRainfallEstimates ?? [];
   const settlementKal = sources.value.settlementKalurahanLong ?? [];
   const settlementKap = sources.value.settlementKapanewonLong ?? [];
   const dimWilayah = sources.value.dimWilayah ?? [];
@@ -114,14 +160,9 @@ const regionInsightData = computed(() => {
 
     const rainYear = analysisFilterYear.value !== 'all'
       ? String(analysisFilterYear.value)
-      : String(idwYear.value || '');
-    const rainRows = rainEstimates.filter(r =>
-      String(r.tahun) === rainYear
-      && String(r.tingkat_wilayah || '').toUpperCase() === 'KAPANEWON'
-    );
-    const rainValues = rainRows.map(r => Number(r.curah_hujan_estimasi_mm)).filter(Number.isFinite);
-    const rainMean = rainValues.length > 0 ? rainValues.reduce((a, b) => a + b, 0) / rainValues.length : null;
-    const rainAvailable = rainMean !== null;
+      : latestObservedRainYear.value;
+    const rainObs = observedRainfallForYear(rainYear);
+    const rainAvailable = rainObs !== null;
 
     const settYear = resolveSettlementTargetYear(analysisFilterYear.value, latestSettlementYear.value);
     const settYearAvailable = settYear !== '' && settlementYears.value.includes(String(settYear));
@@ -130,10 +171,10 @@ const regionInsightData = computed(() => {
     );
     const settSum = settRows.reduce((a, r) => a + Number(r.luas_permukiman_raw || 0), 0);
 
-    const rainfallDisplay = rainAvailable ? `${formatNumber(rainMean, 1)} mm` : 'Data belum tersedia';
-    const rainfallSubText = rainYear
-      ? `${rainRows.length} Kapanewon · Tahun ${rainYear}`
-      : 'Tahun data curah hujan belum tersedia';
+    const rainfallDisplay = rainAvailable ? `${formatNumber(rainObs.mean, 1)} mm` : 'Data tidak tersedia';
+    const rainfallSubText = rainObs
+      ? `Rata-rata ${rainObs.count} observasi stasiun · ${rainObs.stations} Kapanewon · Tahun ${rainYear}`
+      : (rainYear ? `Tahun ${rainYear} · observasi stasiun tidak tersedia` : 'Tahun observasi belum tersedia');
     const settlementDisplay = settYearAvailable && settRows.length > 0
       ? `${formatNumber(settSum, 2)} ha`
       : 'Data belum tersedia';
@@ -145,14 +186,14 @@ const regionInsightData = computed(() => {
       `Kabupaten Bantul terdiri atas ${totalKap} Kapanewon dan ${totalKal} Kalurahan pada dimensi wilayah.`,
       `Dataset risiko statis memuat ${totalZona} zona poligon (${kelas.tinggi} tinggi/${pct(kelas.tinggi)}%, ${kelas.sedang} sedang/${pct(kelas.sedang)}%, ${kelas.rendah} rendah/${pct(kelas.rendah)}%).`,
       rainAvailable
-        ? `Estimasi curah hujan IDW tahun ${rainYear}: rata-rata ${rainfallDisplay} dari ${rainRows.length} Kapanewon.`
+        ? `Curah hujan observasi stasiun tahun ${rainYear}: rata-rata ${rainfallDisplay} dari ${rainObs.stations} Kapanewon (${rainObs.count} nilai).`
         : `Estimasi curah hujan tahun ${rainYear || 'terpilih'} tidak tersedia.`,
       (settYearAvailable && settRows.length > 0)
         ? `Luas permukiman rawan tahun ${settYear}: ${settlementDisplay} dari ${settRows.length} Kapanewon terdata (${totalKap - settRows.length} belum tersedia).`
         : `Luas permukiman rawan tahun ${settYear || 'terpilih'} tidak tersedia pada sumber.`
     ].join(' ');
 
-    const interpretasi = 'Angka di atas adalah agregasi deskriptif seluruh wilayah kabupaten. Jumlah zona risiko adalah jumlah poligon, bukan jumlah wilayah administratif. Estimasi curah hujan adalah hasil interpolasi IDW, dan luas permukiman berasal dari layer WFS; ketiganya tidak saling menyatakan hubungan sebab-akibat.';
+    const interpretasi = 'Angka di atas adalah agregasi deskriptif seluruh wilayah kabupaten. Jumlah zona risiko adalah jumlah poligon, bukan jumlah wilayah administratif. Curah hujan merupakan rata-rata observasi stasiun, dan luas permukiman berasal dari layer WFS; ketiganya tidak saling menyatakan hubungan sebab-akibat.';
 
     const rekomendasi = [
       kelas.tinggi > 0 ? 'Prioritaskan telaah zona risiko tinggi bersama BPBD.' : 'Lanjutkan validasi atribut risiko.',
@@ -162,7 +203,7 @@ const regionInsightData = computed(() => {
 
     const batasanData = [
       '1. Indikator TRISK bersumber dari snapshot statis BPBD tanpa dimensi tahun.',
-      `2. Curah hujan merupakan estimasi IDW Power-2 dari ${idwStationLabel.value} stasiun valid, bukan observasi langsung di setiap wilayah.`,
+      `2. Curah hujan merupakan rata-rata observasi stasiun TAHUNAN resmi Satu Data Bantul per Kapanewon, bukan interpolasi area.`,
       `3. Data permukiman ${settYear || 'terbaru'} mencakup ${settRows.length} dari ${totalKap} Kapanewon.`,
       '4. Ringkasan tidak menyimpulkan hubungan sebab-akibat antar-indikator.'
     ].join('\n');
@@ -185,20 +226,20 @@ const regionInsightData = computed(() => {
       },
       curahHujan: {
         title: 'Fokus Curah Hujan Wilayah',
-        namaIndikator: 'Curah Hujan Tahunan (Estimasi IDW)',
+        namaIndikator: 'Curah Hujan Tahunan (Observasi Stasiun)',
         nilaiAktual: rainfallDisplay,
         skor: '—',
         makna: rainAvailable
-          ? `Rata-rata estimasi IDW Power-2 dari ${idwStationLabel.value} stasiun valid, bukan observasi langsung.`
+          ? `Rata-rata observasi stasiun TAHUNAN resmi, bukan interpolasi area.`
           : 'Data estimasi curah hujan tidak tersedia untuk tahun ini.',
         alasan: rainAvailable
           ? `${rainRows.length} Kapanewon memiliki estimasi pada ${rainYear}.`
           : `Tidak ada estimasi pada ${rainYear || 'tahun terpilih'}.`,
         tahun: rainYear || 'Belum tersedia',
-        sumber: 'Analisis IDW Power-2 – Satu Data Bantul',
+        sumber: 'Satu Data Bantul (REST API resmi) - observasi stasiun',
         satuan: 'mm/tahun',
         statusData: rainAvailable ? 'Tersedia' : 'Tidak tersedia',
-        metode: 'IDW Power-2 titik representatif poligon Kapanewon',
+        metode: 'Rata-rata observasi stasiun TAHUNAN per Kapanewon',
         rekomendasi: rainAvailable ? 'Gunakan sebagai konteks pemantauan.' : 'Pilih tahun yang tersedia atau lengkapi data hujan.',
         hasData: rainAvailable
       },
@@ -415,40 +456,18 @@ const regionInsightData = computed(() => {
   let rainfallDisplay = 'Data tidak tersedia';
   let rainfallSubText = '';
 
-  const targetLevel = isKalurahan ? 'KALURAHAN' : 'KAPANEWON';
-  const targetRainRegion = isKalurahan ? targetKalurahan : targetKapanewon;
-  const targetRainNorm = normKey(targetRainRegion);
-
-  const matchedRainRows = rainEstimates.filter(r => {
-    return (r.tingkat_wilayah || '').toUpperCase() === targetLevel && normKey(r.wilayah) === targetRainNorm;
-  });
-
-  if (matchedRainRows.length > 0) {
-    let rainRow = null;
-    if (analysisFilterYear.value !== 'all') {
-      rainRow = matchedRainRows.find(r => String(r.tahun) === analysisFilterYear.value) || null;
-    } else {
-      rainRow = matchedRainRows.find(r => String(r.tahun) === idwYear.value) || null;
-    }
-
-    if (rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '') {
-      const rawNum = Number(rainRow.curah_hujan_estimasi_mm);
-      rainfallMm = formatNumber(rawNum, 1);
-      rainfallDisplay = `${rainfallMm} mm`;
-      rainfallSubText = `Tahun ${rainRow.tahun} · Estimasi IDW Spasial`;
-    } else {
-      rainfallMm = 'Data tidak tersedia';
-      rainfallDisplay = 'Data tidak tersedia';
-      rainfallSubText = analysisFilterYear.value !== 'all'
-        ? `Tahun ${analysisFilterYear.value} · Data belum tersedia pada sumber`
-        : 'Data estimasi curah hujan belum tersedia';
-    }
+  const rainYearForRegion = analysisFilterYear.value !== 'all'
+    ? String(analysisFilterYear.value)
+    : latestObservedRainYear.value;
+  const rainObsRegion = observedRainfallFor(targetKapanewon, rainYearForRegion);
+  if (rainObsRegion) {
+    rainfallMm = formatNumber(rainObsRegion.mean, 1);
+    rainfallDisplay = `${rainfallMm} mm`;
+    rainfallSubText = `Tahun ${rainObsRegion.tahun} · Rata-rata ${rainObsRegion.count} observasi stasiun Kapanewon`;
   } else {
-    rainfallMm = 'Data tidak tersedia';
-    rainfallDisplay = 'Data tidak tersedia';
-    rainfallSubText = analysisFilterYear.value !== 'all'
-      ? `Tahun ${analysisFilterYear.value} · Data belum tersedia pada sumber`
-      : 'Data estimasi curah hujan tidak tersedia';
+    rainfallSubText = rainYearForRegion
+      ? `Tahun ${rainYearForRegion} · observasi stasiun tidak tersedia`
+      : 'Tahun observasi belum tersedia';
   }
 
   // Settlement
@@ -606,7 +625,7 @@ const regionInsightData = computed(() => {
       : `memiliki skor TRISK ${triskVal} dengan kategori ${kategoriRisiko}`;
 
     const rainDetail = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-      ? `curah hujan tahunan sebesar ${rainfallDisplay} (${rainfallSubText}, status: estimasi spasial IDW Power-2 berbasis ${idwStationLabel.value} stasiun valid tahun ${idwYear.value || 'terbaru'})`
+      ? `curah hujan tahunan observasi stasiun sebesar ${rainfallDisplay} (${rainfallSubText})`
       : `data pencatatan curah hujan tidak tersedia${analysisFilterYear.value !== 'all' ? ` untuk tahun ${analysisFilterYear.value}` : ''}`;
 
     const settleDetail = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
@@ -684,30 +703,18 @@ const regionInsightData = computed(() => {
   );
 
   const batasanData = `1. Indikator TRISK bersumber dari snapshot pemetaan spasial statis BPBD Kabupaten Bantul tanpa dimensi deret waktu (statis).\n` +
-    `2. Nilai curah hujan merupakan estimasi interpolasi spasial Inverse Distance Weighting (IDW Power-2) berbasis ${idwStationLabel.value} stasiun valid tahun ${idwYear.value || 'terbaru'}, bukan observasi sensor langsung di lokasi kalurahan.\n` +
+    `2. Nilai curah hujan merupakan rata-rata observasi stasiun TAHUNAN resmi per Kapanewon, bukan interpolasi area.\n` +
     `3. Data luas kawasan permukiman rawan mengacu pada layer WFS Geoportal Kabupaten Bantul (tahun penuh ${settlementTrendRange}; data terbaru ${latestSettlementYear.value || 'belum tersedia'}${pendingSettlementYear && pendingSettlementKap.length > 0 ? `; ${pendingSettlementYear}: ${pendingSettlementKap.length} Kapanewon belum tersedia: ${pendingSettlementKap.join(', ')}` : ''}).`;
 
   const narasiAnalisis = `[Fakta Data Wilayah]\n${faktaData}\n\n[Interpretasi Penilaian Baku]\n${interpretasi}\n\n[Rekomendasi Tindakan]\n${rekomendasi}\n\n[Batasan Data]\n${batasanData}`;
 
-  const matchedRainRowsAll = rainEstimates.filter(r => {
-    const lvl = (r.tingkat_wilayah || '').toUpperCase();
-    const targetLvl = isKalurahan ? 'KALURAHAN' : 'KAPANEWON';
-    const region = isKalurahan ? targetKalurahan : targetKapanewon;
-    return lvl === targetLvl && normKey(r.wilayah) === normKey(region);
-  });
-  let activeRainRow = null;
-  if (analysisFilterYear.value !== 'all') {
-    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === analysisFilterYear.value) || null;
-  } else {
-    activeRainRow = matchedRainRowsAll.find(r => String(r.tahun) === idwYear.value) || null;
-  }
-  const rainfallTahun = (activeRainRow && rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-    ? String(activeRainRow.tahun)
+  const rainfallTahun = rainObsRegion
+    ? rainObsRegion.tahun
     : (analysisFilterYear.value !== 'all' ? analysisFilterYear.value : '—');
   const rainfallSatuan = 'mm (milimeter)';
-  const rainfallSumber = `Estimasi Spasial IDW – ${idwStationLabel.value} Stasiun Valid ${idwYear.value || 'terbaru'}`;
-  const rainfallMetode = `Interpolasi IDW Power-2 dari ${idwStationLabel.value} stasiun spasial valid tahun ${idwYear.value || 'terbaru'}. Bukan observasi langsung di lokasi.`;
-  const rainfallStatusData = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia') ? 'Tersedia' : 'Tidak tersedia';
+  const rainfallSumber = 'Satu Data Bantul (REST API resmi) - observasi stasiun';
+  const rainfallMetode = 'Rata-rata observasi stasiun TAHUNAN per Kapanewon. Bukan interpolasi area.';
+  const rainfallStatusData = rainObsRegion ? 'Tersedia' : 'Tidak tersedia';
 
   let settlementTahun = targetSetYear || 'Belum tersedia';
   let settlementSumber = 'Layer WFS Geoportal Kabupaten Bantul';
@@ -770,7 +777,7 @@ const regionInsightData = computed(() => {
     : 'Data indikator risiko banjir tidak ditemukan pada layer geonode:trisk_banjir untuk wilayah ini.';
 
   const alasanCurahHujan = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-    ? `Estimasi curah hujan ${rainfallDisplay} (Tahun ${rainfallTahun}) merupakan hasil interpolasi IDW dan dicatat sebagai konteks pemantauan hidrometeorologi wilayah.`
+    ? `Observasi curah hujan ${rainfallDisplay} (Tahun ${rainfallTahun}) dari rata-rata stasiun Kapanewon, dicatat sebagai konteks pemantauan hidrometeorologi wilayah.`
     : 'Data estimasi curah hujan tidak tersedia untuk wilayah atau periode yang dipilih.';
 
   const alasanPermukiman = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
@@ -788,7 +795,7 @@ const regionInsightData = computed(() => {
 
   const rekomendasiCurahHujan = (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
     ? 'Gunakan nilai estimasi ini sebagai konteks pemantauan; lengkapi dengan data observasi langsung stasiun terdekat bila tersedia.'
-    : 'Tambahkan data observasi curah hujan dari stasiun terdekat atau perluas cakupan interpolasi IDW.';
+    : 'Lengkapi observasi curah hujan dari stasiun terdekat bila tersedia.';
 
   const rekomendasiPermukiman = (settlementDisplay !== 'Data tidak tersedia' && settlementDisplay !== 'Data belum tersedia')
     ? 'Perbarui data permukiman secara periodik melalui survei lapangan atau sinkronisasi data WFS Geoportal terbaru.'
@@ -819,12 +826,12 @@ const regionInsightData = computed(() => {
     },
     curahHujan: {
       title: 'Fokus Curah Hujan Wilayah',
-      namaIndikator: 'Curah Hujan Tahunan (Estimasi IDW)',
+      namaIndikator: 'Curah Hujan Tahunan (Observasi Stasiun)',
       nilaiAktual: rainfallDisplay,
       skor: '—',
       makna: (rainfallDisplay !== 'Data tidak tersedia' && rainfallDisplay !== 'Data belum tersedia')
-        ? `Nilai ini merupakan estimasi spasial hasil interpolasi IDW Power-2 dari ${idwStationLabel.value} stasiun valid tahun ${idwYear.value || 'terbaru'}, bukan observasi langsung di lokasi kalurahan.`
-        : 'Data estimasi curah hujan tidak tersedia untuk wilayah ini. Belum ada record IDW yang cocok pada dataset untuk periode yang dipilih.',
+        ? `Nilai ini merupakan rata-rata observasi stasiun TAHUNAN resmi pada Kapanewon terkait, bukan interpolasi area di setiap kalurahan.`
+        : 'Data observasi curah hujan tidak tersedia untuk wilayah ini pada periode yang dipilih.',
       alasan: alasanCurahHujan,
       tahun: rainfallTahun,
       sumber: rainfallSumber,
@@ -968,7 +975,6 @@ function getKalurahanRiskMeta(name) {
 
 const integratedTableList = computed(() => {
   const dim = sources.value.dimWilayah ?? [];
-  const rainEstimates = sources.value.areaRainfallEstimates ?? [];
   const settlementKal = sources.value.settlementKalurahanLong ?? [];
   const settlementKap = sources.value.settlementKapanewonLong ?? [];
   const riskRecords = sources.value.riskRecords ?? [];
@@ -982,23 +988,16 @@ const integratedTableList = computed(() => {
     const kapName = (row?.kecamatan || row?.kapanewon || '').trim();
     const meta = getKalurahanRiskMeta(kalName);
 
-    const kalRainRows = rainEstimates.filter(r =>
-      (r.tingkat_wilayah || '').toUpperCase() === 'KALURAHAN' &&
-      normKey(r.wilayah) === normKey(kalName)
-    );
-    let rainRow = null;
-    if (isYearSelected) {
-      rainRow = kalRainRows.find(r => String(r.tahun) === targetYear) || null;
-    } else {
-      rainRow = kalRainRows.find(r => String(r.tahun) === idwYear.value) || null;
-    }
-
-    const hasRain = !!(rainRow && rainRow.curah_hujan_estimasi_mm !== undefined && rainRow.curah_hujan_estimasi_mm !== null && rainRow.curah_hujan_estimasi_mm !== '');
+    const rainYearForTable = analysisFilterYear.value !== 'all'
+      ? String(analysisFilterYear.value)
+      : latestObservedRainYear.value;
+    const rainObsTable = observedRainfallFor(kapName, rainYearForTable);
+    const hasRain = rainObsTable !== null;
     const rainfallVal = hasRain
-      ? `${formatNumber(Number(rainRow.curah_hujan_estimasi_mm), 1)} mm`
+      ? `${formatNumber(rainObsTable.mean, 1)} mm (observasi)`
       : 'Data belum tersedia';
-    const rainfallTahun = hasRain ? String(rainRow.tahun) : targetYear;
-    const rainfallType = hasRain ? 'Estimasi IDW' : 'Belum Tersedia';
+    const rainfallTahun = hasRain ? rainObsTable.tahun : targetYear;
+    const rainfallType = hasRain ? 'Observasi Stasiun' : 'Belum Tersedia';
 
     const kalRows = settlementKal.filter(r => normKey(r.wilayah || r.namobj || r.desa) === normKey(kalName));
 
@@ -1478,7 +1477,7 @@ function onSelectIntegratedRow(item) {
           <div class="fokus-card-top">
             <span class="fokus-icon-pill rain"><CloudRain :size="15" /></span>
             <strong class="fokus-card-heading">{{ regionInsightData.fokusPerhatian.curahHujan.title }}</strong>
-            <span class="fokus-method-tag">Estimasi IDW</span>
+            <span class="fokus-method-tag">Observasi Stasiun</span>
           </div>
 
           <div class="fokus-value-row">
@@ -1498,7 +1497,7 @@ function onSelectIntegratedRow(item) {
 
           <div v-if="!regionInsightData.fokusPerhatian.curahHujan.hasData" class="fokus-empty-state">
             <AlertCircle :size="14" />
-            <span>Tidak ada record IDW cocok untuk wilayah/periode ini</span>
+            <span>Tidak ada observasi stasiun yang cocok untuk wilayah/periode ini</span>
           </div>
 
           <div class="fokus-makna-wrap">
@@ -1513,7 +1512,7 @@ function onSelectIntegratedRow(item) {
 
           <div class="fokus-data-pills">
             <span><Clock :size="10" /> Tahun: <strong>{{ regionInsightData.fokusPerhatian.curahHujan.tahun }}</strong></span>
-            <span><Database :size="10" /> Sumber: <strong>BMKG/DPUPKP – IDW</strong></span>
+            <span><Database :size="10" /> Sumber: <strong>Satu Data Bantul – Observasi Stasiun</strong></span>
             <span>Satuan: <strong>mm/tahun</strong></span>
             <span class="fokus-status-pill" :class="regionInsightData.fokusPerhatian.curahHujan.hasData ? 'pill-ok' : 'pill-empty'">
               {{ regionInsightData.fokusPerhatian.curahHujan.statusData }}
@@ -1539,9 +1538,9 @@ function onSelectIntegratedRow(item) {
             </div>
             <div class="fokus-detail-row">
               <div class="fokus-detail-header">
-                <span class="fokus-detail-name">Perbedaan Observasi vs Estimasi IDW</span>
+                <span class="fokus-detail-name">Cakupan Observasi Stasiun</span>
               </div>
-              <p class="fokus-detail-makna">Observasi langsung: nilai yang tercatat di pos stasiun fisik (titik koordinat spesifik). Estimasi IDW: nilai yang dihitung secara spasial dari stasiun valid tahun {{ idwYear || 'terbaru' }} menggunakan pembobotan jarak invers. Nilai pada kartu ini adalah estimasi IDW, bukan observasi langsung di lokasi.</p>
+              <p class="fokus-detail-makna">Nilai dihitung dari rata-rata record TAHUNAN stasiun pemantau resmi pada Kapanewon terkait. Stasiun adalah titik observasi; nilai ini bukan interpolasi area dan tidak mewakili setiap Kalurahan.</p>
             </div>
             <div class="fokus-rekomendasi-wrap">
               <span class="fokus-rek-label"><Check :size="11" /> Rekomendasi:</span>

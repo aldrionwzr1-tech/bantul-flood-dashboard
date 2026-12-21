@@ -4,7 +4,6 @@ namespace App\Jobs;
 
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\UpdateNewsService;
 use App\Services\WfsSyncService;
 use App\Models\SyncCycle;
@@ -20,10 +19,10 @@ use Throwable;
 
 /**
  * Orkestrasi pembaruan data manual:
- * rainfall → WFS → analisis IDW → invalidasi cache → status terminal.
+ * rainfall → WFS → invalidasi cache → status terminal.
  *
  * Hanya mengatur urutan; seluruh pengambilan/penyimpanan tetap memakai
- * RainfallDataService, WfsSyncService, dan RainfallInterpolationService.
+ * RainfallDataService dan WfsSyncService.
  */
 class UpdateDataJob implements ShouldQueue
 {
@@ -45,7 +44,6 @@ class UpdateDataJob implements ShouldQueue
     public function handle(
         RainfallDataService $rainfallService,
         WfsSyncService $wfsService,
-        RainfallInterpolationService $interpolationService,
         AppCycleSyncService $cycleService
     ): void {
         $currentState = $cycleService->getCycleState();
@@ -89,17 +87,8 @@ class UpdateDataJob implements ShouldQueue
         $jobStartedAt = microtime(true);
         $rainfallMs = null;
         $wfsMs = null;
-        $idwMs = null;
         $rainfallChanges = null;
         $wfsChanges = ['total' => 0, 'layers' => []];
-        $idwChanges = [
-            'changed' => false,
-            'tahun' => null,
-            'status' => 'SKIPPED',
-            'baris_baru' => 0,
-            'baris_berubah' => 0,
-            'baris_hilang' => 0,
-        ];
 
         try {
             $rainfallStart = microtime(true);
@@ -171,41 +160,6 @@ class UpdateDataJob implements ShouldQueue
             }
             $wfsMs = $wfsRequested ? (int) round((microtime(true) - $wfsStart) * 1000) : null;
 
-            // Analisis ulang hanya jika ada data curah hujan baru yang tersimpan.
-            $hasNewRainfall = ($rainfallResult['synced_count'] ?? 0) > 0;
-            $idwStart = microtime(true);
-            if ($hasNewRainfall && ! $ownershipLost) {
-                $ownershipLost = ! $this->heartbeatAndAuthorize($cycleService);
-                if ($ownershipLost) {
-                    $lostReason ??= 'Kepemilikan siklus hilang sebelum analisis IDW; IDW dilewati.';
-                }
-            }
-            $idwBefore = null;
-            $idwResult = null;
-            if ($hasNewRainfall && $ownershipLost) {
-                $idwStatus = 'CANCELLED';
-            } elseif ($hasNewRainfall) {
-                $idwBefore = $this->interpolationFingerprint();
-                try {
-                    $idwResult = $interpolationService->generateInterpolation();
-                    $idwStatus = ! empty($idwResult['success']) ? 'SUCCESS' : 'FAILED';
-                } catch (Throwable $e) {
-                    $idwStatus = 'FAILED';
-                    $error ??= $e->getMessage();
-                }
-            }
-            $idwMs = $hasNewRainfall ? (int) round((microtime(true) - $idwStart) * 1000) : null;
-
-            if ($idwBefore !== null) {
-                $idwChanges = $this->diffInterpolation(
-                    $idwBefore,
-                    $this->interpolationFingerprint(),
-                    (int) ($idwResult['year'] ?? 0),
-                    $idwStatus
-                );
-            } else {
-                $idwChanges['status'] = $idwStatus;
-            }
 
             // Invalidasi cache setelah penyimpanan & analisis selesai.
             // Lewati bila kepemilikan hilang agar tidak mengganggu siklus baru.
@@ -229,8 +183,7 @@ class UpdateDataJob implements ShouldQueue
                 'cycle_id' => $this->cycleId,
                 'rainfall_ms' => $rainfallMs,
                 'wfs_ms' => $wfsMs,
-                'idw_ms' => $idwMs,
-                'total_ms' => (int) round((microtime(true) - $jobStartedAt) * 1000),
+                    'total_ms' => (int) round((microtime(true) - $jobStartedAt) * 1000),
                 'status' => $overall,
                 'rainfall_status' => $rainfallStatus,
                 'wfs_status' => $wfsStatus,
@@ -256,7 +209,6 @@ class UpdateDataJob implements ShouldQueue
                         [
                             'rainfall' => $rainfallChanges,
                             'wfs' => $wfsChanges,
-                            'idw' => $idwChanges,
                         ],
                         $completedAt
                     );
@@ -270,60 +222,6 @@ class UpdateDataJob implements ShouldQueue
                 $cycleService->releaseLock();
             }
         }
-    }
-
-    /**
-     * Fingerprint nilai interpolasi untuk mendeteksi perubahan aktual.
-     *
-     * @return array<string, ?float>
-     */
-    private function interpolationFingerprint(): array
-    {
-        try {
-            return DB::table('fact_curah_hujan_interpolasi')
-                ->get(['tingkat_wilayah', 'wilayah', 'tahun', 'curah_hujan_estimasi_mm'])
-                ->mapWithKeys(fn ($row): array => [
-                    strtoupper((string) $row->tingkat_wilayah).'|'.strtolower(trim((string) $row->wilayah)).'|'.(int) $row->tahun
-                        => $row->curah_hujan_estimasi_mm !== null ? (float) $row->curah_hujan_estimasi_mm : null,
-                ])
-                ->all();
-        } catch (Throwable) {
-            return [];
-        }
-    }
-
-    /**
-     * @param  array<string, ?float>  $before
-     * @param  array<string, ?float>  $after
-     * @return array{changed: bool, tahun: ?int, status: string, baris_baru: int, baris_berubah: int, baris_hilang: int}
-     */
-    private function diffInterpolation(array $before, array $after, int $year, string $status): array
-    {
-        $added = 0;
-        $modified = 0;
-        $removed = 0;
-
-        foreach ($after as $key => $value) {
-            if (! array_key_exists($key, $before)) {
-                $added++;
-            } elseif (abs((float) $before[$key] - (float) $value) > 0.0001) {
-                $modified++;
-            }
-        }
-        foreach ($before as $key => $value) {
-            if (! array_key_exists($key, $after)) {
-                $removed++;
-            }
-        }
-
-        return [
-            'changed' => ($added + $modified + $removed) > 0,
-            'tahun' => $year > 0 ? $year : null,
-            'status' => $status,
-            'baris_baru' => $added,
-            'baris_berubah' => $modified,
-            'baris_hilang' => $removed,
-        ];
     }
 
     /**

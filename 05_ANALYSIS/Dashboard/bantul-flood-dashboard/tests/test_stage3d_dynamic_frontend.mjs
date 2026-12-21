@@ -5,7 +5,6 @@ import {
   extractAllAvailableYears,
   getLatestYear,
   formatPeriodRange,
-  getIdwYear,
   getIndicatorCount,
   getPeakAnnualRainfall
 } from '../resources/js/utils/periodMetadata.js';
@@ -52,7 +51,7 @@ const rainYears2025 = extractRainfallYears(payload2025.sources, payload2025.anal
 assert.deepEqual(rainYears2025, ['2021', '2022', '2025']);
 assert.equal(formatPeriodRange(rainYears2025), '2021–2025');
 assert.equal(getLatestYear(rainYears2025), '2025');
-assert.equal(getIdwYear(payload2025.geospatial, payload2025.sources), '2025');
+assert.equal(getLatestYear(rainYears2025), '2025');
 assert.equal(getIndicatorCount(payload2025.meta, payload2025.sources), 22);
 assert.equal(getPeakAnnualRainfall(payload2025.analytics).tahun, '2022');
 
@@ -100,7 +99,7 @@ assert.equal(formatPeriodRange(rainYears2026), '2021–2026');
 assert.equal(allYears2026[0], '2026');
 assert.ok(allYears2026.includes('2021'), 'Tahun historis tetap dapat dipilih.');
 assert.ok(settleYears2026.includes('2026'));
-assert.equal(getIdwYear(payload2026.geospatial, payload2026.sources), '2026');
+assert.equal(getLatestYear(rainYears2026), '2026');
 assert.equal(getIndicatorCount(payload2026.meta, payload2026.sources), 24);
 assert.equal(getPeakAnnualRainfall(payload2026.analytics).tahun, '2026');
 
@@ -110,7 +109,7 @@ assert.deepEqual(extractSettlementYears({}, null, undefined), []);
 assert.deepEqual(extractAllAvailableYears(undefined, undefined, undefined), []);
 assert.equal(getLatestYear([], ''), '');
 assert.equal(formatPeriodRange([]), 'Belum tersedia');
-assert.equal(getIdwYear(null, null, ''), '');
+assert.equal(getLatestYear(extractRainfallYears(null, null), ''), '');
 assert.equal(getPeakAnnualRainfall(null), null);
 
 console.log('✓ Stage 3D dynamic frontend metadata tests passed (all assertions).');

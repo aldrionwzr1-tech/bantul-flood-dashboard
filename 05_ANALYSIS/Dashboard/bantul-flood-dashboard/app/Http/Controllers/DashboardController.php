@@ -71,7 +71,6 @@ class DashboardController extends Controller
             $annualRainfall = $this->rainfallService->getAnnualSummary();
             $monthlyRainfall = $this->rainfallService->getMonthlySummary();
             $stationSummary = $this->rainfallService->getStationSummary();
-            $areaRainfallEstimates = $this->rainfallService->getAreaRainfallEstimates();
             $insights = $this->rainfallService->getInsightsMatrix();
             $geospatialStatus = $this->rainfallService->getGeospatialStatus();
             $stage6Quality = $this->rainfallService->getStage6Quality();
@@ -119,7 +118,6 @@ class DashboardController extends Controller
                     'settlement' => $settlementAnnual,
                     'settlementQuality' => $settlementCompleteness,
                     'geospatialStatus' => $geospatialStatus,
-                    'areaRainfallEstimates' => $areaRainfallEstimates,
                     'insights' => $insights,
                     'kalurahan' => $kalurahanTabular,
                     'kapanewon' => $kapanewonTabular,
@@ -253,30 +251,11 @@ class DashboardController extends Controller
             }
         }
 
-        if ($layer === 'rainfall') {
-            try {
-                $geoJsonString = $this->rainfallService->getRainfallLayerGeoJsonString();
-
-                return response($geoJsonString, 200, [
-                    'Content-Type' => 'application/geo+json',
-                    'Cache-Control' => 'public, max-age=3600',
-                ]);
-            } catch (\Throwable $e) {
-                return response()->json(['message' => 'Layer curah hujan tidak dapat dimuat: '.$e->getMessage()], 503);
-            }
-        }
-
         return response()->json(['message' => 'Layer tidak ditemukan: '.$layer], 404);
     }
 
     public function getLayersMetadata(): array
     {
-        $idwYear = null;
-        $idwIsPartial = false;
-        $idwLastUpdated = null;
-        $idwFeatureCount = 0;
-        $idwStationCount = 0;
-        $idwFileInfo = ['available' => false, 'tahun' => null, 'is_partial' => false, 'feature_count' => 0];
         $riskFeatureCount = 0;
         $kalFeatureCount = 0;
         $stationFeatureCount = 0;
@@ -284,28 +263,7 @@ class DashboardController extends Controller
         $settlementMaxYear = null;
 
         try {
-            // Pilih tahun IDW utama: tahun penuh terbaru diprioritaskan, tahun parsial
-            // hanya dipakai bila tidak ada tahun penuh sama sekali (selaras dengan guard interpolasi).
-            $preferredIdw = \App\Models\FactCurahHujanInterpolasi::preferredYear();
 
-            if ($preferredIdw !== null) {
-                $idwYear = $preferredIdw['tahun'];
-                $idwIsPartial = $preferredIdw['is_partial'];
-                $maxGen = \App\Models\FactCurahHujanInterpolasi::query()
-                    ->where('tahun', $idwYear)
-                    ->max('generated_at');
-                $idwLastUpdated = $maxGen ? (string) $maxGen : null;
-                $idwFeatureCount = \App\Models\FactCurahHujanInterpolasi::query()
-                    ->where('tahun', $idwYear)
-                    ->where('tingkat_wilayah', 'KALURAHAN')
-                    ->count();
-                $idwStationCount = (int) (\App\Models\FactCurahHujanInterpolasi::query()
-                    ->where('tahun', $idwYear)
-                    ->max('jumlah_stasiun_pengamat') ?? 0);
-            }
-
-            // Pastikan berkas GeoJSON yang disajikan berasal dari tahun & status yang sama.
-            $idwFileInfo = $this->rainfallService->getRainfallLayerFileInfo();
 
             $riskFeatureCount = \App\Models\FactRisikoBanjir::count();
             $kalFeatureCount = \App\Models\DimKalurahan::count();
@@ -324,28 +282,6 @@ class DashboardController extends Controller
         }
 
         $indicatorCount = $this->rainfallService->getIndicatorCount();
-
-        $idwTypeName = $idwYear !== null ? "derived:idw_curah_hujan_tahunan_{$idwYear}" : 'derived:idw_curah_hujan_tahunan';
-        $idwPeriod = $idwYear !== null ? (string) $idwYear : 'Belum tersedia';
-        $idwYearStatus = $idwYear === null ? null : ($idwIsPartial ? 'PARTIAL' : 'FULL');
-        $idwStatusEstimasi = $idwYear === null
-            ? null
-            : ($idwIsPartial ? 'ESTIMASI_SPASIAL_PARSIAL' : 'ESTIMASI_SPASIAL_TIDAK_RESMI');
-        $idwPartialSuffix = $idwIsPartial ? ' (status tahun: PARSIAL, belum seluruh periode terisi)' : '';
-        $idwMethod = $idwYear !== null
-            ? "Interpolasi IDW Power-2 menggunakan {$idwStationCount} stasiun spasial valid tahun {$idwYear}{$idwPartialSuffix}"
-            : 'Interpolasi IDW Power-2 (data belum tersedia)';
-        $idwDescription = $idwYear !== null
-            ? "Estimasi spasial curah hujan tahunan tahun {$idwYear} (mm/tahun) per {$idwFeatureCount} Kalurahan hasil interpolasi IDW Power-2 dari {$idwStationCount} stasiun spasial valid (bukan pengukuran langsung pada setiap Kalurahan).{$idwPartialSuffix}"
-            : 'Estimasi spasial curah hujan tahunan belum tersedia pada database.';
-
-        $idwMapAvailable = (bool) ($idwFileInfo['available'] ?? false);
-        $idwGeojsonPeriod = ($idwFileInfo['tahun'] ?? null) !== null ? (string) $idwFileInfo['tahun'] : null;
-        $idwGeojsonMatches = $idwMapAvailable && $idwYear !== null && (int) $idwFileInfo['tahun'] === (int) $idwYear;
-        $idwStatusLabel = $idwMapAvailable ? 'Estimasi Spasial IDW' : 'Peta IDW Tidak Tersedia';
-        if (! $idwMapAvailable) {
-            $idwDescription .= ' Berkas peta GeoJSON untuk tahun ini tidak tersedia atau tidak cocok; peta menampilkan empty-state dan tidak memakai data tahun lain.';
-        }
 
         $settlementYearStatus = null;
         $settlementYearCoverage = null;
@@ -381,35 +317,6 @@ class DashboardController extends Controller
         }
 
         return [
-            'rainfall' => [
-                'id' => 'rainfall',
-                'title' => 'Layer 1 — Estimasi Curah Hujan Wilayah',
-                'shortName' => 'Curah Hujan (IDW)',
-                'source' => 'API Satu Data Bantul (data.bantulkab.go.id)',
-                'sourceUrl' => 'https://data.bantulkab.go.id',
-                'typeName' => $idwTypeName,
-                'featureCount' => $idwFeatureCount,
-                'stationCount' => $idwStationCount,
-                'status' => 'ESTIMASI_SPASIAL_IDW',
-                'statusLabel' => $idwStatusLabel,
-                'statusEstimasi' => $idwStatusEstimasi,
-                'yearStatus' => $idwYearStatus,
-                'isPartial' => $idwIsPartial,
-                'available' => $idwMapAvailable,
-                'geojsonPeriod' => $idwGeojsonPeriod,
-                'geojsonMatchesPeriod' => $idwGeojsonMatches,
-                'mapFeatureCount' => $idwMapAvailable ? (int) ($idwFileInfo['feature_count'] ?? 0) : 0,
-                'dataCategory' => 'Hasil Pemodelan / Estimasi Spasial',
-                'period' => $idwPeriod,
-                'dataFormat' => 'Vector (GeoJSON)',
-                'crs' => 'EPSG:4326',
-                'geometryType' => 'MultiPolygon',
-                'unit' => 'mm/tahun',
-                'method' => $idwMethod,
-                'lastUpdated' => $idwLastUpdated,
-                'endpoint' => '/api/geospatial/layers/rainfall',
-                'description' => $idwDescription,
-            ],
             'risk' => [
                 'id' => 'risk',
                 'title' => 'Layer 2 — Risiko Banjir',

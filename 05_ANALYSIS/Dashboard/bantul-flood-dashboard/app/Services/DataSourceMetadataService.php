@@ -6,7 +6,6 @@ use App\Models\DimKalurahan;
 use App\Models\DimKapanewon;
 use App\Models\DimStasiun;
 use App\Models\FactCurahHujan;
-use App\Models\FactCurahHujanInterpolasi;
 use App\Models\FactPermukimanRawan;
 use App\Models\FactRisikoBanjir;
 use App\Models\WfsSyncLog;
@@ -45,7 +44,6 @@ class DataSourceMetadataService
             $this->settlementMetadata('KAPANEWON'),
             $this->riskMetadata(),
             $this->stationMetadata(),
-            $this->idwMetadata(),
             $this->portalRainfallMetadata(),
         ];
     }
@@ -252,60 +250,7 @@ class DataSourceMetadataService
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function idwMetadata(): array
-    {
-        $preferred = FactCurahHujanInterpolasi::preferredYear();
-        $storedPeriod = $this->periodFromYears(
-            FactCurahHujanInterpolasi::query()->distinct()->orderBy('tahun')->pluck('tahun')->all()
-        );
-
-        $fileInfo = app(RainfallDataService::class)->getRainfallLayerFileInfo();
-        $recordCount = $preferred !== null
-            ? FactCurahHujanInterpolasi::query()->where('tahun', $preferred['tahun'])->count()
-            : 0;
-        $lastSuccess = $preferred !== null
-            ? FactCurahHujanInterpolasi::query()->where('tahun', $preferred['tahun'])->max('generated_at')
-            : null;
-
-        $status = self::STATUS_NO_DATA;
-        if ($preferred !== null) {
-            if (! $fileInfo['available']) {
-                $status = self::STATUS_METADATA_FILE_MISMATCH;
-            } elseif ($preferred['is_partial']) {
-                $status = self::STATUS_PARTIAL;
-            } else {
-                $status = self::STATUS_SUCCESS;
-            }
-        }
-
-        $idwCoverage = $this->idwCoverage();
-
-        return [
-            'source_name' => 'Interpolasi IDW (turunan)',
-            'source_type' => 'derived',
-            'endpoint' => '/api/geospatial/layers/rainfall',
-            'last_attempt' => null,
-            'last_success' => $lastSuccess !== null ? (string) $lastSuccess : null,
-            'source_period' => $storedPeriod,
-            'stored_period' => $storedPeriod,
-            'status' => $status,
-            'coverage_status' => $idwCoverage['status'],
-            'coverage_detail' => $idwCoverage['detail'],
-            'record_count' => $recordCount,
-            'total_record_count' => FactCurahHujanInterpolasi::count(),
-            'metadata_source' => 'postgres+file_verified',
-            'preferred_year' => $preferred['tahun'] ?? null,
-            'preferred_year_status' => $preferred === null ? null : ($preferred['is_partial'] ? 'PARTIAL' : 'FULL'),
-            'geojson_period' => $fileInfo['tahun'],
-            'geojson_available' => (bool) $fileInfo['available'],
-            'notes' => 'Metadata tahun dan berkas GeoJSON diverifikasi harus sama.',
-        ];
-    }
-
-    /**
+        /**
      * Riwayat sinkronisasi WFS per layer dari PostgreSQL.
      *
      * @return array{last_attempt: ?string, last_success: ?string, status: string, cycle_status: string}
@@ -495,48 +440,6 @@ class DataSourceMetadataService
         }
 
         return $count;
-    }
-
-    private function idwCoverage(): array
-    {
-        try {
-            $preferred = FactCurahHujanInterpolasi::preferredYear();
-            if ($preferred === null) {
-                return ['status' => 'NO_DATA', 'detail' => ['reason' => 'Belum ada hasil interpolasi IDW.']];
-            }
-
-            $year = (int) $preferred['tahun'];
-            $rows = FactCurahHujanInterpolasi::query()->where('tahun', $year)->count();
-            $stations = (int) (FactCurahHujanInterpolasi::query()->where('tahun', $year)->max('jumlah_stasiun_pengamat') ?? 0);
-            $expectedRows = DimKapanewon::count() + DimKalurahan::count();
-            $yearStatus = $preferred['is_partial'] ? 'PARTIAL' : 'FULL';
-
-            if ($expectedRows <= 0 || $stations < 3) {
-                return ['status' => 'NOT_EVALUATED', 'detail' => [
-                    'reason' => 'Metadata dasar (wilayah tujuan atau stasiun valid) tidak lengkap.',
-                    'tahun' => $year,
-                    'rows' => $rows,
-                    'stations' => $stations,
-                    'expected_rows' => $expectedRows,
-                ]];
-            }
-
-            $pct = round(min(100, ($rows / max(1, $expectedRows)) * 100), 1);
-            $status = $rows === 0
-                ? 'NO_DATA'
-                : (($yearStatus === 'FULL' && $rows >= $expectedRows) ? 'SUCCESS' : 'PARTIAL');
-
-            return ['status' => $status, 'detail' => [
-                'tahun' => $year,
-                'year_status' => $yearStatus,
-                'rows' => $rows,
-                'expected_rows' => $expectedRows,
-                'stations' => $stations,
-                'coverage_pct' => $pct,
-            ]];
-        } catch (\Throwable $e) {
-            return ['status' => 'NOT_EVALUATED', 'detail' => ['reason' => 'Query cakupan gagal: '.$e->getMessage()]];
-        }
     }
 
     private function maxYear(string $period): int

@@ -19,8 +19,6 @@ Artisan::command('inspire', function () {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // 1. Jadwal Mingguan Pemutakhiran Rutin (Setiap Senin pukul 02:00 WIB, kecuali tanggal 1)
-// Catatan: Interpolasi spasial IDW sudah dijalankan otomatis oleh bantul:sync-rainfall
-// setelah sinkronisasi selesai (tanpa --no-interpolate), sehingga tidak perlu jadwal terpisah.
 Schedule::command('bantul:sync-rainfall --delay=150 --timeout=10')
     ->weeklyOn(1, '02:00')
     ->timezone('Asia/Jakarta')

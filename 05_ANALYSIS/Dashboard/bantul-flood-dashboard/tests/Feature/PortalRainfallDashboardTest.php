@@ -80,8 +80,8 @@ class PortalRainfallDashboardTest extends TestCase
         $this->assertSame('NO_DATA', $second['sources']['portalRainfall']['status']);
         $this->assertSame([], $second['sources']['portalRainfall']['years']);
         $this->assertSame(json_encode($first['analytics']['annual']), json_encode($second['analytics']['annual']));
-        $this->assertSame(count($first['sources']['areaRainfallEstimates']), count($second['sources']['areaRainfallEstimates']));
-        $this->assertSame($first['geospatial']['layers']['rainfall']['period'], $second['geospatial']['layers']['rainfall']['period']);
+        $this->assertSame(json_encode($first['sources']['annual']), json_encode($second['sources']['annual']));
+        $this->assertSame($first['geospatial']['layers']['settlement']['period'], $second['geospatial']['layers']['settlement']['period']);
     }
 
     public function test_portal_data_is_separate_partial_and_distinguishes_missing_from_zero(): void
@@ -107,10 +107,9 @@ class PortalRainfallDashboardTest extends TestCase
         $this->assertTrue($months[11]['is_missing']);
         $this->assertNull($months[11]['nilai']);
 
-        // Data resmi & IDW tidak berubah.
+        // Data resmi tidak berubah; layer IDW tidak diekspos.
         $this->assertSame(json_encode($baseline['analytics']['annual']), json_encode($payload['analytics']['annual']));
-        $this->assertSame($baseline['geospatial']['layers']['rainfall']['period'], $payload['geospatial']['layers']['rainfall']['period']);
-        $this->assertSame('2025', $payload['geospatial']['layers']['rainfall']['period']);
+        $this->assertNull($payload['geospatial']['layers']['rainfall'] ?? null);
     }
 
     public function test_latest_portal_fetch_is_selected_and_failed_calibration_ignored(): void

@@ -41,8 +41,8 @@ it('formatSourceMeta menghasilkan format baku', () => {
   assert.strictEqual(formatSourceMeta({ period: '' }), '');
 });
 
-it('katalog layer peta memuat empat layer dengan sistem sumber', () => {
-  assert.deepStrictEqual(Object.keys(MAP_LAYER_SOURCES).sort(), ['rainfall', 'risk', 'settlement', 'stations']);
+it('katalog layer peta memuat tiga layer resmi dengan sistem sumber', () => {
+  assert.deepStrictEqual(Object.keys(MAP_LAYER_SOURCES).sort(), ['risk', 'settlement', 'stations']);
   for (const [key, meta] of Object.entries(MAP_LAYER_SOURCES)) {
     assert.ok(meta.system, `Layer ${key} harus memiliki sistem sumber.`);
     assert.ok(meta.dataset, `Layer ${key} harus memiliki dataset.`);

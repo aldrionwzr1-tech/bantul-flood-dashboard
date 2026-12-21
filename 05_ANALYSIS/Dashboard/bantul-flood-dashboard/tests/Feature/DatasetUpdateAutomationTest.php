@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
@@ -320,62 +319,7 @@ class DatasetUpdateAutomationTest extends TestCase
         $this->assertSame('1.500,00', $currentFileContent['data']['result'][0]['value'][0]['value']);
     }
 
-    /**
-     * Skenario 8: Command bantul:interpolate-rainfall berhasil menghasilkan estimasi IDW dengan metadata transparansi.
-     */
-    public function test_command_interpolasi_menghasilkan_estimasi_idw_dengan_metadata_transparansi(): void
-    {
-        $exitCode = Artisan::call('bantul:interpolate-rainfall', ['--year' => 2023]);
-        $this->assertSame(0, $exitCode);
-
-        $estimatesFile = storage_path('app/geospatial/rainfall_area_estimates.json');
-        $this->assertFileExists($estimatesFile);
-
-        $estimates = json_decode((string) file_get_contents($estimatesFile), true);
-        $this->assertIsArray($estimates);
-        $this->assertNotEmpty($estimates);
-
-        // Periksa sampel record
-        $sample = $estimates[0];
-        $this->assertSame('ESTIMASI_SPASIAL_TIDAK_RESMI', $sample['status_estimasi']);
-        $this->assertSame('IDW_POWER_2_TITIK_REPRESENTATIF', $sample['metode_estimasi']);
-        $this->assertArrayHasKey('disclaimer', $sample);
-        $this->assertArrayHasKey('generated_at', $sample);
-        $this->assertArrayHasKey('curah_hujan_estimasi_mm', $sample);
-        $this->assertArrayHasKey('jarak_stasiun_terdekat_km', $sample);
-
-        // Periksa layer spasial GeoJSON
-        $geoJsonFile = storage_path('app/geospatial/rainfall_kalurahan.geojson');
-        $this->assertFileExists($geoJsonFile);
-
-        $geoJson = json_decode((string) file_get_contents($geoJsonFile), true);
-        $this->assertSame('FeatureCollection', $geoJson['type']);
-        $this->assertCount(75, $geoJson['features']);
-
-        $firstFeatureProps = $geoJson['features'][0]['properties'];
-        $this->assertSame('ESTIMASI_SPASIAL_TIDAK_RESMI', $firstFeatureProps['status_data']);
-        $this->assertArrayHasKey('curah_hujan_mm', $firstFeatureProps);
-        $this->assertArrayHasKey('kategori_curah_hujan', $firstFeatureProps);
-        $this->assertArrayHasKey('disclaimer', $firstFeatureProps);
-    }
-
-    /**
-     * Skenario 9: Interpolasi gagal secara graceful jika observasi stasiun tidak mencukupi (< 3 titik).
-     */
-    public function test_interpolasi_gagal_secara_graceful_jika_stasiun_kurang_dari_tiga(): void
-    {
-        $mockRainfall = $this->createMock(RainfallDataService::class);
-        // Mengembalikan rekaman kosong sehingga tidak ada stasiun aktif
-        $mockRainfall->method('getRainfallRecords')->willReturn([]);
-
-        $service = new RainfallInterpolationService($mockRainfall);
-        $res = $service->generateInterpolation(2023);
-
-        $this->assertFalse($res['success']);
-        $this->assertStringContainsString('tidak tersedia', $res['message']);
-    }
-
-    /**
+            /**
      * Skenario 10: Scheduler terkonfigurasi secara valid pada routes/console.php.
      */
     public function test_scheduler_terkonfigurasi_secara_valid_di_console_routes(): void
@@ -390,9 +334,8 @@ class DatasetUpdateAutomationTest extends TestCase
 
         $commandString = implode(' ', $commands);
 
-        // Verifikasi kedua perintah terjadwal terdaftar (interpolasi dijalankan otomatis di dalam bantul:sync-rainfall)
+        // Verifikasi kedua perintah terjadwal terdaftar.
         $this->assertStringContainsString('bantul:sync-rainfall --delay=150', $commandString);
-        $this->assertStringNotContainsString('bantul:interpolate-rainfall', $commandString);
         $this->assertStringContainsString('bantul:sync-rainfall --delay=150 --timeout=10 --force', $commandString);
 
         // Verifikasi semua event memiliki proteksi overlapping

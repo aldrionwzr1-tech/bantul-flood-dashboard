@@ -51,7 +51,7 @@ class DashboardTablesArchiveTest extends TestCase
     {
         $path = $this->writeIdwCsv();
 
-        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir])->assertExitCode(0);
+        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir, '--include-idw' => true])->assertExitCode(0);
 
         $this->assertSame(3, DB::table('legacy_idw_area_estimates')->count());
 
@@ -75,8 +75,8 @@ class DashboardTablesArchiveTest extends TestCase
     {
         $this->writeIdwCsv();
 
-        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir])->assertExitCode(0);
-        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir])->assertExitCode(0);
+        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir, '--include-idw' => true])->assertExitCode(0);
+        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir, '--include-idw' => true])->assertExitCode(0);
 
         $this->assertSame(3, DB::table('legacy_idw_area_estimates')->count());
         $this->assertSame(1, DB::table('legacy_dashboard_table_sources')->count());
@@ -86,7 +86,7 @@ class DashboardTablesArchiveTest extends TestCase
     {
         $this->writeCsv('dashboard_limitations.csv', "Area,Status,Catatan\nA,Terbatas,catatan satu\nB,Tersedia,catatan dua");
 
-        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir])->assertExitCode(0);
+        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir, '--include-idw' => true])->assertExitCode(0);
 
         $this->assertSame(2, DB::table('legacy_dashboard_table_rows')->count());
 
@@ -114,7 +114,7 @@ class DashboardTablesArchiveTest extends TestCase
         ]);
         $this->writeIdwCsv();
 
-        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir])->assertExitCode(0);
+        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir, '--include-idw' => true])->assertExitCode(0);
         $this->artisan('bantul:import-idw-history', ['--from-year' => 2021, '--to-year' => 2024])->assertExitCode(0);
 
         $this->assertSame(1, FactCurahHujanInterpolasi::where('tahun', 2025)->count());
@@ -146,5 +146,18 @@ class DashboardTablesArchiveTest extends TestCase
     {
         $this->artisan('bantul:import-idw-history', ['--from-year' => 2021, '--to-year' => 2024])
             ->assertExitCode(1);
+    }
+
+    public function test_idw_csv_is_skipped_by_default(): void
+    {
+        $this->writeIdwCsv();
+
+        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir])->assertExitCode(0);
+
+        $this->assertSame(0, DB::table('legacy_idw_area_estimates')->count());
+        $this->assertSame(
+            0,
+            DB::table('legacy_dashboard_table_sources')->where('table_name', 'dashboard_rainfall_area_estimate')->count()
+        );
     }
 }

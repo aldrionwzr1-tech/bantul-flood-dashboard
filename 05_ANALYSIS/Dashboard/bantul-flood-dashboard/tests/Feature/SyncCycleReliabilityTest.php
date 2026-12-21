@@ -6,7 +6,6 @@ use App\Jobs\UpdateDataJob;
 use App\Models\SyncCycle;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\WfsSyncService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -129,10 +128,8 @@ class SyncCycleReliabilityTest extends TestCase
         $rainfall->shouldNotReceive('syncFromApi');
         $wfs = Mockery::mock(WfsSyncService::class);
         $wfs->shouldNotReceive('syncLayers');
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldNotReceive('generateInterpolation');
 
-        (new UpdateDataJob($id, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($id, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $this->assertSame('FAILED', SyncCycle::find($id)->status);
     }

@@ -31,19 +31,12 @@ class MetadataHardcodeConsistencyTest extends TestCase
         $this->assertStringContainsString('13/17', (string) $res->json('layers.settlement.description'));
     }
 
-    public function test_rainfall_layer_metadata_exposes_actual_idw_station_count(): void
+    public function test_rainfall_layer_metadata_is_no_longer_exposed(): void
     {
         $res = $this->getJson('/api/geospatial/layers');
         $res->assertStatus(200);
 
-        $idwYear = (int) $res->json('layers.rainfall.period');
-        $expectedStations = (int) FactCurahHujanInterpolasi::query()
-            ->where('tahun', $idwYear)
-            ->max('jumlah_stasiun_pengamat');
-
-        $this->assertGreaterThan(0, $expectedStations);
-        $this->assertSame($expectedStations, (int) $res->json('layers.rainfall.stationCount'));
-        $this->assertSame('FULL', $res->json('layers.rainfall.yearStatus'));
+        $this->assertNull($res->json('layers.rainfall'));
     }
 
     public function test_annual_summary_json_fallback_carries_full_partial_metadata(): void

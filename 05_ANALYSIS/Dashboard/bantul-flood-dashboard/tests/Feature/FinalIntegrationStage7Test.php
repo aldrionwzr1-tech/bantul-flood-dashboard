@@ -11,7 +11,6 @@ use App\Models\FactRisikoBanjir;
 use App\Services\AppCycleSyncService;
 use App\Services\FloodRiskService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\RainfallStationService;
 use App\Services\VulnerableSettlementService;
 use Exception;
@@ -26,7 +25,6 @@ class FinalIntegrationStage7Test extends TestCase
     protected string $testStateFile;
     protected AppCycleSyncService $cycleService;
     protected int $baselineCurahHujanCount;
-    protected string $tempGeoDir;
 
     protected function setUp(): void
     {
@@ -51,16 +49,6 @@ class FinalIntegrationStage7Test extends TestCase
         $this->cycleService = new AppCycleSyncService($this->testStateFile, 300);
         $this->cycleService->setAsyncMode(false); // Mode test: eksekusi terkontrol
         $this->app->instance(AppCycleSyncService::class, $this->cycleService);
-
-        // Isolasi keluaran interpolasi agar tidak menulis ke storage runtime.
-        $this->tempGeoDir = sys_get_temp_dir().'/bantul_final_stage7_geo_'.uniqid();
-        @mkdir($this->tempGeoDir, 0755, true);
-        $this->app->singleton(RainfallInterpolationService::class, fn ($app) => new RainfallInterpolationService(
-            $app->make(RainfallDataService::class),
-            $app->make(RainfallStationService::class),
-            $app->make(VulnerableSettlementService::class),
-            $this->tempGeoDir
-        ));
     }
 
     protected function tearDown(): void
@@ -70,11 +58,6 @@ class FinalIntegrationStage7Test extends TestCase
         }
         $this->cycleService->releaseLock();
         Cache::forget(AppCycleSyncService::CACHE_KEY);
-
-        foreach (glob($this->tempGeoDir.'/*') ?: [] as $file) {
-            @unlink($file);
-        }
-        @rmdir($this->tempGeoDir);
 
         parent::tearDown();
     }

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet';
 import PageHero from '../components/PageHero.vue';
 import { MONTH_NAMES, normKey, formatNumber } from '../utils/formatters.js';
-import { extractRainfallYears, extractSettlementYears, findAreaEstimate, formatPeriodRange, getIdwLayerAvailability, getIdwStationCount, getIdwYear, getIndicatorCount, getLatestYear } from '../utils/periodMetadata.js';
+import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIndicatorCount, getLatestYear } from '../utils/periodMetadata.js';
 import { computeStackTotals, resolveStackedLabelMode } from '../utils/chartMath.js';
 import { createBarLabelsPlugin, createLineLabelsPlugin } from '../utils/chartDataLabels.js';
 import { MAP_LAYER_SOURCES } from '../utils/dataSourceCatalog.js';
@@ -78,10 +78,6 @@ const settlementTrendYears = computed(() => {
 });
 const settlementPeriodRange = computed(() => formatPeriodRange(settlementYears.value, 'Belum tersedia'));
 const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
-const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
-const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
-const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
-const idwLayerAvailability = computed(() => getIdwLayerAvailability(geospatial.value));
 const indicatorCount = computed(() => getIndicatorCount(meta.value, sources.value, 22));
 const {
   selectedYear,
@@ -141,7 +137,6 @@ const mapLayersLoading = ref(false);
 const mapLayersError = ref(null);
 
 let mainMap = null;
-let rainfallLayerGroup = null;
 let riskLayerGroup = null;
 let settlementLayerGroup = null;
 let stationLayerGroup = null;
@@ -517,11 +512,13 @@ function toggleAllLayers(state = true) {
   mapToggleAllLayers(state, () => syncLayersVisibility());
 }
 
+const homeLayerMetadataList = computed(() => layerMetadataList.value.filter(l => l.key !== 'rainfall'));
+const homeActiveLayerMetadataList = computed(() => activeLayerMetadataList.value.filter(l => l.key !== 'rainfall'));
+
 const layerSourceShort = (key) => MAP_LAYER_SOURCES[key]?.system ?? '';
 
 function syncLayersVisibility() {
   syncLayersWithMap(mainMap, {
-    rainfall: rainfallLayerGroup,
     risk: riskLayerGroup,
     settlement: settlementLayerGroup,
     stations: stationLayerGroup
@@ -533,7 +530,6 @@ function destroyMainMap() {
     mapResizeObserver.disconnect();
     mapResizeObserver = null;
   }
-  if (rainfallLayerGroup) { rainfallLayerGroup.remove(); rainfallLayerGroup = null; }
   if (riskLayerGroup) { riskLayerGroup.remove(); riskLayerGroup = null; }
   if (settlementLayerGroup) { settlementLayerGroup.remove(); settlementLayerGroup = null; }
   if (stationLayerGroup) { stationLayerGroup.remove(); stationLayerGroup = null; }
@@ -570,8 +566,7 @@ async function renderMap() {
       mainMap?.invalidateSize();
     }, 150);
 
-    const [rainfallData, riskData, settleData, stationData] = await Promise.all([
-      loadLayerData('rainfall'),
+    const [riskData, settleData, stationData] = await Promise.all([
       loadLayerData('risk'),
       loadLayerData('settlement'),
       loadLayerData('stations')
@@ -579,59 +574,7 @@ async function renderMap() {
 
     if (!mainMap) return;
 
-    // 1. LAYER 1: CURAH HUJAN (API SATU DATA BANTUL — VALIDATED)
-    if (rainfallData && rainfallData.features?.length) {
-      rainfallLayerGroup = L.geoJSON(rainfallData, {
-        style: (feature) => {
-          const rawCh = feature.properties?.curah_hujan_mm;
-          const ch = (rawCh === null || rawCh === undefined || rawCh === '') ? null : Number(rawCh);
-          let fillColor = '#94A3B8'; // netral bila nilai tidak tersedia (bukan angka tebakan)
-          if (ch !== null && Number.isFinite(ch)) {
-            if (ch >= 2800) fillColor = '#1E3A8A';
-            else if (ch >= 2400) fillColor = '#1D4ED8';
-            else if (ch >= 2000) fillColor = '#3B82F6';
-            else fillColor = '#93C5FD';
-          }
-          return {
-            color: '#1E3A8A',
-            weight: 1.2,
-            opacity: 0.8,
-            fillColor,
-            fillOpacity: isDarkMode.value ? 0.4 : 0.35
-          };
-        },
-        onEachFeature: (feature, layer) => {
-          const p = feature.properties ?? {};
-          const name = p.wilayah || p.namobj || 'Kalurahan';
-          const ch = p.curah_hujan_mm ?? '-';
-          const kat = p.kategori_curah_hujan ?? 'Tidak tersedia';
-          const dist = p.jarak_stasiun_km ?? '-';
-          const tahun = p.tahun ?? (idwYear.value || 'terbaru');
-
-          layer.bindTooltip(`🌧️ <b>Kalurahan ${name}</b><br/>Estimasi IDW (${tahun}): <b>${ch} mm/tahun</b> (${kat})`, { sticky: true });
-
-          layer.bindPopup(`
-            <div class="custom-popup-content">
-              <div class="popup-title">🌧️ Estimasi Curah Hujan — Kalurahan ${name}</div>
-              <div class="popup-row"><span>Estimasi IDW (${tahun}):</span> <strong>${ch} mm/tahun</strong> (${kat})</div>
-              <div class="popup-row"><span>Stasiun Terdekat:</span> <strong>${dist} km</strong></div>
-              <div class="popup-row"><span>Metode:</span> <strong>IDW Power-2 ({{ idwStationLabel }} Stasiun Valid)</strong></div>
-              <div class="popup-row"><span>Sumber Data:</span> <strong>API Satu Data Bantul</strong></div>
-              <div class="popup-row"><span>Status Data:</span> <span class="badge-status-pill">ESTIMASI_SPASIAL_IDW</span></div>
-              <div class="popup-row"><span>Sistem Koordinat:</span> <strong>EPSG:4326</strong></div>
-            </div>
-          `);
-
-          layer.on({
-            mouseover: () => layer.setStyle({ fillOpacity: 0.7, weight: 2.5, color: '#1D4ED8' }),
-            mouseout: () => rainfallLayerGroup?.resetStyle(layer),
-            click: () => {
-              selectKalurahanFromMap(name);
-            }
-          });
-        }
-      });
-    }
+    // 1. LAYER 1: CURAH HUJAN - hanya 9 titik stasiun resmi WFS yang ditampilkan.
 
     // 2. LAYER 2: RISIKO BANJIR (WFS GEONODE:TRISK_BANJIR — 249 ZONA POLIGON)
     if (riskData && riskData.features?.length) {
@@ -1010,16 +953,6 @@ function flyToActiveRegion() {
     });
   }
 
-  if (!matchingLayer && rainfallLayerGroup) {
-    rainfallLayerGroup.eachLayer(layer => {
-      const p = layer.feature?.properties ?? {};
-      const kal = normKey(p.wilayah || p.namobj);
-      if (targetKalNorm && kal === targetKalNorm) {
-        matchingLayer = layer;
-      }
-    });
-  }
-
   if (riskLayerGroup) {
     riskLayerGroup.eachLayer(layer => {
       const p = layer.feature?.properties ?? {};
@@ -1157,25 +1090,6 @@ function getValidRainfallNum(record) {
   const num = Number(raw);
   return Number.isFinite(num) ? num : null;
 }
-
-const homeIdwEstimate = computed(() => {
-  const estimates = sources.value.areaRainfallEstimates ?? [];
-  if (selectedKalurahan.value !== 'all') {
-    return findAreaEstimate(estimates, {
-      tingkatWilayah: 'KALURAHAN',
-      wilayah: selectedKalurahan.value,
-      tahun: idwYear.value
-    });
-  }
-  if (selectedKapanewon.value !== 'all') {
-    return findAreaEstimate(estimates, {
-      tingkatWilayah: 'KAPANEWON',
-      wilayah: selectedKapanewon.value,
-      tahun: idwYear.value
-    });
-  }
-  return null;
-});
 
 const homeRainfallTrendContext = computed(() => {
   const allRecords = sources.value.rainfallRecords ?? [];
@@ -1824,7 +1738,7 @@ onBeforeUnmount(() => {
         <span class="exec-item-label">Curah Hujan (Observasi &amp; Estimasi)</span>
         <p class="exec-item-text">
           Data pengamatan stasiun tersedia untuk periode <strong>{{ rainfallPeriodRange }}</strong> ({{ indicatorCount }} indikator API; 9 stasiun berkoordinat spasial).
-          Peta curah hujan menampilkan <strong>estimasi spasial IDW {{ idwYear || 'terbaru' }}</strong> dari stasiun spasial valid, bukan pengukuran langsung di tiap Kalurahan.
+          Nilai curah hujan disajikan sebagai <strong>observasi stasiun resmi</strong> Satu Data Bantul; estimasi area per Kalurahan <strong>tidak tersedia</strong> dari sumber resmi.
         </p>
       </div>
       <div class="exec-summary-item">
@@ -2007,16 +1921,16 @@ onBeforeUnmount(() => {
       </article>
   </section>
 
-  <!-- Komponen Peta Geospasial Kabupaten Bantul (Lebar Penuh & 4 Layer Independen) -->
-  <section class="map-card full-width" aria-label="Peta Geospasial 4 Layer Independen">
+  <!-- Komponen Peta Geospasial Kabupaten Bantul (Lebar Penuh & 3 Layer Independen) -->
+  <section class="map-card full-width" aria-label="Peta Geospasial 3 Layer Independen">
     <div class="map-topbar-multilayers">
       <div class="map-title-wrap">
         <span class="map-title">
           <Layers :size="16" />
-          <span>Pemetaan Spasial 4 Layer Independen</span>
+          <span>Pemetaan Spasial 3 Layer Independen</span>
         </span>
         <span class="map-subtitle">
-          {{ activeRegionName }} · Layer risiko bersifat statis, layer hujan berupa estimasi IDW {{ idwYear || 'terbaru' }}, filter tahun hanya berlaku untuk curah hujan &amp; permukiman.
+          {{ activeRegionName }} · Layer risiko bersifat statis; layer hujan berupa titik stasiun resmi WFS; filter tahun berlaku untuk curah hujan &amp; permukiman.
         </span>
       </div>
 
@@ -2104,20 +2018,20 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <button type="button" class="layer-action-btn" @click="toggleAllLayers(true)" title="Aktifkan seluruh 4 layer spasial">
+        <button type="button" class="layer-action-btn" @click="toggleAllLayers(true)" title="Aktifkan seluruh 3 layer spasial">
           Semua Aktif
         </button>
-        <button type="button" class="layer-action-btn" @click="showLayerMetadataModal = !showLayerMetadataModal" title="Lihat rincian metadata 4 layer">
+        <button type="button" class="layer-action-btn" @click="showLayerMetadataModal = !showLayerMetadataModal" title="Lihat rincian metadata 3 layer">
           <Info :size="13" />
-          <span>Metadata 4 Layer</span>
+          <span>Metadata 3 Layer</span>
         </button>
       </div>
     </div>
 
-    <!-- Bar 4 Layer Independen dengan Toggle, Sumber, & Jumlah Fitur -->
+    <!-- Bar 3 Layer Independen dengan Toggle, Sumber, & Jumlah Fitur -->
     <div class="layer-chips-grid" role="group" aria-label="Kontrol Layer Geospasial Independen">
       <div
-        v-for="layer in layerMetadataList"
+        v-for="layer in homeLayerMetadataList"
         :key="layer.key"
         class="layer-chip-card"
         :class="{ 'is-active': effectiveLayers[layer.key] }"
@@ -2146,6 +2060,8 @@ onBeforeUnmount(() => {
           <span class="layer-meta-badge" title="Jumlah fitur peta">{{ layer.featureCount }} Fitur</span>
           <span class="layer-meta-badge" title="Periode referensi data">{{ layer.period }}</span>
           <span v-if="layerSourceShort(layer.key)" class="layer-meta-badge" title="Sistem sumber data">{{ layerSourceShort(layer.key) }}</span>
+          <span v-if="layer.syncStatus" class="layer-meta-badge" title="Status sinkronisasi sumber">{{ layer.syncStatus }}</span>
+          <span v-if="layer.lastUpdated" class="layer-meta-badge" title="Waktu pembaruan terakhir">{{ String(layer.lastUpdated).slice(0, 16) }}</span>
           <span class="layer-meta-badge layer-source-badge" :title="layer.source + ' (' + layer.crs + ' · ' + layer.typeName + ')'">
             {{ layer.statusLabel }}
           </span>
@@ -2168,10 +2084,7 @@ onBeforeUnmount(() => {
         <button class="btn-retry-sm" @click="renderMap">Muat Ulang Peta</button>
       </div>
 
-      <!-- Empty-state: metadata IDW tidak cocok dengan berkas peta -->
-      <div v-if="idwLayerAvailability.year && !idwLayerAvailability.available" class="map-layer-error-badge" role="status">
-        <span>{{ idwLayerAvailability.reason }}</span>
-      </div>
+      
 
       <div class="map-floating-controls">
         <button class="map-control-btn" title="Perbesar" aria-label="Zoom in" @click="zoomInMap">+</button>
@@ -2184,17 +2097,6 @@ onBeforeUnmount(() => {
       <!-- Legenda Dinamis Mengikuti Layer yang Aktif -->
       <div class="map-floating-legend" v-if="hasActiveLayers">
         <span class="legend-title">Legenda Layer Aktif</span>
-
-        <!-- Legenda Layer 1: Curah Hujan -->
-        <div v-if="effectiveLayers.rainfall" class="legend-group">
-          <span class="legend-group-title">🌧️ Curah Hujan (Estimasi IDW {{ idwYear || 'Terbaru' }} · mm/tahun)</span>
-          <div class="legend-items-row">
-            <span class="legend-item"><span class="legend-dot" style="background: #1E3A8A"></span> &ge; 2.800 mm</span>
-            <span class="legend-item"><span class="legend-dot" style="background: #1D4ED8"></span> 2.400–2.800</span>
-            <span class="legend-item"><span class="legend-dot" style="background: #3B82F6"></span> 2.000–2.400</span>
-            <span class="legend-item"><span class="legend-dot" style="background: #93C5FD"></span> &lt; 2.000</span>
-          </div>
-        </div>
 
         <!-- Legenda Layer 2: Risiko Banjir -->
         <div v-if="effectiveLayers.risk" class="legend-group">
@@ -2238,15 +2140,15 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Modal Inspeksi Metadata 4 Layer Independen -->
+    <!-- Modal Inspeksi Metadata 3 Layer Independen -->
     <div v-if="showLayerMetadataModal" class="metadata-modal-overlay" @click.self="showLayerMetadataModal = false">
-      <div class="metadata-modal-card" role="dialog" aria-modal="true" aria-label="Metadata 4 Layer Geospasial">
+      <div class="metadata-modal-card" role="dialog" aria-modal="true" aria-label="Metadata 3 Layer Geospasial">
         <div class="modal-header">
           <span class="modal-title"><Layers :size="16" /> Spesifikasi Metadata Layer Geospasial</span>
           <div style="display: flex; align-items: center; gap: 10px;">
             <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; cursor: pointer;">
               <input v-model="showOnlyActiveLayersInModal" type="checkbox" />
-              <span>Hanya Layer Aktif ({{ activeLayerMetadataList.length }})</span>
+              <span>Hanya Layer Aktif ({{ homeActiveLayerMetadataList.length }})</span>
             </label>
             <button type="button" class="modal-close-btn" aria-label="Tutup" @click="showLayerMetadataModal = false">
               <X :size="16" />
@@ -2269,7 +2171,7 @@ onBeforeUnmount(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="l in (showOnlyActiveLayersInModal && activeLayerMetadataList.length > 0 ? activeLayerMetadataList : layerMetadataList)" :key="l.key">
+                <tr v-for="l in (showOnlyActiveLayersInModal && homeActiveLayerMetadataList.length > 0 ? activeLayerMetadataList : layerMetadataList)" :key="l.key">
                   <td>
                     <div style="display: flex; align-items: center; gap: 6px;">
                       <span class="layer-indicator-dot" :style="{ background: l.themeColor }"></span>
@@ -2331,12 +2233,7 @@ onBeforeUnmount(() => {
         <div>
           <strong>Catatan Konteks Kalurahan:</strong> Tren pada grafik merupakan <strong>konteks observasi Kapanewon {{ homeRainfallTrendContext.parentKapanewon }}</strong> dan <strong>bukan pengukuran langsung Kalurahan {{ selectedKalurahan }}</strong> (relasi stasiun &rarr; Kalurahan belum tervalidasi).
         </div>
-        <div v-if="homeIdwEstimate" style="margin-top: 4px; color: var(--text-muted);">
-          <strong>Estimasi Spasial IDW Power-2 (Tahun {{ homeIdwEstimate.tahun }}):</strong>
-          <strong>{{ formatNumber(homeIdwEstimate.curah_hujan_estimasi_mm, 2) }} mm/tahun</strong>
-          (jarak stasiun terdekat {{ formatNumber(homeIdwEstimate.jarak_stasiun_terdekat_km, 2) }} km) &middot;
-          <em>Bukan pengukuran langsung atau data observasi resmi pada setiap wilayah.</em>
-        </div>
+        
       </div>
       <div v-if="!homeRainfallTrendContext.hasObservationTrend" class="empty-data-alert" style="margin: 16px; padding: 20px 14px;">
         <span style="font-size: 12px; font-weight: 700; color: #D97706;">Data observasi stasiun tidak tersedia untuk Kapanewon {{ homeRainfallTrendContext.parentKapanewon }}.</span>
@@ -2429,9 +2326,7 @@ onBeforeUnmount(() => {
       <div class="sources-lim-item">
         <strong>Curah Hujan (Observasi):</strong> {{ indicatorCount }} indikator API Satu Data Bantul periode {{ rainfallPeriodRange }} (13 DPUPKP, 9 BPP) dengan 9 stasiun berkoordinat spasial WFS.
       </div>
-      <div class="sources-lim-item">
-        <strong>Peta Curah Hujan (Estimasi IDW):</strong> Nilai per Kalurahan merupakan estimasi spasial IDW Power-2 tahun {{ idwYear || 'terbaru' }} berdasarkan stasiun spasial valid.
-      </div>
+      
       <div class="sources-lim-item">
         <strong>Risiko Banjir (Statis):</strong> 249 poligon zona risiko dari WFS Geoportal Bantul tanpa dimensi waktu tahunan (klasifikasi 3 kelas: Tinggi, Sedang, Rendah).
       </div>

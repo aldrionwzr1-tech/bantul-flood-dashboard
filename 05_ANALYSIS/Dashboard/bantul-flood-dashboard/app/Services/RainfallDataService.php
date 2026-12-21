@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\ApiSyncLog;
 use App\Models\FactCurahHujan;
-use App\Models\FactCurahHujanInterpolasi;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -2224,48 +2223,6 @@ class RainfallDataService
         return [];
     }
 
-    public function getAreaRainfallEstimates(): array
-    {
-        // Prioritas 1: Baca langsung dari database tabel fact_curah_hujan_interpolasi
-        try {
-            $estimates = FactCurahHujanInterpolasi::query()
-                ->orderBy('tahun')
-                ->orderBy('tingkat_wilayah')
-                ->orderBy('wilayah')
-                ->get();
-
-            if ($estimates->isNotEmpty()) {
-                return $estimates->map(function ($row) {
-                    return [
-                        'tingkat_wilayah' => (string) $row->tingkat_wilayah,
-                        'wilayah' => (string) $row->wilayah,
-                        'kecamatan' => $row->kecamatan,
-                        'tahun' => (int) $row->tahun,
-                        'curah_hujan_estimasi_mm' => (float) $row->curah_hujan_estimasi_mm,
-                        'jarak_stasiun_terdekat_km' => $row->jarak_stasiun_terdekat_km !== null ? (float) $row->jarak_stasiun_terdekat_km : null,
-                        'jumlah_lokasi_stasiun' => (int) $row->jumlah_stasiun_pengamat,
-                        'metode_estimasi' => (string) $row->metode_estimasi,
-                        'status_estimasi' => (string) $row->status_estimasi,
-                        'generated_at' => $row->generated_at ? $row->generated_at->toIso8601String() : null,
-                    ];
-                })->all();
-            }
-        } catch (Throwable $e) {
-            Log::warning('[RainfallDataService] Gagal membaca fact_curah_hujan_interpolasi: '.$e->getMessage().'. Menggunakan fallback file.');
-        }
-
-        // Prioritas 2 (Fallback): Berkas JSON lokal
-        $filePath = storage_path('app/geospatial/rainfall_area_estimates.json');
-        if (is_file($filePath)) {
-            $data = json_decode((string) file_get_contents($filePath), true);
-            if (is_array($data) && ! empty($data)) {
-                return $data;
-            }
-        }
-
-        return [];
-    }
-
     /**
      * Matriks temuan insight otomatis multi-sektor berbasis data aktual.
      */
@@ -2473,51 +2430,7 @@ class RainfallDataService
         ];
     }
 
-    /**
-     * Informasi berkas GeoJSON IDW yang benar-benar akan disajikan.
-     * Tahun/status diambil dari metadata database dan diverifikasi terhadap isi berkas,
-     * sehingga tidak mungkin memasangkan metadata tahun penuh dengan berkas tahun parsial.
-     *
-     * @return array{available: bool, tahun: ?int, is_partial: bool, feature_count: int, path: ?string}
-     */
-    public function getRainfallLayerFileInfo(): array
-    {
-        $preferred = FactCurahHujanInterpolasi::preferredYear();
-        if ($preferred === null) {
-            return ['available' => false, 'tahun' => null, 'is_partial' => false, 'feature_count' => 0, 'path' => null];
-        }
-
-        $year = (int) $preferred['tahun'];
-        $isPartial = (bool) $preferred['is_partial'];
-
-        $candidates = [
-            storage_path("app/geospatial/rainfall_kalurahan_{$year}.geojson"),
-            storage_path('app/geospatial/rainfall_kalurahan.geojson'),
-        ];
-
-        foreach ($candidates as $path) {
-            if (! is_file($path)) {
-                continue;
-            }
-
-            $data = json_decode((string) file_get_contents($path), true);
-            if (! is_array($data) || ! $this->geoJsonMatchesYearData($data, $year, $isPartial)) {
-                continue;
-            }
-
-            return [
-                'available' => true,
-                'tahun' => $year,
-                'is_partial' => $isPartial,
-                'feature_count' => count($data['features'] ?? []),
-                'path' => $path,
-            ];
-        }
-
-        return ['available' => false, 'tahun' => null, 'is_partial' => false, 'feature_count' => 0, 'path' => null];
-    }
-
-    /**
+        /**
      * Mencocokkan isi GeoJSON dengan tahun dan status FULL/PARTIAL metadata.
      */
     protected function geoJsonMatchesYearData(array $data, int $year, bool $isPartial): bool
@@ -2541,31 +2454,4 @@ class RainfallDataService
         return true;
     }
 
-    protected function emptyRainfallFeatureCollection(): string
-    {
-        return (string) json_encode([
-            'type' => 'FeatureCollection',
-            'features' => [],
-            'metadata' => [
-                'available' => false,
-                'reason' => 'Tidak ada berkas interpolasi IDW yang cocok dengan tahun/status metadata. Nilai tahun lain tidak ditampilkan.',
-            ],
-        ], JSON_UNESCAPED_UNICODE);
     }
-
-    /**
-     * Mengembalikan string GeoJSON untuk layer interpolasi curah hujan 75 Kalurahan.
-     * Hanya berkas yang tahun & statusnya cocok dengan metadata IDW utama yang disajikan.
-     */
-    public function getRainfallLayerGeoJsonString(): string
-    {
-        $info = $this->getRainfallLayerFileInfo();
-        if (! $info['available'] || $info['path'] === null) {
-            return $this->emptyRainfallFeatureCollection();
-        }
-
-        // Baca berkas yang sudah terverifikasi tahun/statusnya tanpa menulis ulang.
-        // Kompatibilitas legacy dipertahankan melalui getRainfallLayerFileInfo().
-        return (string) file_get_contents($info['path']);
-    }
-}

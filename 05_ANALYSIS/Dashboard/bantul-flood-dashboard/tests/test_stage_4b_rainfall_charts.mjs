@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { extractAllAvailableYears } from '../resources/js/utils/periodMetadata.js';
 
 const projectRoot = process.cwd();
 
@@ -22,10 +23,30 @@ const rawJson = execFileSync('php', ['-r', phpCode.replace(/\r?\n/g, ' ')], {
 const payload = JSON.parse(rawJson);
 
 const allRecords = payload.sources?.rainfallRecords ?? [];
-const estimates = payload.sources?.areaRainfallEstimates ?? [];
+const estimatesPhp = `
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+$rows = App\\Models\\FactCurahHujanInterpolasi::query()->orderBy('tahun')->orderBy('tingkat_wilayah')->orderBy('wilayah')->get();
+echo json_encode($rows->map(fn ($r) => [
+  'tingkat_wilayah' => $r->tingkat_wilayah,
+  'wilayah' => $r->wilayah,
+  'tahun' => (int) $r->tahun,
+  'curah_hujan_estimasi_mm' => (float) $r->curah_hujan_estimasi_mm,
+  'jumlah_lokasi_stasiun' => (int) $r->jumlah_stasiun_pengamat,
+  'status_estimasi' => $r->status_estimasi,
+])->all());
+`;
+const estimates = JSON.parse(execFileSync('php', ['-r', estimatesPhp.replace(/\r?\n/g, ' ')], {
+  cwd: projectRoot,
+  encoding: 'utf8',
+  maxBuffer: 50 * 1024 * 1024
+}));
 
 assert.equal(allRecords.length, 1430, 'Total rainfallRecords harus 1430');
-assert.equal(estimates.length, 92, 'Total areaRainfallEstimates harus 92');
+assert.ok(Array.isArray(estimates), 'areaRainfallEstimates tetap tersedia di API backend');
+const yearsIgnoringIdw = extractAllAvailableYears({ areaRainfallEstimates: [{ tahun: 2099 }] }, {}, {});
+assert.ok(! yearsIgnoringIdw.includes('2099'), 'Selector tahun global tidak boleh memakai tahun IDW');
 
 const normKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const getValid = (r) => {
@@ -61,7 +82,7 @@ assert.ok(rainfallVue.includes('Tren Observasi Stasiun — Kapanewon '), 'Rainfa
 assert.ok(rainfallVue.includes('Tren Observasi Kapanewon '), 'RainfallView harus memuat label Kalurahan konteks Kapanewon');
 
 // Skenario 4: Kalurahan Jambidan + Estimasi IDW 2025 (terpisah dari tren 2021-2025)
-const jambidanIdw = estimates.find(e => e.tingkat_wilayah === 'KALURAHAN' && normKey(e.wilayah) === 'jambidan');
+const jambidanIdw = estimates.find(e => e.tingkat_wilayah === 'KALURAHAN' && normKey(e.wilayah) === 'jambidan' && Number(e.tahun) === 2025);
 assert.ok(jambidanIdw, 'Estimasi IDW 2025 untuk Kalurahan Jambidan harus tersedia');
 assert.equal(Number(jambidanIdw.tahun), 2025);
 assert.ok(Math.abs(Number(jambidanIdw.curah_hujan_estimasi_mm) - 2394.85) < 0.05, `IDW Jambidan 2025 harus ~2394.85, dapat ${jambidanIdw.curah_hujan_estimasi_mm}`);

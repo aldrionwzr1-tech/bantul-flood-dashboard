@@ -2,14 +2,13 @@ import { computed, ref } from 'vue';
 import { useDashboardFilters } from './useDashboardFilters.js';
 import { useDashboardData } from './useDashboardData.js';
 import { normKey } from '../utils/formatters.js';
-import { getIdwYear } from '../utils/periodMetadata.js';
+import { summarizeLayerSources } from '../utils/layerSourceMetadata.js';
 
 // Module-scoped singleton state
 const activeLayers = ref({
-  rainfall: true,   // Layer 1: Curah Hujan (API Satu Data Bantul)
-  risk: true,       // Layer 2: Risiko Banjir (WFS geonode:trisk_banjir)
-  settlement: false,// Layer 3: Permukiman Rawan Banjir (WFS statistik)
-  stations: true,   // Layer 4: Stasiun/Pos Hujan (WFS geonode:poshujan_pt_5k)
+  risk: true,       // Layer 1: Risiko Banjir (WFS geonode:trisk_banjir)
+  settlement: false,// Layer 2: Permukiman Rawan Banjir (WFS statistik)
+  stations: true,   // Layer 3: Stasiun/Pos Hujan (WFS geonode:poshujan_pt_5k)
 });
 
 const showLayerMetadataModal = ref(false);
@@ -18,11 +17,10 @@ const activeStationFeaturesCount = ref(9);
 
 export function useMapLayers() {
   const { selectedAnalysisType, selectedYear, selectedKapanewon, selectedKalurahan } = useDashboardFilters();
-  const { geospatial, sources } = useDashboardData();
+  const { geospatial, sources, meta } = useDashboardData();
 
   function getEffectiveLayerVisibility() {
     return {
-      rainfall: Boolean(activeLayers.value.rainfall || selectedAnalysisType.value === 'rainfall'),
       risk: Boolean(activeLayers.value.risk || selectedAnalysisType.value === 'risk'),
       settlement: Boolean(activeLayers.value.settlement || selectedAnalysisType.value === 'settlement'),
       stations: Boolean(activeLayers.value.stations || selectedAnalysisType.value === 'stations')
@@ -47,35 +45,7 @@ export function useMapLayers() {
 
   const layerMetadataList = computed(() => {
     const geoLayers = geospatial.value?.layers || {};
-    const idwYear = getIdwYear(geospatial.value, sources.value, '');
-    const idwLabel = idwYear || 'Belum tersedia';
-    const idwYearStatus = String(geoLayers?.rainfall?.yearStatus ?? '').toUpperCase();
-    const idwPartialNote = idwYearStatus === 'PARTIAL' ? ' (status tahun: PARSIAL)' : '';
     const defs = [
-      {
-        key: 'rainfall',
-        number: 'Layer 1',
-        title: 'Estimasi Curah Hujan Wilayah',
-        shortName: 'Curah Hujan (IDW)',
-        fullName: `Estimasi Curah Hujan Wilayah (IDW Power-2 Tahun ${idwLabel})`,
-        source: 'API Satu Data Bantul (data.bantulkab.go.id)',
-        typeName: idwYear ? `derived:idw_curah_hujan_tahunan_${idwYear}` : 'derived:idw_curah_hujan_tahunan',
-        featureCount: filteredKalurahanFeatureCount.value,
-        status: 'ESTIMASI_SPASIAL_IDW',
-        statusLabel: `Estimasi Spasial IDW${idwPartialNote}`,
-        dataCategory: 'Hasil Pemodelan / Estimasi Spasial',
-        period: idwLabel,
-        dataFormat: 'Vector (GeoJSON)',
-        crs: 'EPSG:4326',
-        geometryType: 'MultiPolygon',
-        unit: 'mm/tahun',
-        method: idwYear ? `Interpolasi IDW Power-2 tahun ${idwYear}${idwPartialNote}` : 'Interpolasi IDW Power-2 (data belum tersedia)',
-        lastUpdated: null,
-        themeColor: '#2563EB',
-        description: idwYear
-          ? `Estimasi spasial curah hujan tahunan tahun ${idwYear} (mm/tahun) per ${filteredKalurahanFeatureCount.value} Kalurahan hasil interpolasi IDW Power-2 (bukan pengukuran langsung pada setiap Kalurahan).${idwPartialNote}`
-          : 'Estimasi spasial curah hujan tahunan belum tersedia pada database.',
-      },
       {
         key: 'risk',
         number: 'Layer 2',
@@ -146,13 +116,12 @@ export function useMapLayers() {
 
     return defs.map(def => {
       const apiMeta = geoLayers[def.key] || {};
+      const sync = summarizeLayerSources(meta.value?.dataSources ?? [], def.key);
       const apiStatusLabel = String(apiMeta.statusLabel || '').trim();
       const apiYearStatus = String(apiMeta.yearStatus || '').toUpperCase();
-      const yearStatusNote = def.key === 'rainfall'
-        ? (apiYearStatus ? `Kelayakan IDW: ${apiYearStatus}` : '')
-        : (def.key === 'settlement' && apiMeta.yearCoverage
-          ? `Cakupan ${apiMeta.yearCoverage.year}: ${apiMeta.yearCoverage.covered}/${apiMeta.yearCoverage.total} Kapanewon`
-          : (apiYearStatus ? `Status tahun: ${apiYearStatus}` : ''));
+      const yearStatusNote = (def.key === 'settlement' && apiMeta.yearCoverage)
+        ? `Cakupan ${apiMeta.yearCoverage.year}: ${apiMeta.yearCoverage.covered}/${apiMeta.yearCoverage.total} Kapanewon`
+        : (apiYearStatus ? `Status tahun: ${apiYearStatus}` : '');
       const baseStatusLabel = apiStatusLabel || def.statusLabel;
       return {
         ...def,
@@ -171,7 +140,9 @@ export function useMapLayers() {
         geometryType: apiMeta.geometryType || def.geometryType,
         unit: apiMeta.unit || def.unit,
         method: apiMeta.method || def.method,
-        lastUpdated: apiMeta.lastUpdated ?? def.lastUpdated,
+        lastUpdated: apiMeta.lastUpdated ?? sync.lastSync ?? def.lastUpdated,
+        syncStatus: sync.status || null,
+        syncSources: sync.sourceNames,
         description: apiMeta.description || def.description,
       };
     });
@@ -218,12 +189,7 @@ export function useMapLayers() {
   function syncLayersWithMap(mainMap, layerGroups = {}) {
     if (!mainMap) return;
     const eff = getEffectiveLayerVisibility();
-    const { rainfall, risk, settlement, stations } = layerGroups;
-
-    if (rainfall) {
-      if (eff.rainfall && !mainMap.hasLayer(rainfall)) mainMap.addLayer(rainfall);
-      else if (!eff.rainfall && mainMap.hasLayer(rainfall)) mainMap.removeLayer(rainfall);
-    }
+    const { risk, settlement, stations } = layerGroups;
 
     if (risk) {
       if (eff.risk && !mainMap.hasLayer(risk)) mainMap.addLayer(risk);

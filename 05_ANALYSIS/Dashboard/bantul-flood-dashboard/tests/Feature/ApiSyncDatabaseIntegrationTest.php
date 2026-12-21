@@ -269,7 +269,7 @@ class ApiSyncDatabaseIntegrationTest extends TestCase
 
     public function test_geospatial_layer_endpoints_remain_fully_compatible(): void
     {
-        $layers = ['rainfall', 'risk', 'settlement', 'stations'];
+        $layers = ['risk', 'settlement', 'stations'];
 
         foreach ($layers as $layer) {
             $response = $this->get("/api/geospatial/layers/{$layer}");
@@ -281,6 +281,9 @@ class ApiSyncDatabaseIntegrationTest extends TestCase
             $this->assertSame('FeatureCollection', $geoJson['type']);
             $this->assertNotEmpty($geoJson['features']);
         }
+
+        // Layer IDW tidak lagi diekspos oleh API internal.
+        $this->get('/api/geospatial/layers/rainfall')->assertStatus(404);
     }
 }
 

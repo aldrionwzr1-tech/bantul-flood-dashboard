@@ -144,7 +144,7 @@ class DynamicServicesMetadataTest extends TestCase
         $res->assertJsonStructure([
             'sources' => ['kalurahan', 'kapanewon', 'settlementKalurahanLong', 'settlementKapanewonLong'],
             'analytics',
-            'geospatial' => ['layers' => ['rainfall', 'risk', 'settlement', 'stations']],
+            'geospatial' => ['layers' => ['risk', 'settlement', 'stations']],
             'stage6Quality',
             'limitations',
             'meta',
@@ -157,10 +157,8 @@ class DynamicServicesMetadataTest extends TestCase
         // Data historis tetap tersedia di long format
         $this->assertNotEmpty($res->json('sources.settlementKalurahanLong'));
 
-        // Metadata IDW mengikuti tahun 2026 dan 10 stasiun
-        $this->assertSame('derived:idw_curah_hujan_tahunan_2026', $res->json('geospatial.layers.rainfall.typeName'));
-        $this->assertSame('2026', $res->json('geospatial.layers.rainfall.period'));
-        $this->assertStringContainsString('10 stasiun', $res->json('geospatial.layers.rainfall.method'));
+        // Layer IDW tidak lagi diekspos oleh API internal.
+        $this->assertNull($res->json('geospatial.layers.rainfall'));
 
         // featureCount permukiman adalah jumlah fitur geografis (DimKalurahan), bukan baris tahunan
         $this->assertSame(DimKalurahan::count(), $res->json('geospatial.layers.settlement.featureCount'));
@@ -182,8 +180,7 @@ class DynamicServicesMetadataTest extends TestCase
         $res = $this->getJson('/api/geospatial/layers');
         $res->assertStatus(200);
 
-        $this->assertSame('Belum tersedia', $res->json('layers.rainfall.period'));
-        $this->assertSame(0, $res->json('layers.rainfall.featureCount'));
+        $this->assertNull($res->json('layers.rainfall'));
         $this->assertSame('Belum tersedia', $res->json('layers.settlement.period'));
         $this->assertSame(0, $res->json('layers.risk.featureCount'));
         $this->assertSame(0, $res->json('layers.stations.featureCount'));

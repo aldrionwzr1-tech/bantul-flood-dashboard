@@ -54,17 +54,10 @@ class IdwMultiYearSelectionTest extends TestCase
         $this->createEstimate(2025, self::STATUS_FULL, 'Bantul', 'KALURAHAN', 2100.0, 8, '2025-01-10 08:00:00');
         $this->createEstimate(2026, self::STATUS_FULL, 'Bantul', 'KALURAHAN', 2300.0, 10, '2026-02-20 09:00:00');
 
-        $res = $this->getJson('/api/geospatial/layers');
-        $res->assertStatus(200);
-
-        $this->assertSame('2026', $res->json('layers.rainfall.period'));
-        $this->assertSame('FULL', $res->json('layers.rainfall.yearStatus'));
-        $this->assertFalse($res->json('layers.rainfall.isPartial'));
-        $this->assertSame(self::STATUS_FULL, $res->json('layers.rainfall.statusEstimasi'));
-        $this->assertSame('derived:idw_curah_hujan_tahunan_2026', $res->json('layers.rainfall.typeName'));
-        $this->assertSame(1, $res->json('layers.rainfall.featureCount'));
-        $this->assertStringContainsString('10 stasiun', $res->json('layers.rainfall.method'));
-        $this->assertSame('2026-02-20 09:00:00', $res->json('layers.rainfall.lastUpdated'));
+        $preferred = FactCurahHujanInterpolasi::preferredYear();
+        $this->assertSame(2026, $preferred['tahun']);
+        $this->assertFalse($preferred['is_partial']);
+        $this->assertNull($this->getJson('/api/geospatial/layers')->json('layers.rainfall'));
     }
 
     public function test_partial_2026_does_not_override_full_2025_metadata_and_history_is_kept(): void
@@ -72,18 +65,14 @@ class IdwMultiYearSelectionTest extends TestCase
         $this->createEstimate(2025, self::STATUS_FULL, 'Bantul', 'KALURAHAN', 2100.0, 8, '2025-01-10 08:00:00');
         $this->createEstimate(2026, self::STATUS_PARTIAL, 'Bantul', 'KALURAHAN', 900.0, 4, '2026-02-20 09:00:00');
 
-        $res = $this->getJson('/api/geospatial/layers');
-        $res->assertStatus(200);
-
         // Tahun parsial 2026 tidak boleh menggantikan tahun penuh 2025.
-        $this->assertSame('2025', $res->json('layers.rainfall.period'));
-        $this->assertSame('FULL', $res->json('layers.rainfall.yearStatus'));
-        $this->assertFalse($res->json('layers.rainfall.isPartial'));
-        $this->assertSame('2025-01-10 08:00:00', $res->json('layers.rainfall.lastUpdated'));
-        $this->assertStringNotContainsString('PARSIAL', (string) $res->json('layers.rainfall.method'));
+        $preferred = FactCurahHujanInterpolasi::preferredYear();
+        $this->assertSame(2025, $preferred['tahun']);
+        $this->assertFalse($preferred['is_partial']);
+        $this->assertNull($this->getJson('/api/geospatial/layers')->json('layers.rainfall'));
 
         // Riwayat multi-tahun tetap tersedia (tidak dihapus demi memperbaiki label).
-        $estimates = app(RainfallDataService::class)->getAreaRainfallEstimates();
+        $estimates = $this->areaRows();
         $years = array_map(static fn (array $r): string => (string) $r['tahun'], $estimates);
         $this->assertContains('2025', $years);
         $this->assertContains('2026', $years);
@@ -97,27 +86,16 @@ class IdwMultiYearSelectionTest extends TestCase
     {
         $this->createEstimate(2026, self::STATUS_PARTIAL, 'Bantul', 'KALURAHAN', 900.0, 4, '2026-02-20 09:00:00');
 
-        $res = $this->getJson('/api/geospatial/layers');
-        $res->assertStatus(200);
-
-        $this->assertSame('2026', $res->json('layers.rainfall.period'));
-        $this->assertSame('PARTIAL', $res->json('layers.rainfall.yearStatus'));
-        $this->assertTrue($res->json('layers.rainfall.isPartial'));
-        $this->assertSame(self::STATUS_PARTIAL, $res->json('layers.rainfall.statusEstimasi'));
-        $this->assertStringContainsString('PARSIAL', (string) $res->json('layers.rainfall.method'));
+        $preferred = FactCurahHujanInterpolasi::preferredYear();
+        $this->assertSame(2026, $preferred['tahun']);
+        $this->assertTrue($preferred['is_partial']);
+        $this->assertNull($this->getJson('/api/geospatial/layers')->json('layers.rainfall'));
     }
 
     public function test_empty_idw_table_yields_unavailable_metadata(): void
     {
-        $res = $this->getJson('/api/geospatial/layers');
-        $res->assertStatus(200);
-
-        $this->assertSame('Belum tersedia', $res->json('layers.rainfall.period'));
-        $this->assertSame(0, $res->json('layers.rainfall.featureCount'));
-        $this->assertNull($res->json('layers.rainfall.yearStatus'));
-        $this->assertFalse($res->json('layers.rainfall.isPartial'));
-        $this->assertNull($res->json('layers.rainfall.statusEstimasi'));
-        $this->assertSame('derived:idw_curah_hujan_tahunan', $res->json('layers.rainfall.typeName'));
+        $this->assertNull(FactCurahHujanInterpolasi::preferredYear());
+        $this->assertNull($this->getJson('/api/geospatial/layers')->json('layers.rainfall'));
     }
 
     public function test_area_estimates_keep_distinct_values_per_year_for_same_region(): void
@@ -125,7 +103,7 @@ class IdwMultiYearSelectionTest extends TestCase
         $this->createEstimate(2025, self::STATUS_FULL, 'Bantul', 'KAPANEWON', 2100.0, 8);
         $this->createEstimate(2026, self::STATUS_FULL, 'Bantul', 'KAPANEWON', 2300.0, 9);
 
-        $estimates = app(RainfallDataService::class)->getAreaRainfallEstimates();
+        $estimates = $this->areaRows();
         $rows = collect($estimates)
             ->filter(fn (array $r): bool => $r['wilayah'] === 'Bantul' && $r['tingkat_wilayah'] === 'KAPANEWON')
             ->keyBy(fn (array $r): string => (string) $r['tahun']);
@@ -133,5 +111,22 @@ class IdwMultiYearSelectionTest extends TestCase
         $this->assertCount(2, $rows);
         $this->assertSame(2100.0, (float) $rows['2025']['curah_hujan_estimasi_mm']);
         $this->assertSame(2300.0, (float) $rows['2026']['curah_hujan_estimasi_mm']);
+    }
+
+    private function areaRows(): array
+    {
+        return FactCurahHujanInterpolasi::query()
+            ->orderBy('tahun')
+            ->orderBy('tingkat_wilayah')
+            ->orderBy('wilayah')
+            ->get()
+            ->map(static fn ($r): array => [
+                'tahun' => (int) $r->tahun,
+                'tingkat_wilayah' => (string) $r->tingkat_wilayah,
+                'wilayah' => (string) $r->wilayah,
+                'curah_hujan_estimasi_mm' => (float) $r->curah_hujan_estimasi_mm,
+                'status_estimasi' => (string) $r->status_estimasi,
+            ])
+            ->all();
     }
 }

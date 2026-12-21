@@ -19,7 +19,6 @@ class GeospatialLayersTest extends TestCase
         $response->assertOk()
             ->assertJsonStructure([
                 'layers' => [
-                    'rainfall' => $expectedKeys,
                     'risk' => $expectedKeys,
                     'settlement' => $expectedKeys,
                     'stations' => $expectedKeys,
@@ -27,19 +26,15 @@ class GeospatialLayersTest extends TestCase
             ]);
 
         $payload = $response->json();
-        $this->assertSame('ESTIMASI_SPASIAL_IDW', $payload['layers']['rainfall']['status']);
-        $this->assertSame('2025', $payload['layers']['rainfall']['period']);
-        $this->assertSame('mm/tahun', $payload['layers']['rainfall']['unit']);
+        $this->assertArrayNotHasKey('rainfall', $payload['layers']);
         $this->assertSame('API_PRIMARY', $payload['layers']['risk']['status']);
         $this->assertSame('API_PRIMARY', $payload['layers']['settlement']['status']);
         $this->assertSame('API_PRIMARY', $payload['layers']['stations']['status']);
 
-        $this->assertSame(75, $payload['layers']['rainfall']['featureCount']);
         $this->assertSame(249, $payload['layers']['risk']['featureCount']);
         $this->assertSame(75, $payload['layers']['settlement']['featureCount']);
         $this->assertSame(9, $payload['layers']['stations']['featureCount']);
 
-        $this->assertSame('EPSG:4326', $payload['layers']['rainfall']['crs']);
         $this->assertSame('EPSG:4326', $payload['layers']['risk']['crs']);
         $this->assertSame('EPSG:4326', $payload['layers']['settlement']['crs']);
         $this->assertSame('EPSG:4326', $payload['layers']['stations']['crs']);
@@ -47,12 +42,8 @@ class GeospatialLayersTest extends TestCase
 
     public function test_individual_layer_endpoints_return_independent_geojson(): void
     {
-        $resRainfall = $this->get('/api/geospatial/layers/rainfall');
-        $resRainfall->assertOk();
-        $this->assertStringContainsString('application/geo+json', $resRainfall->headers->get('Content-Type'));
-        $rainfallJson = json_decode($resRainfall->getContent(), true);
-        $this->assertSame('FeatureCollection', $rainfallJson['type']);
-        $this->assertCount(75, $rainfallJson['features']);
+        // Layer IDW sudah tidak diekspos.
+        $this->get('/api/geospatial/layers/rainfall')->assertStatus(404);
 
         $resRisk = $this->get('/api/geospatial/layers/risk');
         $resRisk->assertOk();

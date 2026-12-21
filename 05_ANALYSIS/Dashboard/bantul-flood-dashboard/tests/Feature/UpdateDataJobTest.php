@@ -6,7 +6,6 @@ use App\Jobs\UpdateDataJob;
 use App\Models\SyncCycle;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\WfsSyncService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -68,16 +67,14 @@ class UpdateDataJobTest extends TestCase
         ))->andReturn(['status' => 'SUCCESS']);
         $wfs->shouldReceive('releaseLock')->once();
 
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldReceive('generateInterpolation')->once()->andReturn(['success' => true]);
 
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $cycle = SyncCycle::find($cycleId);
         $this->assertSame('SUCCESS', $cycle->status);
         $this->assertSame('SUCCESS', $cycle->rainfall_status);
         $this->assertSame('SUCCESS', $cycle->wfs_status);
-        $this->assertSame('SUCCESS', $cycle->idw_status);
+        $this->assertSame('SKIPPED', $cycle->idw_status);
         $this->assertSame(22, $cycle->synced_count);
         $this->assertNotNull($cycle->completed_at);
     }
@@ -99,15 +96,14 @@ class UpdateDataJobTest extends TestCase
         $wfs->shouldReceive('syncLayers')->once()->andReturn(['status' => 'PARTIAL']);
         $wfs->shouldReceive('releaseLock')->once();
 
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldReceive('generateInterpolation')->once()->andReturn(['success' => true]);
 
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $cycle = SyncCycle::find($cycleId);
         $this->assertSame('PARTIAL', $cycle->status);
         $this->assertSame('PARTIAL', $cycle->rainfall_status);
         $this->assertSame('PARTIAL', $cycle->wfs_status);
+        $this->assertSame('SKIPPED', $cycle->idw_status);
     }
 
     public function test_failures_mark_cycle_failed_and_record_error(): void
@@ -125,10 +121,8 @@ class UpdateDataJobTest extends TestCase
         $wfs->shouldReceive('syncLayers')->once()->andThrow(new \RuntimeException('WFS mati'));
         $wfs->shouldReceive('releaseLock')->once();
 
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldNotReceive('generateInterpolation');
 
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $cycle = SyncCycle::find($cycleId);
         $this->assertSame('FAILED', $cycle->status);
@@ -147,9 +141,8 @@ class UpdateDataJobTest extends TestCase
         $rainfall = Mockery::mock(RainfallDataService::class);
         $rainfall->shouldNotReceive('syncFromApi');
         $wfs = Mockery::mock(WfsSyncService::class);
-        $idw = Mockery::mock(RainfallInterpolationService::class);
 
-        (new UpdateDataJob($cycleId, ['rainfall']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall']))->handle($rainfall, $wfs, $this->cycleService);
 
         $oldCycle = SyncCycle::find($cycleId);
         $this->assertSame('PENDING', $oldCycle->status);
@@ -176,11 +169,9 @@ class UpdateDataJobTest extends TestCase
         $cycleId = $this->startCycle();
         $rainfall = new RainfallDataService($jsonDir);
         $wfs = Mockery::mock(WfsSyncService::class);
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldNotReceive('generateInterpolation');
 
         try {
-            (new UpdateDataJob($cycleId, ['rainfall']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+            (new UpdateDataJob($cycleId, ['rainfall']))->handle($rainfall, $wfs, $this->cycleService);
 
             $this->assertFileExists($snapshot, 'Snapshot lama tidak boleh terhapus saat API gagal.');
             $cycle = SyncCycle::find($cycleId);

@@ -87,7 +87,7 @@ it('filter atas Analisis memengaruhi seluruh komponen analisis', () => {
 
   assert.ok(source.includes("analysisFilterKapanewon.value === 'all'"));
   assert.ok(source.includes('resolveSettlementTargetYear(analysisFilterYear.value, latestSettlementYear.value)'));
-  assert.ok(source.includes('matchedRainRows.find(r => String(r.tahun) === analysisFilterYear.value)'));
+  assert.ok(source.includes('observedRainfallFor(targetKapanewon, rainYearForRegion)'));
   assert.ok(count(source, 'analysisFilterYear') >= 5);
   assert.ok(count(source, 'analysisFilterKapanewon') >= 3);
   assert.ok(count(source, 'analysisFilterKalurahan') >= 3);

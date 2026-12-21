@@ -3,7 +3,6 @@
 namespace Tests\Unit;
 
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
@@ -49,7 +48,6 @@ class RainfallIndicatorIdentityTest extends TestCase
     public function test_sedayu_and_bpp_sedayu_are_strictly_isolated_by_id_data(): void
     {
         $dataService = app(RainfallDataService::class);
-        $interpService = app(RainfallInterpolationService::class);
 
         $records = $dataService->getRainfallRecords(true);
         $sedayuRecords = array_values(array_filter($records, fn ($r) => ($r['base_id_data'] ?? '') === '1.03.0017'));
@@ -59,14 +57,6 @@ class RainfallIndicatorIdentityTest extends TestCase
         $this->assertCount(65, $bppSedayuRecords);
         $this->assertSame('Sedayu', $sedayuRecords[0]['nama_stasiun']);
         $this->assertSame('BPP Sedayu', $bppSedayuRecords[0]['nama_stasiun']);
-
-        // Pada 2025: 1.03.0017 bernilai NULL, sedangkan 9.29.0008 (BPP Sedayu) bernilai 2123.0 mm
-        // Resolusi interpolasi untuk Stasiun Sedayu (1.03.0017) TIDAK BOLEH mengambil nilai dari 9.29.0008
-        $coords = [
-            'Stasiun Sedayu' => ['lng' => 110.24920, 'lat' => -7.84721],
-        ];
-        $resolved = $interpService->resolveAnnualStationValues($records, 2025, $coords);
-        $this->assertArrayNotHasKey('Stasiun Sedayu', $resolved);
 
         // Pada getStationSummary(): Stasiun Sedayu (1.03.0017) harus beridentitas 1.03.0017 dengan 4 tahun valid (2021-2024)
         $summary = $dataService->getStationSummary(true);
@@ -83,26 +73,4 @@ class RainfallIndicatorIdentityTest extends TestCase
         $this->assertSame(48, $sedayuSummary['monthly_obs_count']);
     }
 
-    public function test_id_data_takes_precedence_over_ambiguous_name_in_interpolation(): void
-    {
-        $interpService = app(RainfallInterpolationService::class);
-        $coords = [
-            'Stasiun Sedayu' => ['lng' => 110.24920, 'lat' => -7.84721],
-            'Stasiun Gedongan' => ['lng' => 110.26761, 'lat' => -7.95394],
-        ];
-
-        $synthetic = [
-            // BPP Sedayu (9.29.0008) meski tertulis 'Sedayu', harus ditolak untuk stasiun spasial 1.03.0017
-            ['id_data' => '9.29.0008', 'nama_stasiun' => 'Sedayu', 'tahun' => 2025, 'jenis_periode' => 'TAHUNAN', 'curah_hujan_mm' => 2123.0, 'status_data' => 'tetap'],
-            // Stasiun Gedongan (1.03.0015) diterima
-            ['id_data' => '1.03.0015', 'nama_stasiun' => 'Gedongan', 'tahun' => 2025, 'jenis_periode' => 'TAHUNAN', 'curah_hujan_mm' => 2489.0, 'status_data' => 'tetap'],
-        ];
-
-        $resolved = $interpService->resolveAnnualStationValues($synthetic, 2025, $coords);
-
-        $this->assertArrayNotHasKey('Stasiun Sedayu', $resolved);
-        $this->assertArrayHasKey('Stasiun Gedongan', $resolved);
-        $this->assertSame('1.03.0015', $resolved['Stasiun Gedongan']['id_data']);
-        $this->assertEqualsWithDelta(2489.0, $resolved['Stasiun Gedongan']['curah_hujan_mm'], 0.01);
-    }
 }

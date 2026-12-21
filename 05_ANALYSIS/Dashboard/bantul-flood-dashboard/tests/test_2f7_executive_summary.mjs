@@ -71,7 +71,7 @@ it('temuan utama berjumlah 4 kartu bernomor', () => {
   assert.ok(template.includes('riskSummary.tinggi'));
   assert.ok(template.includes('annualRainfallSeries.peakYear'));
   assert.ok(template.includes('coverageSummary.latestCovered'));
-  assert.ok(template.includes('idwStationLabel'));
+  assert.ok(template.includes('coverageSummary.mappedStations'));
 });
 
 it('bagian Rekomendasi dihapus dan Temuan Utama menjadi penutup', () => {

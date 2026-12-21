@@ -480,7 +480,6 @@ class AppCycleSyncService
                 ->where('status', 'SUCCESS')
                 ->where('rainfall_status', 'SUCCESS')
                 ->where('wfs_status', 'SUCCESS')
-                ->where('idw_status', 'SUCCESS')
                 ->max('completed_at');
 
             return $value !== null && $value !== ''

@@ -18,9 +18,10 @@ class ImportDashboardTablesCommand extends Command
     protected $signature = 'bantul:import-dashboard-tables
                             {--dir= : Direktori CSV (default: ../tables relatif root aplikasi)}
                             {--database= : Koneksi database target}
+                            {--include-idw : Sertakan arsip IDW historis (opt-in; default dilewati)}
                             {--dry-run : Validasi dan hitung tanpa menulis}';
 
-    protected $description = 'Arsipkan CSV Dashboard/tables ke PostgreSQL beserta metadata provenance';
+    protected $description = 'Arsipkan CSV Dashboard/tables resmi ke PostgreSQL beserta metadata provenance (arsip IDW hanya dengan --include-idw)';
 
     private const IDW_FILE = 'dashboard_rainfall_area_estimate.csv';
 
@@ -63,6 +64,11 @@ class ImportDashboardTablesCommand extends Command
             $name = basename($file);
             $isIdw = $name === self::IDW_FILE;
             $definition = self::TABLE_DEFINITIONS[$name] ?? null;
+
+            if ($isIdw && ! $this->option('include-idw')) {
+                $this->line("Dilewati (IDW opt-in, gunakan --include-idw): {$name}");
+                continue;
+            }
 
             if (! $isIdw && $definition === null) {
                 $this->warn("Dilewati (tidak dikenal): {$name}");

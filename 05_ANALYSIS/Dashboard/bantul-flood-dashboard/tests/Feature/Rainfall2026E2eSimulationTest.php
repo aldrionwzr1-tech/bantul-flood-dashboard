@@ -3,10 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\FactCurahHujan;
-use App\Models\FactCurahHujanInterpolasi;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -152,35 +150,19 @@ class Rainfall2026E2eSimulationTest extends TestCase
             (float) FactCurahHujan::where('id_data', '1.03.0008')->where('tahun', 2025)->value('curah_hujan_mm')
         );
 
-        // Jalankan regenerasi interpolasi IDW (otomatis mendeteksi 2026)
-        $interpService = app(RainfallInterpolationService::class);
-        $interpResult = $interpService->generateInterpolation();
-        $this->assertTrue($interpResult['success']);
-        $this->assertSame(2026, $interpResult['year']);
-        $this->assertSame(75, $interpResult['kalurahan_count']);
-        $this->assertSame(17, $interpResult['kapanewon_count']);
-        $this->assertGreaterThanOrEqual(8, $interpResult['station_count']);
-        $this->assertSame(92, FactCurahHujanInterpolasi::where('tahun', 2026)->count());
-
         // Verifikasi endpoint /api/dashboard
         Cache::flush();
         $dashResp = $this->getJson('/api/dashboard');
         $dashResp->assertStatus(200);
         $this->assertSame('2021–2026', $dashResp->json('meta.sources.rainfall.data_period'));
-        $this->assertSame('derived:idw_curah_hujan_tahunan_2026', $dashResp->json('geospatial.layers.rainfall.typeName'));
-        $this->assertSame('2026', $dashResp->json('geospatial.layers.rainfall.period'));
+        $this->assertNull($dashResp->json('geospatial.layers.rainfall'));
 
         $annualYears = array_column($dashResp->json('analytics.annual') ?? [], 'tahun');
         $this->assertContains('2021', $annualYears);
         $this->assertContains('2025', $annualYears);
         $this->assertContains('2026', $annualYears);
 
-        // Verifikasi endpoint /api/geospatial/layers/rainfall
-        $layerResp = $this->get('/api/geospatial/layers/rainfall');
-        $layerResp->assertStatus(200);
-        $geo = json_decode((string) $layerResp->getContent(), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame('FeatureCollection', $geo['type']);
-        $this->assertCount(75, $geo['features']);
-        $this->assertSame(2026, (int) ($geo['features'][0]['properties']['tahun'] ?? 0));
+        // Endpoint layer IDW tidak lagi diekspos.
+        $this->get('/api/geospatial/layers/rainfall')->assertStatus(404);
     }
 }

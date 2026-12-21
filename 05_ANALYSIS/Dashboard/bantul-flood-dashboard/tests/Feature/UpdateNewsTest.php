@@ -95,16 +95,21 @@ class UpdateNewsTest extends TestCase
         $this->assertSame('2026-12-11 10:00:00', $news->completed_at->format('Y-m-d H:i:s'));
     }
 
-    public function test_idw_change_is_recorded(): void
+    public function test_idw_change_is_not_published_as_news(): void
     {
-        $news = $this->service->publish('cycle_g', 'SUCCESS', $this->changes([
+        $idwOnly = $this->service->publish('cycle_g', 'SUCCESS', $this->changes([
             'rainfall' => ['count' => 0],
             'idw' => ['changed' => true, 'tahun' => 2025, 'status' => 'SUCCESS', 'baris_baru' => 0, 'baris_berubah' => 4, 'baris_hilang' => 0],
         ]));
+        $this->assertNull($idwOnly);
 
-        $this->assertNotNull($news);
-        $this->assertTrue($news->idw_changed);
-        $this->assertSame(4, $news->details['idw']['baris_berubah']);
+        $withRain = $this->service->publish('cycle_g2', 'SUCCESS', $this->changes([
+            'rainfall' => ['count' => 2],
+            'idw' => ['changed' => true, 'tahun' => 2025, 'status' => 'SUCCESS', 'baris_baru' => 0, 'baris_berubah' => 4, 'baris_hilang' => 0],
+        ]));
+        $this->assertNotNull($withRain);
+        $this->assertFalse((bool) $withRain->idw_changed);
+        $this->assertArrayNotHasKey('idw', $withRain->details);
     }
 
     public function test_api_returns_newest_first_and_paginated(): void
@@ -133,5 +138,36 @@ class UpdateNewsTest extends TestCase
         $second = $this->getJson('/api/update-news?limit=2&offset=2')->assertStatus(200)->json();
         $this->assertCount(1, $second['data']);
         $this->assertSame('cycle_api_0', $second['data'][0]['cycle_id']);
+    }
+
+    public function test_api_does_not_expose_idw_metadata(): void
+    {
+        UpdateNews::create([
+            'cycle_id' => 'cycle_api_idw',
+            'status' => 'SUCCESS',
+            'is_partial' => false,
+            'completed_at' => '2026-12-11 10:00:00',
+            'published_at' => '2026-12-11 10:01:00',
+            'title' => 'Pembaruan Data Berhasil: Curah Hujan, WFS',
+            'summary' => 'ringkasan',
+            'rainfall_changed' => true,
+            'wfs_changed' => true,
+            'idw_changed' => true,
+            'details' => [
+                'rainfall' => ['count' => 2],
+                'wfs' => ['total' => 3],
+                'idw' => ['changed' => true, 'baris_berubah' => 4],
+            ],
+        ]);
+
+        $item = $this->getJson('/api/update-news')->assertStatus(200)->json('data.0');
+
+        $this->assertArrayNotHasKey('idw_changed', $item);
+        $this->assertArrayNotHasKey('idw', $item['details']);
+        $this->assertSame(2, $item['details']['rainfall']['count']);
+        $this->assertSame(3, $item['details']['wfs']['total']);
+
+        // Kolom histori tetap ada di database.
+        $this->assertTrue((bool) UpdateNews::where('cycle_id', 'cycle_api_idw')->first()->idw_changed);
     }
 }

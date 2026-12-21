@@ -21,7 +21,7 @@ class ImportGeospatialCommand extends Command
      * @var string
      */
     protected $signature = 'bantul:import-geospatial
-                            {--dataset=all : Dataset yang akan diimpor (all, kapanewon, kalurahan, stasiun, risiko, permukiman, interpolasi)}
+                            {--dataset=all : Dataset resmi (all, kapanewon, kalurahan, stasiun, risiko, permukiman); interpolasi = opt-in IDW legacy}
                             {--database= : Koneksi database target (misal: pgsql atau default)}
                             {--batch-size=100 : Ukuran batch untuk proses upsert}
                             {--dry-run : Uji pembacaan dan validasi geometri tanpa menulis ke database}';
@@ -31,7 +31,7 @@ class ImportGeospatialCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Import dataset geospasial lokal (Kapanewon, Kalurahan, Stasiun, Risiko Banjir, Permukiman Rawan, Interpolasi) ke database PostgreSQL + PostGIS / SQLite';
+    protected $description = 'Import dataset geospasial lokal resmi (Kapanewon, Kalurahan, Stasiun, Risiko Banjir, Permukiman Rawan) ke database PostgreSQL + PostGIS / SQLite; interpolasi IDW legacy hanya via opsi eksplisit';
 
     /**
      * Pemetaan 17 Kapanewon Resmi Kabupaten Bantul ke Kode Wilayah BPS/Kemendagri.
@@ -140,8 +140,9 @@ class ImportGeospatialCommand extends Command
             $allSuccess = $allSuccess && $ok;
         }
 
-        // 6. FAKTA: Interpolasi Curah Hujan IDW
-        if (in_array($dataset, ['all', 'interpolasi'], true)) {
+        // 6. FAKTA: Interpolasi Curah Hujan IDW (opt-in eksplisit; TIDAK termasuk 'all')
+        if ($dataset === 'interpolasi') {
+            $this->warn('Menjalankan import IDW legacy secara eksplisit (di luar dataset resmi).');
             $ok = $this->importInterpolasi($geospatialDir, $targetConnection, $isDryRun, $batchSize);
             $allSuccess = $allSuccess && $ok;
         }

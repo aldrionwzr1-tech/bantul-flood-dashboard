@@ -7,14 +7,11 @@ use App\Services\RainfallDataService;
 use Tests\TestCase;
 
 /**
- * Regresi Tahap 5.3B5B: metadata IDW dan berkas GeoJSON harus merujuk tahun yang sama.
+ * Migrasi 2H.9D: integritas arsip IDW diuji langsung dari database/berkas.
+ * Metode pembacaan IDW pada RainfallDataService sudah dihapus.
  */
 class IdwGeojsonConsistencyTest extends TestCase
 {
-    private const STATUS_FULL = 'ESTIMASI_SPASIAL_TIDAK_RESMI';
-
-    private const STATUS_PARTIAL = 'ESTIMASI_SPASIAL_PARSIAL';
-
     /** @var array<string, string> */
     private array $fileBackups = [];
 
@@ -63,20 +60,13 @@ class IdwGeojsonConsistencyTest extends TestCase
 
     private function writeGeoJson(string $path, int $tahun, string $status): void
     {
-        $feature = [
-            'type' => 'Feature',
-            'properties' => [
-                'wilayah' => 'Bantul',
-                'tahun' => $tahun,
-                'status_data' => $status,
-                'curah_hujan_mm' => 2000.0,
-            ],
-            'geometry' => ['type' => 'Point', 'coordinates' => [110.3, -7.9]],
-        ];
-
         file_put_contents($path, json_encode([
             'type' => 'FeatureCollection',
-            'features' => [$feature],
+            'features' => [[
+                'type' => 'Feature',
+                'properties' => ['wilayah' => 'Bantul', 'tahun' => $tahun, 'status_data' => $status, 'curah_hujan_mm' => 2000.0],
+                'geometry' => ['type' => 'Point', 'coordinates' => [110.3, -7.9]],
+            ]],
         ]));
     }
 
@@ -87,91 +77,42 @@ class IdwGeojsonConsistencyTest extends TestCase
         }
     }
 
-    public function test_full_year_geojson_is_served_when_full_and_partial_years_coexist(): void
+    public function test_idw_archive_keeps_distinct_years_in_database_and_files(): void
     {
         FactCurahHujanInterpolasi::query()->delete();
-        $this->createEstimate(2025, self::STATUS_FULL, 2100.0, 8);
-        $this->createEstimate(2026, self::STATUS_PARTIAL, 900.0, 3);
+        $this->createEstimate(2025, 'ESTIMASI_SPASIAL_TIDAK_RESMI', 2100.0);
+        $this->createEstimate(2026, 'ESTIMASI_SPASIAL_TIDAK_RESMI', 2300.0);
 
         $dir = storage_path('app/geospatial');
         $this->removeAllIdwGeoJson();
-        $this->writeGeoJson($dir.'/rainfall_kalurahan_2025.geojson', 2025, self::STATUS_FULL);
-        $this->writeGeoJson($dir.'/rainfall_kalurahan_2026.geojson', 2026, 'PARTIAL');
-        // Legacy sengaja berisi tahun parsial: tidak boleh menang atas metadata tahun penuh.
-        $this->writeGeoJson($dir.'/rainfall_kalurahan.geojson', 2026, 'PARTIAL');
+        $this->writeGeoJson($dir.'/rainfall_kalurahan_2025.geojson', 2025, 'ESTIMASI_SPASIAL_TIDAK_RESMI');
+        $this->writeGeoJson($dir.'/rainfall_kalurahan_2026.geojson', 2026, 'ESTIMASI_SPASIAL_TIDAK_RESMI');
 
-        $info = app(RainfallDataService::class)->getRainfallLayerFileInfo();
-        $this->assertTrue($info['available']);
-        $this->assertSame(2025, $info['tahun']);
-        $this->assertFalse($info['is_partial']);
+        $this->assertSame(
+            [2025, 2026],
+            FactCurahHujanInterpolasi::query()->orderBy('tahun')->pluck('tahun')->unique()->values()->all()
+        );
 
-        $served = json_decode(app(RainfallDataService::class)->getRainfallLayerGeoJsonString(), true);
-        $this->assertSame(2025, (int) $served['features'][0]['properties']['tahun']);
-        $this->assertSame(self::STATUS_FULL, $served['features'][0]['properties']['status_data']);
+        foreach ([2025, 2026] as $year) {
+            $data = json_decode((string) file_get_contents($dir."/rainfall_kalurahan_{$year}.geojson"), true);
+            $this->assertSame($year, (int) $data['features'][0]['properties']['tahun']);
+        }
     }
 
-    public function test_partial_year_is_served_when_no_full_year_exists(): void
+    public function test_idw_read_methods_are_removed_from_service(): void
     {
-        FactCurahHujanInterpolasi::query()->delete();
-        $this->createEstimate(2026, self::STATUS_PARTIAL, 900.0, 3);
+        $service = app(RainfallDataService::class);
 
-        $dir = storage_path('app/geospatial');
-        $this->removeAllIdwGeoJson();
-        $this->writeGeoJson($dir.'/rainfall_kalurahan.geojson', 2026, 'PARTIAL');
-
-        $info = app(RainfallDataService::class)->getRainfallLayerFileInfo();
-        $this->assertTrue($info['available']);
-        $this->assertSame(2026, $info['tahun']);
-        $this->assertTrue($info['is_partial']);
-
-        $served = json_decode(app(RainfallDataService::class)->getRainfallLayerGeoJsonString(), true);
-        $this->assertSame(2026, (int) $served['features'][0]['properties']['tahun']);
-        $this->assertSame('PARTIAL', $served['features'][0]['properties']['status_data']);
+        $this->assertFalse(method_exists($service, 'getAreaRainfallEstimates'));
+        $this->assertFalse(method_exists($service, 'getRainfallLayerFileInfo'));
+        $this->assertFalse(method_exists($service, 'getRainfallLayerGeoJsonString'));
     }
 
-    public function test_metadata_and_geojson_mismatch_yields_empty_state(): void
+    public function test_dashboard_does_not_expose_idw_layer(): void
     {
-        FactCurahHujanInterpolasi::query()->delete();
-        $this->createEstimate(2025, self::STATUS_FULL, 2100.0, 8);
+        $res = $this->getJson('/api/geospatial/layers')->assertStatus(200);
+        $this->assertNull($res->json('layers.rainfall'));
 
-        $dir = storage_path('app/geospatial');
-        $this->removeAllIdwGeoJson();
-        // Hanya tersedia berkas tahun parsial 2026, sedangkan metadata utama 2025 penuh.
-        $this->writeGeoJson($dir.'/rainfall_kalurahan.geojson', 2026, 'PARTIAL');
-
-        $info = app(RainfallDataService::class)->getRainfallLayerFileInfo();
-        $this->assertFalse($info['available']);
-        $this->assertNull($info['tahun']);
-
-        $served = json_decode(app(RainfallDataService::class)->getRainfallLayerGeoJsonString(), true);
-        $this->assertSame([], $served['features']);
-        $this->assertFalse($served['metadata']['available']);
-
-        $res = $this->getJson('/api/geospatial/layers');
-        $res->assertStatus(200);
-        $this->assertSame('2025', $res->json('layers.rainfall.period'));
-        $this->assertFalse($res->json('layers.rainfall.available'));
-        $this->assertFalse($res->json('layers.rainfall.geojsonMatchesPeriod'));
-        $this->assertNull($res->json('layers.rainfall.geojsonPeriod'));
-        $this->assertSame('Peta IDW Tidak Tersedia', $res->json('layers.rainfall.statusLabel'));
-    }
-
-    public function test_no_idw_data_yields_unavailable_empty_state(): void
-    {
-        FactCurahHujanInterpolasi::query()->delete();
-        $this->removeAllIdwGeoJson();
-
-        $info = app(RainfallDataService::class)->getRainfallLayerFileInfo();
-        $this->assertFalse($info['available']);
-        $this->assertNull($info['tahun']);
-
-        $served = json_decode(app(RainfallDataService::class)->getRainfallLayerGeoJsonString(), true);
-        $this->assertSame([], $served['features']);
-
-        $res = $this->getJson('/api/geospatial/layers');
-        $res->assertStatus(200);
-        $this->assertSame('Belum tersedia', $res->json('layers.rainfall.period'));
-        $this->assertFalse($res->json('layers.rainfall.available'));
-        $this->assertNull($res->json('layers.rainfall.geojsonPeriod'));
+        $this->get('/api/geospatial/layers/rainfall')->assertStatus(404);
     }
 }

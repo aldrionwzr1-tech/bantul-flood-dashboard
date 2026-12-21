@@ -130,9 +130,13 @@ class ImportIdwHistoryCommandTest extends TestCase
 
         $this->artisan('bantul:import-idw-history', ['--file' => $this->csvPath])->assertExitCode(0);
 
-        $estimates = app(\App\Services\RainfallDataService::class)->getAreaRainfallEstimates();
-        $years = array_map(static fn (array $r): string => (string) $r['tahun'], $estimates);
-        sort($years);
+        $years = \App\Models\FactCurahHujanInterpolasi::query()
+            ->distinct()
+            ->pluck('tahun')
+            ->map(static fn ($y): string => (string) $y)
+            ->sort()
+            ->values()
+            ->all();
 
         $this->assertSame(['2021', '2022'], $years);
     }

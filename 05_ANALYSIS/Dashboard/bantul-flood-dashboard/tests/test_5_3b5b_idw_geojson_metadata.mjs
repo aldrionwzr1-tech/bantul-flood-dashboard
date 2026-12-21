@@ -1,13 +1,16 @@
 /**
  * test_5_3b5b_idw_geojson_metadata.mjs
- * Regresi Tahap 5.3B5B: metadata IDW dan ketersediaan berkas GeoJSON.
+ * Migrasi Tahap 2H.7B: layer hujan IDW tidak lagi diekspos di frontend.
+ * Perilaku "data tidak tersedia" tetap eksplisit, bukan tahun tebakan.
  */
 
 import assert from 'node:assert';
-import { getIdwLayerAvailability } from '../resources/js/utils/periodMetadata.js';
+import * as periodMetadata from '../resources/js/utils/periodMetadata.js';
+import { MAP_LAYER_SOURCES } from '../resources/js/utils/dataSourceCatalog.js';
+import { LAYER_SOURCE_NAMES } from '../resources/js/utils/layerSourceMetadata.js';
 
 console.log('══════════════════════════════════════════════════════════════════');
-console.log('  RUNNING TESTS: IDW GeoJSON Metadata (Tahap 5.3B5B)');
+console.log('  RUNNING TESTS: Metadata Layer Hujan (migrasi 2H.7B)');
 console.log('══════════════════════════════════════════════════════════════════\n');
 
 let passed = 0;
@@ -24,53 +27,27 @@ function it(name, fn) {
   }
 }
 
-it('FULL tersedia: metadata dan berkas tahun sama', () => {
-  const s = getIdwLayerAvailability({
-    layers: { rainfall: { period: '2025', yearStatus: 'FULL', available: true, geojsonPeriod: '2025' } }
-  });
-  assert.strictEqual(s.year, '2025');
-  assert.strictEqual(s.status, 'FULL');
-  assert.strictEqual(s.geojsonPeriod, '2025');
-  assert.strictEqual(s.available, true);
-  assert.strictEqual(s.reason, '');
+it('helper ketersediaan layer IDW sudah dihapus', () => {
+  assert.strictEqual(periodMetadata.getIdwLayerAvailability, undefined);
 });
 
-it('PARTIAL tersedia: status parsial tetap dikenali', () => {
-  const s = getIdwLayerAvailability({
-    layers: { rainfall: { period: '2026', yearStatus: 'PARTIAL', available: true, geojsonPeriod: '2026' } }
-  });
-  assert.strictEqual(s.year, '2026');
-  assert.strictEqual(s.status, 'PARTIAL');
-  assert.strictEqual(s.available, true);
+it('layer hujan IDW tidak ada pada katalog peta', () => {
+  assert.strictEqual(MAP_LAYER_SOURCES.rainfall, undefined);
+  assert.ok(MAP_LAYER_SOURCES.stations, 'Layer stasiun hujan resmi harus tetap ada.');
 });
 
-it('Mismatch: tahun metadata berbeda dari berkas → tidak tersedia + alasan', () => {
-  const s = getIdwLayerAvailability({
-    layers: { rainfall: { period: '2025', yearStatus: 'FULL', available: false, geojsonPeriod: null } }
-  });
-  assert.strictEqual(s.year, '2025');
-  assert.strictEqual(s.available, false);
-  assert.match(s.reason, /2025/);
-  assert.match(s.reason, /tidak/i);
+it('layer hujan IDW tidak ada pada pemetaan status sumber', () => {
+  assert.strictEqual(LAYER_SOURCE_NAMES.rainfall, undefined);
+  assert.ok(LAYER_SOURCE_NAMES.stations);
 });
 
-it('Tanpa data IDW → empty-state', () => {
-  const s = getIdwLayerAvailability({ layers: { rainfall: { period: 'Belum tersedia' } } });
-  assert.strictEqual(s.year, '');
-  assert.strictEqual(s.status, '');
-  assert.strictEqual(s.available, false);
-  assert.match(s.reason, /belum tersedia/i);
-});
-
-it('Kompatibilitas metadata lama tanpa flag available: tahun valid dianggap tersedia', () => {
-  const s = getIdwLayerAvailability({
-    layers: { rainfall: { period: '2025', yearStatus: 'FULL' } }
-  });
-  assert.strictEqual(s.available, true);
+it('data tidak tersedia kembali ke fallback eksplisit, bukan tahun tebakan', () => {
+  assert.strictEqual(periodMetadata.getLatestYear([], ''), '');
+  assert.strictEqual(periodMetadata.formatPeriodRange([], 'Belum tersedia'), 'Belum tersedia');
 });
 
 console.log('\n══════════════════════════════════════════════════════════════════');
-console.log(`  HASIL PENGUJIAN GEOJSON METADATA: ${passed} PASS, ${failed} FAIL`);
+console.log(`  HASIL PENGUJIAN METADATA LAYER HUJAN: ${passed} PASS, ${failed} FAIL`);
 console.log('══════════════════════════════════════════════════════════════════\n');
 
 if (failed > 0) {

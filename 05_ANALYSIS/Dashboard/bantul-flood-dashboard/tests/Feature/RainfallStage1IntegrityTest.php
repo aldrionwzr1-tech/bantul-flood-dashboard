@@ -4,38 +4,16 @@ namespace Tests\Feature;
 
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
 class RainfallStage1IntegrityTest extends TestCase
 {
-    private string $tempGeoDir;
-
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
-
-        $this->tempGeoDir = sys_get_temp_dir().'/bantul_stage1_geo_'.uniqid();
-        @mkdir($this->tempGeoDir, 0755, true);
-
-        $this->app->singleton(RainfallInterpolationService::class, fn ($app) => new RainfallInterpolationService(
-            $app->make(RainfallDataService::class),
-            $app->make(\App\Services\RainfallStationService::class),
-            $app->make(\App\Services\VulnerableSettlementService::class),
-            $this->tempGeoDir
-        ));
-    }
-
-    protected function tearDown(): void
-    {
-        foreach (glob($this->tempGeoDir.'/*') ?: [] as $file) {
-            @unlink($file);
-        }
-        @rmdir($this->tempGeoDir);
-        parent::tearDown();
     }
 
     public function test_parse_numeric_value_respects_tidakada_status_and_preserves_valid_zero(): void
@@ -166,28 +144,9 @@ class RainfallStage1IntegrityTest extends TestCase
         $this->assertEqualsWithDelta(2448.97, (float) $annualByYear['2025']['rata_rata_mm'], 0.05);
     }
 
-    public function test_idw_interpolation_and_fallback_and_on_first_open_have_no_regression(): void
+    public function test_fallback_and_on_first_open_have_no_regression(): void
     {
-        // 1. Verifikasi IDW interpolation tetap valid untuk 75 kalurahan & 17 kapanewon pada tahun target (2025)
-        $interpolationService = app(RainfallInterpolationService::class);
-        $interpolationService->generateInterpolation(2025);
-        $estimates = app(RainfallDataService::class)->getAreaRainfallEstimates();
-        $this->assertNotEmpty($estimates);
-        $estimates2025 = array_filter($estimates, static fn (array $e): bool => (int) ($e['tahun'] ?? 0) === 2025);
-        $kalEstimates = array_filter($estimates2025, static fn (array $e): bool => ($e['tingkat_wilayah'] ?? '') === 'KALURAHAN');
-        $kapEstimates = array_filter($estimates2025, static fn (array $e): bool => ($e['tingkat_wilayah'] ?? '') === 'KAPANEWON');
-        $this->assertCount(75, $kalEstimates);
-        $this->assertCount(17, $kapEstimates);
-
-        // Uji kalkulasi IDW langsung (tidak regresi)
-        $idw = $interpolationService->calculateIdw(110.35, -7.89, [
-            'Stasiun A' => ['lng' => 110.34, 'lat' => -7.85, 'curah_hujan_mm' => 2000.0],
-            'Stasiun B' => ['lng' => 110.38, 'lat' => -7.91, 'curah_hujan_mm' => 2400.0],
-        ]);
-        $this->assertGreaterThan(2000.0, $idw['estimate_mm']);
-        $this->assertLessThan(2400.0, $idw['estimate_mm']);
-
-        // 2. Verifikasi fallback JSON lokal masih bekerja independen dan menjaga status tidakada = null
+        // Verifikasi fallback JSON lokal masih bekerja independen dan menjaga status tidakada = null
         $customService = new RainfallDataService(storage_path('app/rainfall_api_json'));
         $fallbackRecords = $customService->getRainfallRecords(true);
         $this->assertCount(1430, $fallbackRecords);

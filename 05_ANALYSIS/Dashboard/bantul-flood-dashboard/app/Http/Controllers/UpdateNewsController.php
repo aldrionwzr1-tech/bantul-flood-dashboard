@@ -21,20 +21,27 @@ class UpdateNewsController extends Controller
             ->orderByDesc('id');
 
         $total = (clone $query)->count();
-        $items = $query->offset($offset)->limit($limit)->get()->map(static fn (UpdateNews $news): array => [
-            'id' => $news->id,
-            'cycle_id' => $news->cycle_id,
-            'status' => $news->status,
-            'is_partial' => $news->is_partial,
-            'completed_at' => $news->completed_at?->toIso8601String(),
-            'published_at' => $news->published_at?->toIso8601String(),
-            'title' => $news->title,
-            'summary' => $news->summary,
-            'rainfall_changed' => $news->rainfall_changed,
-            'wfs_changed' => $news->wfs_changed,
-            'idw_changed' => $news->idw_changed,
-            'details' => $news->details,
-        ]);
+        $items = $query->offset($offset)->limit($limit)->get()->map(static function (UpdateNews $news): array {
+            $details = $news->details;
+            if (is_array($details)) {
+                // Kolom histori tetap ada, tetapi detail IDW tidak diekspos.
+                unset($details['idw']);
+            }
+
+            return [
+                'id' => $news->id,
+                'cycle_id' => $news->cycle_id,
+                'status' => $news->status,
+                'is_partial' => $news->is_partial,
+                'completed_at' => $news->completed_at?->toIso8601String(),
+                'published_at' => $news->published_at?->toIso8601String(),
+                'title' => $news->title,
+                'summary' => $news->summary,
+                'rainfall_changed' => $news->rainfall_changed,
+                'wfs_changed' => $news->wfs_changed,
+                'details' => $details,
+            ];
+        });
 
         return response()->json([
             'data' => $items,

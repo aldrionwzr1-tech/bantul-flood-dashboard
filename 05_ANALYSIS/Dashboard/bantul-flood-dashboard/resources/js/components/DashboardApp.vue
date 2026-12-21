@@ -227,7 +227,6 @@ const fallbackSummaryText = computed(() => {
 const availableYears = computed(() => {
   const years = new Set();
   (analytics.value.annual ?? []).forEach(r => years.add(String(r.tahun)));
-  (sources.value.areaRainfallEstimates ?? []).forEach(r => years.add(String(r.tahun)));
   (analytics.value.settlementQuality ?? []).forEach(r => {
     if (Number(r.nilai_valid) > 0) years.add(String(r.tahun));
   });

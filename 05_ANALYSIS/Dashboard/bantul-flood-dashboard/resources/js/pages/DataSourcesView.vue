@@ -4,7 +4,7 @@ import PageHero from '../components/PageHero.vue';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { normKey } from '../utils/formatters.js';
 import { normalizeDataSourceMetadata, omitInactivePortalSource } from '../utils/dataSourceMetadata.js';
-import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIdwStationCount, getIdwYear, getLatestYear, summarizeSettlementYear } from '../utils/periodMetadata.js';
+import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getLatestYear, summarizeSettlementYear } from '../utils/periodMetadata.js';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -58,21 +58,13 @@ const settlementCoverage = computed(() => {
     status: summary.validCount >= total && total > 0 ? 'Tervalidasi Penuh' : 'Data Berjalan'
   };
 });
-const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
-const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
-const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
-const idwTypeName = computed(() => {
-  const fromMeta = geospatial.value?.layers?.rainfall?.typeName;
-  if (fromMeta) return fromMeta;
-  return idwYear.value
-    ? `derived:idw_curah_hujan_tahunan_${idwYear.value}`
-    : 'derived:idw_curah_hujan_tahunan';
-});
 const rainfallAvailabilityNote = computed(() => latestRainfallYear.value
   ? `data curah hujan terbaru tersedia hingga tahun ${latestRainfallYear.value}`
   : 'data curah hujan belum tersedia');
 
-const dataSourceRows = computed(() => normalizeDataSourceMetadata(omitInactivePortalSource(meta.value?.dataSources ?? [])));
+const dataSourceRows = computed(() =>
+  normalizeDataSourceMetadata(omitInactivePortalSource(meta.value?.dataSources ?? []))
+);
 
 const toneStyle = (tone) => {
   const map = {
@@ -111,7 +103,7 @@ const heroMetricsAbout = computed(() => [
     <PageHero
       eyebrow="TATA KELOLA &amp; DOKUMENTASI DATA"
       title="Data, Sumber &amp; Validasi Kualitas"
-      description="Dokumentasi resmi tata kelola data, inventarisasi sumber API WFS GeoServer dan REST API Satu Data, alur pengolahan pipeline Stage 1–7, pemisahan 6 dimensi quality gate, metadata kelengkapan, serta batasan metodologis sistem Bantul Flood Intelligence."
+      description="Dokumentasi resmi tata kelola data, inventarisasi sumber API WFS GeoServer dan REST API Satu Data, alur pemrosesan data aktual (pengambilan → validasi → penyimpanan → API Laravel → Vue/Leaflet), metadata kelengkapan, serta batasan metodologis sistem Bantul Flood Intelligence."
       :metrics="heroMetricsQuality"
       :wallpaper-url="wallpaperUrl"
     />
@@ -156,106 +148,17 @@ const heroMetricsAbout = computed(() => [
               <td><span class="badge-status-pill badge-status-validated">Data API Tervalidasi (VALIDATED_API)</span></td>
             </tr>
             <tr>
-              <td><strong>dim_wilayah (Master Wilayah Terstandarisasi)</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Registri Baku 75 Kalurahan &amp; 17 Kapanewon</span></td>
-              <td>Ekstraksi Fitur WFS Risiko &amp; Standarisasi BPS/Pemkab</td>
-              <td>In-Memory Master Registry (Backend Service)</td>
-              <td>Tabular Administrasi (Kode &amp; Toponimi Baku)</td>
-              <td><span class="badge-status-pill badge-status-standardized">Wilayah Terstandarisasi</span></td>
-            </tr>
-            <tr>
               <td><strong>statistik:stk_Luas_kwsn_permukiman_rwn_bnjr_mnrt_kalurahan</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Kawasan Permukiman Rawan Banjir Kalurahan</span></td>
               <td>Geoportal DPUPKP Kabupaten Bantul</td>
               <td>WFS 1.0.0 (OWS GeoServer GeoJSON)</td>
               <td>EPSG:4326 (75 Kalurahan Valid 100%)</td>
               <td><span class="badge-status-pill badge-status-primary">Sumber Peta WFS (API_PRIMARY)</span></td>
             </tr>
-            <tr>
-              <td><strong>{{ idwTypeName }}</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Estimasi Spasial Curah Hujan IDW {{ idwYear || 'terbaru' }} (Hasil Olahan — Bukan Pengukuran Langsung)</span></td>
-              <td>Olahan Internal (Input: API Satu Data Bantul &amp; {{ idwStationLabel }} Stasiun Spasial Valid WFS {{ idwYear || 'terbaru' }})</td>
-              <td>Interpolasi Spasial IDW Power-2 (Output: 75 Kalurahan, Periode {{ idwYear || 'terbaru' }})</td>
-              <td>EPSG:4326 (75 Poligon Kalurahan, mm/tahun)</td>
-              <td><span class="badge-status-pill badge-status-bridge">Hasil Olahan Estimasi (ESTIMASI_SPASIAL_IDW)</span></td>
-            </tr>
-            <tr>
-              <td><strong>integrated_risk_settlement_bridge</strong><br><span style="font-size: 10.5px; color: var(--text-muted);">Penyesuaian Relasi Risiko Zonasi Mikro ke Kalurahan</span></td>
-              <td>Pipeline Integrasi Bantul Flood Intelligence (Diskominfo)</td>
-              <td>Cross-Sector Relational Bridge (In-Memory Join)</td>
-              <td>Atribut Validasi (Unit Analisis Zonasi Mikro)</td>
-              <td><span class="badge-status-pill badge-status-bridge">Integrasi Lintas Sektor (STAGE_3_INTEGRATED)</span></td>
-            </tr>
           </tbody>
         </table>
       </div>
     </article>
 
-    <!-- 2. Metadata, Periode, Satuan, dan Kelengkapan Data -->
-    <article class="card-container">
-      <span class="panel-title"><FileText :size="15" /><span>Metadata, Periode, Satuan, dan Kelengkapan Data</span></span>
-      <div class="top10-table-wrap" style="margin-top: 14px;">
-        <table class="top10-table">
-          <thead>
-            <tr>
-              <th>Komponen Data</th>
-              <th>Cakupan Periode</th>
-              <th>Satuan</th>
-              <th>Tingkat Agregasi</th>
-              <th>Kelengkapan Record &amp; Geometri</th>
-              <th>Status Validasi Berjenjang</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Indikator TRISK Banjir</strong></td>
-              <td>Kajian Risiko Statis BPBD</td>
-              <td>Skor Indeks (1–3 Kategori; 1.0–5.0 Komposit)</td>
-              <td>249 Zonasi Mikro (Mencakup 75 Kalurahan)</td>
-              <td>249/249 Fitur Geometri Valid (Mencakup 75 Kalurahan)</td>
-              <td><span class="badge-status-pill badge-status-bridge">Lulus Skema &amp; WFS (QC_ONLY)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Curah Hujan Bulanan &amp; Tahunan</strong></td>
-              <td>{{ rainfallPeriodRange }} ({{ rainfallYears.length }} Tahun Observasi · Data terbaru {{ latestRainfallYear || 'Belum tersedia' }})</td>
-              <td>Milimeter (mm)</td>
-              <td>22 Indikator API (13 DPUPKP, 9 BPP) · 1.430 Total Record (1.320 Bulanan, 110 Tahunan)</td>
-              <td>1.430 total record = 1.064 data valid (termasuk 111 nilai nol valid, bukan kategori terpisah) + 366 data NULL/no-data · 9 berkoordinat WFS</td>
-              <td><span class="badge-status-pill badge-status-validated">Data API Tervalidasi (Sumber Observasi)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Estimasi Spasial Curah Hujan IDW {{ idwYear || 'terbaru' }}</strong><br><span style="font-size: 10.5px; color: var(--text-muted);"><code>{{ idwTypeName }}</code></span></td>
-              <td>{{ idwYear || 'Belum tersedia' }} (Estimasi Tahunan)</td>
-              <td>Milimeter/tahun (mm/tahun)</td>
-              <td>75 Kalurahan (Input Spasial: {{ idwStationLabel }} Stasiun Valid {{ idwYear || 'terbaru' }})</td>
-              <td>75/75 Kalurahan terestimasi IDW Power-2 (bukan pengukuran sensor langsung pada setiap Kalurahan)</td>
-              <td><span class="badge-status-pill badge-status-bridge">Hasil Olahan / Estimasi Spasial IDW</span></td>
-            </tr>
-            <tr>
-              <td><strong>Kawasan Permukiman Rawan</strong></td>
-              <td>{{ settlementTrendRange }} (Tren Resmi) · {{ latestSettlementYear }} ({{ settlementCoverage.status }})</td>
-              <td>Hektare (ha)</td>
-              <td>75 Kalurahan &amp; 17 Kapanewon</td>
-              <td>{{ settlementTrendRange }}: 75/75 Kalurahan (100% Lengkap); {{ latestSettlementYear }}: {{ settlementCoverage.validCount }}/{{ settlementCoverage.totalCount }} Kapanewon ({{ settlementCoverage.pct }}% {{ settlementCoverage.status }})</td>
-              <td><span class="badge-status-pill badge-status-partial">Lulus WFS Geometri (Atribut {{ latestSettlementYear }} {{ settlementCoverage.status }})</span></td>
-            </tr>
-            <tr>
-              <td><strong>Stasiun Pemantau Hujan</strong></td>
-              <td>{{ rainfallPeriodRange }} (Operasional Aktif)</td>
-              <td>Titik Koordinat (Point)</td>
-              <td>9 Titik Pemantauan Resmi</td>
-              <td>9/9 Titik WFS Berkoordinat Presisi (Cakupan Spasial 9 dari 22 Pos Bantul)</td>
-              <td><span class="badge-status-pill badge-status-validated">Lulus CRS &amp; Bounding Box</span></td>
-            </tr>
-            <tr>
-              <td><strong>Master Administrasi Wilayah</strong></td>
-              <td>Referensi Baku Pemkab Bantul</td>
-              <td>Kode &amp; Toponimi Resmi</td>
-              <td>75 Kalurahan, 17 Kapanewon</td>
-              <td>100% (75/75 Kalurahan &amp; 17/17 Kapanewon Terpetakan)</td>
-              <td><span class="badge-status-pill badge-status-standardized">Lulus Toponimi Terstandarisasi</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </article>
 
     <!-- 3. Status & Kesegaran Sumber Data (meta.dataSources) -->
     <article class="card-container">
@@ -306,99 +209,46 @@ const heroMetricsAbout = computed(() => [
 
     <!-- 4. Alur Pipeline Validasi & Pengolahan Data (Stage 1 – 7) -->
     <article class="card-container">
-      <span class="panel-title"><Database :size="15" /><span>Alur Pipeline Validasi &amp; Pengolahan Data (Stage 1 – 7)</span></span>
+      <span class="panel-title"><Database :size="15" /><span>Alur Pemrosesan Data Aktual</span></span>
       <div class="pipeline-stepper" style="margin-top: 14px;">
         <div class="stepper-card">
-          <span class="stepper-badge">Stage 1</span>
-          <span class="stepper-name">Pengumpulan &amp; Profiling</span>
-          <span class="stepper-desc">Inventarisasi awal dataset spreadsheet cuaca, risiko, dan permukiman dari OPD terkait, serta penyiapan konektor API WFS dan Geoportal.</span>
+          <span class="stepper-badge">01</span>
+          <span class="stepper-name">Pengambilan API/WFS</span>
+          <span class="stepper-desc">Satu Data Bantul REST API dan GeoServer WFS diambil sesuai jadwal atau permintaan pembaruan.</span>
         </div>
         <div class="stepper-card">
-          <span class="stepper-badge">Stage 2</span>
-          <span class="stepper-name">Validasi &amp; Standar</span>
-          <span class="stepper-desc">Pemeriksaan integritas tipe data, sanitasi format angka Indonesia, dan standarisasi toponimi 75 Kalurahan &amp; 17 Kapanewon.</span>
+          <span class="stepper-badge">02</span>
+          <span class="stepper-name">Pemeriksaan Respons</span>
+          <span class="stepper-desc">HTTP status, struktur JSON/GeoJSON, geometri, dan jumlah fitur diperiksa sebelum diproses.</span>
         </div>
         <div class="stepper-card">
-          <span class="stepper-badge">Stage 3</span>
-          <span class="stepper-name">Integrasi Data</span>
-          <span class="stepper-desc">Penyusunan relasi bridge penyesuaian multi-sektor risiko mikro, curah hujan, dan luasan permukiman tanpa pemaksaan agregasi.</span>
+          <span class="stepper-badge">03</span>
+          <span class="stepper-name">Validasi Data</span>
+          <span class="stepper-desc">Rentang nilai, duplikasi, tahun/periode, NULL vs nol valid, dan toponimi divalidasi.</span>
         </div>
         <div class="stepper-card">
-          <span class="stepper-badge">Stage 4</span>
-          <span class="stepper-name">Analisis EDA</span>
-          <span class="stepper-desc">Eksplorasi deskriptif statistik, deteksi outlier, evaluasi skewness sebaran TRISK, dan pemetaan tren deret waktu tahunan.</span>
+          <span class="stepper-badge">04</span>
+          <span class="stepper-name">Standardisasi &amp; Integrasi</span>
+          <span class="stepper-desc">Wilayah dinormalisasi ke master 75 Kalurahan/17 Kapanewon lalu digabungkan pada grain yang konsisten.</span>
         </div>
         <div class="stepper-card">
-          <span class="stepper-badge">Stage 5</span>
-          <span class="stepper-name">Insight &amp; Analitik</span>
-          <span class="stepper-desc">Kalkulasi metrik agregasi kabupaten, korelasi non-parametrik Spearman, dan formulasi narasi analitis otomatis non-kausal.</span>
+          <span class="stepper-badge">05</span>
+          <span class="stepper-name">Penyimpanan</span>
+          <span class="stepper-desc">PostgreSQL/PostGIS menyimpan data resmi; snapshot JSON/GeoJSON dipertahankan sebagai fallback.</span>
         </div>
         <div class="stepper-card">
-          <span class="stepper-badge">Stage 6</span>
-          <span class="stepper-name">Quality Gate Spasial</span>
-          <span class="stepper-desc">Verifikasi CRS EPSG:4326, validasi bounding box wilayah, eliminasi pemotongan geometri via WFS, dan penegasan boundary metodologis.</span>
+          <span class="stepper-badge">06</span>
+          <span class="stepper-name">API Internal Laravel</span>
+          <span class="stepper-desc">Service Laravel menyusun /api/dashboard dan /api/geospatial/layers dari PostgreSQL/fallback.</span>
         </div>
         <div class="stepper-card" style="border-color: var(--blue-600)">
-          <span class="stepper-badge" style="color: var(--blue-600)">Stage 7</span>
-          <span class="stepper-name">Dashboard Eksekutif</span>
-          <span class="stepper-desc">Penyajian platform visualisasi terpadu Diskominfo Bantul dengan antarmuka interaktif, filter global, peta Leaflet, dan grafik analitis.</span>
+          <span class="stepper-badge" style="color: var(--blue-600)">07</span>
+          <span class="stepper-name">Visualisasi Vue/Leaflet</span>
+          <span class="stepper-desc">SPA Vue 3 menampilkan peta Leaflet, grafik Chart.js, dan tabel analitik.</span>
         </div>
       </div>
     </article>
 
-    <!-- 4. Status Validasi & Quality Gate Berjenjang -->
-    <article class="card-container">
-      <span class="panel-title"><CheckCircle2 :size="15" /><span>Pemisahan Dimensi Validasi &amp; Quality Gate (Stage 6–7)</span></span>
-      <div class="status-summary-grid" style="margin-top: 14px;">
-        <div class="status-item-card">
-          <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 1: Integritas Skema &amp; Tipe Data</strong>
-            <span class="badge-status-pill badge-status-validated">LULUS SKEMA</span>
-          </div>
-          <p class="status-card-desc">Seluruh kolom kunci (kode wilayah, toponimi, skor indeks, stasiun, nilai curah hujan mm) lulus validasi tipe data numerik dan uji null-check pada struktur payload.</p>
-        </div>
-
-        <div class="status-item-card">
-          <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 2: Normalisasi Toponimi Wilayah</strong>
-            <span class="badge-status-pill badge-status-standardized">TERSTANDARISASI</span>
-          </div>
-          <p class="status-card-desc">75 Kalurahan dan 17 Kapanewon berhasil diselaraskan penamaannya tanpa ambiguitas ejaan (termasuk harmonisasi standar BPS, Kemendagri, dan Pemkab Bantul).</p>
-        </div>
-
-        <div class="status-item-card">
-          <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 3: Verifikasi Sistem Koordinat (CRS)</strong>
-            <span class="badge-status-pill badge-status-primary">EPSG:4326 TERVERIFIKASI</span>
-          </div>
-          <p class="status-card-desc">Koordinat WFS stasiun hujan dan poligon batas kalurahan terverifikasi dalam datum WGS 84 derajat desimal, menjamin overlay peta Leaflet presisi tanpa pergeseran letak.</p>
-        </div>
-
-        <div class="status-item-card">
-          <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 4: Integritas Geometri Spasial</strong>
-            <span class="badge-status-pill badge-status-primary">100% UTUH (0 TERPOTONG)</span>
-          </div>
-          <p class="status-card-desc">75 dari 75 poligon Kalurahan dan 17 Kapanewon tervalidasi utuh langsung melalui API WFS GeoServer, menuntaskan limitasi 32.767 karakter berkas spreadsheet lama.</p>
-        </div>
-
-        <div class="status-item-card">
-          <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 5: Kelengkapan Deret Waktu &amp; {{ latestSettlementYear }}</strong>
-            <span class="badge-status-pill badge-status-partial">TERDOKUMENTASI PARSIAL</span>
-          </div>
-          <p class="status-card-desc">Tren resmi dikunci pada {{ settlementTrendRange }}. Tahun {{ latestSettlementYear }} diklasifikasikan sebagai {{ settlementCoverage.status.toLowerCase() }} ({{ settlementCoverage.validCount }}/{{ settlementCoverage.totalCount }} Kapanewon) dan tidak dicampur ke tren historis.</p>
-        </div>
-
-        <div class="status-item-card">
-          <div class="status-card-header">
-            <strong class="status-card-title">Dimensi 6: Batasan Metodologis &amp; Guards</strong>
-            <span class="badge-status-pill badge-status-bridge">GUARD AKTIF</span>
-          </div>
-          <p class="status-card-desc">Sistem secara tegas mematuhi aturan tata kelola data: Non-Prediktif (tanpa sensor hidrometri realtime), Non-TOPSIS (tanpa bobot komposit sintetis), dan Non-Kausatif.</p>
-        </div>
-      </div>
-    </article>
 
   </template>
 
@@ -485,7 +335,7 @@ const heroMetricsAbout = computed(() => [
             <div class="limitation-text">
               <strong>Keterbatasan Cakupan &amp; Ketersediaan Data Saat Ini</strong>
               <p>
-                Pada kondisi ketersediaan data saat ini: (1) {{ rainfallAvailabilityNote }}; (2) data permukiman <strong>{{ latestSettlementYear }} mencakup {{ settlementCoverage.validCount }} dari {{ settlementCoverage.totalCount }} Kapanewon</strong><template v-if="settlementCoverage.pending.length > 0">, sementara {{ settlementCoverage.pending.length }} Kapanewon masih menunggu survei (<strong>{{ settlementCoverage.pending.join(', ') }}</strong>)</template>; (3) data risiko banjir tidak memiliki dimensi tahun (statis); (4) hanya <strong>9 dari 22 indikator API</strong> curah hujan yang memiliki titik spasial WFS, dan interpolasi <strong>IDW {{ idwYear || 'terbaru' }} menggunakan {{ idwStationLabel }} stasiun valid</strong>; serta (5) saat ini <strong>belum tersedia</strong> data <strong>DEM/elevasi</strong>, <strong>data genangan banjir aktual historis</strong>, <strong>jaringan sungai terintegrasi</strong>, dan <strong>telemetri debit sungai</strong>.
+                Pada kondisi ketersediaan data saat ini: (1) {{ rainfallAvailabilityNote }}; (2) data permukiman <strong>{{ latestSettlementYear }} mencakup {{ settlementCoverage.validCount }} dari {{ settlementCoverage.totalCount }} Kapanewon</strong><template v-if="settlementCoverage.pending.length > 0">, sementara {{ settlementCoverage.pending.length }} Kapanewon masih menunggu survei (<strong>{{ settlementCoverage.pending.join(', ') }}</strong>)</template>; (3) data risiko banjir tidak memiliki dimensi tahun (statis); (4) hanya <strong>9 dari 22 indikator API</strong> curah hujan yang memiliki titik spasial WFS; serta (5) saat ini <strong>belum tersedia</strong> data <strong>DEM/elevasi</strong>, <strong>data genangan banjir aktual historis</strong>, <strong>jaringan sungai terintegrasi</strong>, dan <strong>telemetri debit sungai</strong>.
               </p>
             </div>
           </div>

@@ -57,26 +57,26 @@ it('tahun terbaru diparse dari periode data', () => {
 
 it('periode data terbaru lintas sumber', () => {
   assert.strictEqual(periods.latestYear, 2025);
-  assert.deepStrictEqual(periods.sourcesAtLatest, ['Satu Data Bantul API', 'Interpolasi IDW']);
+  assert.deepStrictEqual(periods.sourcesAtLatest, ['Satu Data Bantul API']);
   assert.strictEqual(periods.rows.find((r) => r.key === 'settlement').latestYear, 2024);
 });
 
 it('label periode terbaru jelas dan aman saat kosong', () => {
   assert.strictEqual(
     formatLatestPeriodLabel(periods),
-    '2025 (Satu Data Bantul API, Interpolasi IDW)'
+    '2025 (Satu Data Bantul API)'
   );
   assert.strictEqual(formatLatestPeriodLabel({}), 'Periode data belum tersedia');
 });
 
 it('waktu sinkronisasi terakhir diambil dari metadata, bukan periode', () => {
-  assert.strictEqual(latestSyncTime(grouped), '2026-12-12 11:00:00');
+  assert.strictEqual(latestSyncTime(grouped), '2026-12-12 10:00:00');
   assert.ok(formatSyncTime(latestSyncTime(grouped)).includes('WIB'));
   assert.notStrictEqual(formatSyncTime(latestSyncTime(grouped)), formatLatestPeriodLabel(periods));
 });
 
 it('ringkasan status sumber akurat', () => {
-  assert.deepStrictEqual(health, { success: 2, partial: 0, failed: 0, noLog: 3 });
+  assert.deepStrictEqual(health, { success: 1, partial: 0, failed: 0, noLog: 3 });
 });
 
 it('kegagalan/parsial satu sumber tercermin tanpa mengklaim semua sukses', () => {
@@ -94,8 +94,8 @@ it('kegagalan/parsial satu sumber tercermin tanpa mengklaim semua sukses', () =>
   assert.deepStrictEqual(describeNewsSources(news), ['Satu Data Bantul API']);
 });
 
-it('lima sumber data tercakup', () => {
-  assert.deepStrictEqual(grouped.map((g) => g.key), ['rainfall', 'risk', 'settlement', 'stations', 'idw']);
+it('empat sumber data tercakup', () => {
+  assert.deepStrictEqual(grouped.map((g) => g.key), ['rainfall', 'risk', 'settlement', 'stations']);
 });
 
 it('tanpa perubahan: tidak ada berita perubahan, ringkasan kondisi tetap tampil', () => {

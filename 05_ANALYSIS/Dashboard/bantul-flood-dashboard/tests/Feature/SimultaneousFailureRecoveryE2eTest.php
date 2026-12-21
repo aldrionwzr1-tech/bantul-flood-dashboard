@@ -185,7 +185,7 @@ class SimultaneousFailureRecoveryE2eTest extends TestCase
         // ── FASE 1: Kegagalan Simultan (API Rainfall 503 + WFS trisk_banjir 503, WFS lain 200) ──
         $this->mode = 'partial_failure';
 
-        $this->artisan('bantul:sync-rainfall', ['--delay' => 0, '--no-alert' => true, '--no-interpolate' => true])
+        $this->artisan('bantul:sync-rainfall', ['--delay' => 0, '--no-alert' => true])
             ->assertExitCode(1);
         $this->artisan('bantul:sync-wfs')
             ->assertExitCode(1);
@@ -229,7 +229,7 @@ class SimultaneousFailureRecoveryE2eTest extends TestCase
         // ── FASE 2: Pemulihan (API & WFS kembali normal dengan data 2026) ──
         $this->mode = 'recovered';
 
-        $this->artisan('bantul:sync-rainfall', ['--delay' => 0, '--no-alert' => true, '--no-interpolate' => true])
+        $this->artisan('bantul:sync-rainfall', ['--delay' => 0, '--no-alert' => true])
             ->assertExitCode(0);
         $this->artisan('bantul:sync-wfs')
             ->assertExitCode(0);

@@ -52,7 +52,7 @@ it('format waktu selalu Asia/Jakarta (WIB)', () => {
 it('badge sumber hanya dari penanda yang benar', () => {
   assert.deepStrictEqual(
     getNewsSourceBadges({ rainfall_changed: true, wfs_changed: false, idw_changed: true }),
-    ['Curah Hujan', 'IDW']
+    ['Curah Hujan']
   );
   assert.deepStrictEqual(getNewsSourceBadges({}), []);
 });
@@ -76,10 +76,10 @@ it('rincian perubahan diringkas dengan aman', () => {
     }
   });
 
-  assert.strictEqual(details.length, 3);
+  assert.strictEqual(details.length, 2);
   assert.ok(details[0].includes('2'));
   assert.ok(details[1].includes('3'));
-  assert.ok(details[2].includes('3'));
+  assert.ok(! details.some((d) => d.toLowerCase().includes('idw')));
   assert.deepStrictEqual(summarizeNewsDetails({ details: {} }), []);
 });
 

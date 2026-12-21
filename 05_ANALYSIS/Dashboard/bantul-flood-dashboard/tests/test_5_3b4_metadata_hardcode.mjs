@@ -5,7 +5,7 @@
 
 import assert from 'node:assert';
 import {
-  getIdwStationCount,
+  getIndicatorCount,
   summarizeSettlementYear
 } from '../resources/js/utils/periodMetadata.js';
 
@@ -27,19 +27,8 @@ function it(name, fn) {
   }
 }
 
-it('getIdwStationCount: metadata layer diprioritaskan di atas baris estimasi', () => {
-  const geospatial = { layers: { rainfall: { stationCount: 8 } } };
-  const sources = { areaRainfallEstimates: [{ jumlah_lokasi_stasiun: 5 }] };
-  assert.strictEqual(getIdwStationCount(geospatial, sources), 8);
-});
 
-it('getIdwStationCount: fallback estimasi area bila metadata tidak ada', () => {
-  assert.strictEqual(getIdwStationCount({}, { areaRainfallEstimates: [{ jumlah_lokasi_stasiun: 5 }] }), 5);
-});
 
-it('getIdwStationCount: tanpa data → null (bukan angka tebakan)', () => {
-  assert.strictEqual(getIdwStationCount({}, {}, null), null);
-});
 
 it('summarizeSettlementYear: 13 dari 17 Kapanewon valid (4 kosong tidak dihitung)', () => {
   const longKap = [];
@@ -77,6 +66,24 @@ it('summarizeSettlementYear: tahun tanpa baris → empty-state', () => {
   );
   assert.strictEqual(s.hasData, false);
   assert.strictEqual(s.validCount, 0);
+});
+
+it('getIndicatorCount: metadata diprioritaskan di atas record', () => {
+  assert.strictEqual(
+    getIndicatorCount({ sources: { rainfall: { indicator_count: 23 } } }, { rainfallRecords: [{ id_data: '1.03.0008' }] }),
+    23
+  );
+});
+
+it('getIndicatorCount: fallback dari record unik', () => {
+  assert.strictEqual(
+    getIndicatorCount({}, { rainfallRecords: [{ id_data: '1.03.0008' }, { id_data: '1.03.0009' }] }),
+    2
+  );
+});
+
+it('getIndicatorCount: tanpa data memakai fallback eksplisit', () => {
+  assert.strictEqual(getIndicatorCount({}, {}, 22), 22);
 });
 
 console.log('\n══════════════════════════════════════════════════════════════════');

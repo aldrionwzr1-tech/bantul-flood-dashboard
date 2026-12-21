@@ -10,7 +10,7 @@ use Throwable;
  * Membaca nilai portal terbaru (pelengkap 2026) dari tabel terpisah.
  *
  * Sumber ini TIDAK pernah menggabungkan datanya ke fact_curah_hujan,
- * analytics tahunan resmi, atau perhitungan IDW. Seluruh tahun portal
+  * analytics tahunan resmi. Seluruh tahun portal
  * selalu berstatus PARTIAL.
  */
 class PortalRainfallDataService

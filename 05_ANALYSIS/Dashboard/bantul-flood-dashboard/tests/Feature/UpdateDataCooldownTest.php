@@ -103,6 +103,40 @@ class UpdateDataCooldownTest extends TestCase
         $this->assertTrue($this->cycleService->getUpdateWindow()['can_update']);
     }
 
+    public function test_cycle_with_skipped_idw_still_updates_cooldown(): void
+    {
+        $this->insertCycle(now()->subHours(2), ['idw_status' => 'SKIPPED']);
+
+        $this->assertSame(
+            now()->subHours(2)->toDateTimeString(),
+            $this->cycleService->getLastFullSuccessAt()?->toDateTimeString()
+        );
+
+        $result = $this->cycleService->startManualUpdate();
+        $this->assertFalse($result['started']);
+        $this->assertSame('COOLDOWN_ACTIVE', $result['reason']);
+        $this->assertSame(22 * 3600, $result['remaining_seconds']);
+    }
+
+    public function test_cycle_with_failed_rainfall_or_wfs_is_not_full_success(): void
+    {
+        $this->insertCycle(now()->subHours(2), ['rainfall_status' => 'PARTIAL']);
+        $this->assertNull($this->cycleService->getLastFullSuccessAt());
+
+        SyncCycle::query()->delete();
+        $this->insertCycle(now()->subHours(2), ['wfs_status' => 'FAILED']);
+        $this->assertNull($this->cycleService->getLastFullSuccessAt());
+    }
+
+    public function test_failed_or_incomplete_cycle_does_not_update_cooldown(): void
+    {
+        $this->insertCycle(now()->subHours(2), ['status' => 'FAILED']);
+        $this->insertCycle(now()->subHours(3), ['completed_at' => null]);
+
+        $this->assertNull($this->cycleService->getLastFullSuccessAt());
+        $this->assertTrue($this->cycleService->getUpdateWindow()['can_update']);
+    }
+
     public function test_first_open_cycle_without_wfs_and_idw_is_ignored(): void
     {
         $this->insertCycle(now()->subHour(), [

@@ -64,11 +64,6 @@ export function extractAllAvailableYears(sources = {}, analytics = {}, geospatia
     ...extractSettlementYears(sources, analytics, geospatial)
   ]);
 
-  (sources?.areaRainfallEstimates ?? []).forEach((r) => {
-    const y = Number(r?.tahun);
-    if (Number.isInteger(y) && y >= 2000) years.add(String(y));
-  });
-
   // Tahun pelengkap portal (mis. 2026) hanya masuk selector, bukan agregasi resmi.
   extractPortalRainfallYears(sources).forEach((y) => years.add(y));
 
@@ -77,7 +72,7 @@ export function extractAllAvailableYears(sources = {}, analytics = {}, geospatia
 
 /**
  * Tahun yang tersedia dari sumber pelengkap Portal HTML.
- * Tidak pernah dipakai untuk statistik resmi/IDW.
+ Tidak pernah dipakai untuk statistik resmi.
  */
 export function extractPortalRainfallYears(sources = {}) {
   const portal = sources?.portalRainfall;
@@ -130,12 +125,6 @@ export function summarizePortalMonths(indicators = {}) {
     }));
 }
 
-export function getLatestYear(years = [], fallback = '') {
-  if (!Array.isArray(years) || years.length === 0) return fallback;
-  const sorted = [...years].sort((a, b) => Number(a) - Number(b));
-  return String(sorted[sorted.length - 1]);
-}
-
 export function formatPeriodRange(years = [], fallback = 'Belum tersedia') {
   if (!Array.isArray(years) || years.length === 0) return fallback;
   const sorted = [...years].sort((a, b) => Number(a) - Number(b));
@@ -144,64 +133,11 @@ export function formatPeriodRange(years = [], fallback = 'Belum tersedia') {
   return min === max ? String(min) : `${min}–${max}`;
 }
 
-export function getIdwYear(geospatial = {}, sources = {}, fallback = '') {
-  return resolveIdwDisplayYear(geospatial, sources, 'all', fallback);
-}
+export function getLatestYear(years = [], fallback = '') {
+  if (!Array.isArray(years) || years.length === 0) return fallback;
+  const sorted = [...years].sort((a, b) => Number(a) - Number(b));
 
-/**
- * Daftar tahun unik yang tersedia pada estimasi area IDW.
- * Riwayat multi-tahun tetap dipertahankan; pemilihan tahun dilakukan eksplisit di konsumen.
- */
-export function extractIdwYears(sources = {}) {
-  const years = new Set();
-  (sources?.areaRainfallEstimates ?? []).forEach((r) => {
-    const y = Number(r?.tahun);
-    if (Number.isInteger(y) && y >= 2000) years.add(String(y));
-  });
-  return Array.from(years).sort((a, b) => Number(a) - Number(b));
-}
-
-/**
- * Menentukan tahun IDW yang boleh ditampilkan:
- * - tahun terpilih hanya dipakai jika estimasi tahun itu benar-benar tersedia;
- * - jika tidak tersedia, kembalikan string kosong (empty-state), BUKAN tahun lain;
- * - tanpa filter tahun, gunakan metadata layer (tahun IDW utama dari backend), lalu tahun estimasi terbesar.
- */
-export function resolveIdwDisplayYear(geospatial = {}, sources = {}, selectedYear = 'all', fallback = '') {
-  const idwYears = extractIdwYears(sources);
-
-  if (selectedYear !== undefined && selectedYear !== null && selectedYear !== 'all') {
-    return idwYears.includes(String(selectedYear)) ? String(selectedYear) : '';
-  }
-
-  const metaPeriod = String(geospatial?.layers?.rainfall?.period ?? '').trim();
-  if (/^\d{4}$/.test(metaPeriod)) {
-    return metaPeriod;
-  }
-
-  if (idwYears.length > 0) {
-    return idwYears[idwYears.length - 1];
-  }
-
-  return fallback;
-}
-
-/**
- * Mengambil estimasi IDW untuk pasangan wilayah + tahun yang eksplisit.
- * Tidak pernah mengembalikan baris tahun lain sebagai pengganti.
- */
-export function findAreaEstimate(estimates = [], { tingkatWilayah = '', wilayah = '', tahun = '' } = {}) {
-  const targetLevel = String(tingkatWilayah || '').toUpperCase();
-  const targetRegion = normKey(wilayah);
-  const targetYear = String(tahun ?? '').trim();
-
-  if (!targetLevel || !targetRegion || !/^\d{4}$/.test(targetYear)) return null;
-
-  return (estimates ?? []).find((r) =>
-    String(r?.tingkat_wilayah || '').toUpperCase() === targetLevel
-    && normKey(r?.wilayah) === targetRegion
-    && String(r?.tahun) === targetYear
-  ) ?? null;
+  return String(sorted[sorted.length - 1]);
 }
 
 /**
@@ -268,54 +204,6 @@ export function extractPartialYearsFromRecords(records = [], analytics = {}) {
     if (statusMap.get(y) === 'PARTIAL') years.add(y);
   });
   return Array.from(years).sort((a, b) => Number(a) - Number(b));
-}
-
-/**
- * Jumlah stasiun valid yang benar-benar dipakai interpolasi IDW.
- * Sumber utama: metadata layer dari backend; fallback: baris estimasi area.
- */
-export function getIdwStationCount(geospatial = {}, sources = {}, fallback = null) {
-  const fromMeta = Number(geospatial?.layers?.rainfall?.stationCount);
-  if (Number.isInteger(fromMeta) && fromMeta > 0) return fromMeta;
-
-  const estimate = (sources?.areaRainfallEstimates ?? []).find((r) => {
-    const n = Number(r?.jumlah_lokasi_stasiun);
-    return Number.isInteger(n) && n > 0;
-  });
-  if (estimate) return Number(estimate.jumlah_lokasi_stasiun);
-
-  const stationCount = (sources?.stations ?? []).length;
-  if (stationCount > 0) return stationCount;
-
-  return fallback;
-}
-
-/**
- * Status ketersediaan layer peta IDW: tahun/status metadata harus cocok dengan berkas yang disajikan.
- */
-export function getIdwLayerAvailability(geospatial = {}) {
-  const layer = geospatial?.layers?.rainfall ?? {};
-  const period = String(layer?.period ?? '').trim();
-  const year = /^\d{4}$/.test(period) ? period : '';
-  const status = String(layer?.yearStatus ?? '').toUpperCase() === 'PARTIAL'
-    ? 'PARTIAL'
-    : (year ? 'FULL' : '');
-  const geojsonPeriodRaw = String(layer?.geojsonPeriod ?? '').trim();
-  const geojsonPeriod = /^\d{4}$/.test(geojsonPeriodRaw) ? geojsonPeriodRaw : '';
-  const hasFlag = layer?.available !== undefined && layer?.available !== null;
-  const available = hasFlag ? Boolean(layer.available) : Boolean(year);
-
-  return {
-    year,
-    status,
-    geojsonPeriod,
-    available,
-    reason: available
-      ? ''
-      : (year
-        ? `Berkas peta IDW tahun ${year} tidak tersedia atau tidak cocok. Nilai tahun lain tidak ditampilkan.`
-        : 'Data interpolasi IDW belum tersedia.')
-  };
 }
 
 /**

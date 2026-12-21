@@ -11,8 +11,6 @@ import assert from 'node:assert';
 import {
   resolveRainfallYearState,
   syncRainfallYearFromGlobal,
-  findAreaEstimate,
-  resolveIdwDisplayYear
 } from '../resources/js/utils/periodMetadata.js';
 
 console.log('══════════════════════════════════════════════════════════════════');
@@ -77,18 +75,14 @@ it('5. Perubahan filter global tidak memicu fallback diam-diam', () => {
   assert.strictEqual(state.isUnavailable, true);
 });
 
-it('6. Tidak ada regresi pada panel IDW hasil 5.3B1', () => {
-  const estimates = [
-    { tingkat_wilayah: 'KAPANEWON', wilayah: 'Bantul', tahun: '2025', curah_hujan_estimasi_mm: 2100 },
-    { tingkat_wilayah: 'KAPANEWON', wilayah: 'Bantul', tahun: '2026', curah_hujan_estimasi_mm: 2300 }
-  ];
-  const sources = { areaRainfallEstimates: estimates };
-
-  assert.strictEqual(resolveIdwDisplayYear({}, sources, '2025'), '2025');
-  assert.strictEqual(resolveIdwDisplayYear({}, sources, '2026'), '2026');
-  assert.strictEqual(resolveIdwDisplayYear({}, sources, '2027'), '');
-  assert.strictEqual(findAreaEstimate(estimates, { tingkatWilayah: 'KAPANEWON', wilayah: 'Bantul', tahun: '2026' }).curah_hujan_estimasi_mm, 2300);
+it('6. Tidak ada regresi pada pemilihan tahun resmi', () => {
+  const available = ['2021', '2022', '2025'];
+  const unavailable = resolveRainfallYearState('2026', available);
+  assert.strictEqual(unavailable.selected, '2026');
+  assert.strictEqual(unavailable.isUnavailable, true);
+  assert.strictEqual(resolveRainfallYearState('2025', available).isUnavailable, false);
 });
+
 
 console.log('\n══════════════════════════════════════════════════════════════════');
 console.log(`  HASIL PENGUJIAN YEAR STATE: ${passed} PASS, ${failed} FAIL`);

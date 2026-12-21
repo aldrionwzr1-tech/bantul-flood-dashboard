@@ -5,7 +5,7 @@ import PageHero from '../components/PageHero.vue';
 import UpdateNewsFeed from '../components/UpdateNewsFeed.vue';
 import { formatNumber, normKey } from '../utils/formatters.js';
 import { createDonutLabelsPlugin } from '../utils/chartDataLabels.js';
-import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIdwStationCount, getIdwYear, getIndicatorCount, getLatestYear, summarizeSettlementYear } from '../utils/periodMetadata.js';
+import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIndicatorCount, getLatestYear, summarizeSettlementYear } from '../utils/periodMetadata.js';
 import SourceMeta from '../components/SourceMeta.vue';
 import { createLineLabelsPlugin } from '../utils/chartDataLabels.js';
 import { getRiskCategory, getRiskColor } from '../utils/riskCalculators.js';
@@ -132,9 +132,6 @@ const settlementTrendPeriodRange = computed(() =>
   formatPeriodRange((analytics.value.settlement ?? []).map((r) => String(r.tahun)), 'Belum tersedia')
 );
 const latestSettlementYear = computed(() => getLatestYear(settlementYears.value, ''));
-const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
-const idwStationCount = computed(() => getIdwStationCount(geospatial.value, sources.value, null));
-const idwStationLabel = computed(() => idwStationCount.value ?? 'tidak tersedia');
 const indicatorCount = computed(() => getIndicatorCount(meta.value, sources.value, 22));
 const coverageSummary = computed(() => {
   const totalKalurahan = (geospatial.value.kalurahan?.features ?? []).length
@@ -427,12 +424,12 @@ onBeforeUnmount(() => {
         <article class="exec-stat-card">
           <span class="exec-stat-num">{{ coverageSummary.totalKalurahan }}</span>
           <span class="exec-stat-label">Kalurahan</span>
-          <span class="exec-stat-note">Wilayah administratif</span>
+          <span class="exec-stat-note">Unit administratif tingkat desa pada master wilayah</span>
         </article>
         <article class="exec-stat-card">
           <span class="exec-stat-num">{{ coverageSummary.totalKapanewon }}</span>
           <span class="exec-stat-label">Kapanewon</span>
-          <span class="exec-stat-note">Wilayah administratif</span>
+          <span class="exec-stat-note">Unit administratif tingkat kecamatan pada master wilayah</span>
         </article>
         <article class="exec-stat-card">
           <span class="exec-stat-num">{{ coverageSummary.mappedStations }}</span>
@@ -558,7 +555,7 @@ onBeforeUnmount(() => {
           <div class="exec-chart-box">
             <canvas id="exec-chart-rainfall" :aria-label="`Grafik rata-rata curah hujan tahunan periode ${rainfallPeriodRange}`"></canvas>
           </div>
-          <SourceMeta system="Satu Data Bantul (API resmi)" dataset="Rata-rata curah hujan tahunan" :period="rainfallPeriodRange" style="margin-top: 8px;" />
+          <SourceMeta system="Satu Data Bantul (API resmi)" dataset="Rata-rata observasi stasiun curah hujan" :period="rainfallPeriodRange" style="margin-top: 8px;" />
         </article>
       </div>
     </section>
@@ -587,7 +584,7 @@ onBeforeUnmount(() => {
           <span class="exec-number-badge">02</span>
           <h3 class="exec-h3">Pola Curah Hujan Tahunan</h3>
           <p class="exec-finding-fact">Tahun {{ annualRainfallSeries.peakYear }} mencatat rata-rata akumulasi tertinggi: {{ annualRainfallSeries.formattedPeak }}.</p>
-          <p class="exec-finding-text">Periode pengamatan {{ rainfallPeriodRange }} memiliki jumlah indikator valid yang berbeda antar-tahun, sehingga perbandingan antarperiode perlu dibaca hati-hati. Estimasi IDW adalah interpolasi spasial, bukan pengukuran langsung di setiap Kalurahan.</p>
+          <p class="exec-finding-text">Periode pengamatan {{ rainfallPeriodRange }} memiliki jumlah indikator valid yang berbeda antar-tahun, sehingga perbandingan antarperiode perlu dibaca hati-hati. Nilai curah hujan merupakan rata-rata observasi stasiun, bukan interpolasi area atau pengukuran langsung di setiap Kalurahan.</p>
           <span class="exec-finding-source">Sumber: Satu Data Bantul · analitik tahunan PostgreSQL</span>
         </article>
 
@@ -601,10 +598,10 @@ onBeforeUnmount(() => {
 
         <article class="exec-finding-card">
           <span class="exec-number-badge">04</span>
-          <h3 class="exec-h3">Keterpaduan Spasial &amp; IDW</h3>
-          <p class="exec-finding-fact">{{ coverageSummary.mappedStations }} titik stasiun spasial · estimasi IDW {{ idwYear || 'terbaru' }} memakai {{ idwStationLabel }} stasiun valid.</p>
+          <h3 class="exec-h3">Keterpaduan Spasial Stasiun</h3>
+          <p class="exec-finding-fact">{{ coverageSummary.mappedStations }} titik stasiun spasial WFS dari {{ indicatorCount }} indikator API tabular.</p>
           <p class="exec-finding-text">Penggabungan layer informasi membantu memahami keterkaitan curah hujan, wilayah administrasi, zona risiko, dan permukiman rawan secara lebih utuh. Sembilan titik spasial WFS tidak sama dengan {{ indicatorCount }} indikator API tabular.</p>
-          <span class="exec-finding-source">Sumber: WFS Geoportal + analisis IDW Power-2</span>
+          <span class="exec-finding-source">Sumber: WFS Geoportal Bantul · Satu Data Bantul</span>
         </article>
       </div>
     </section>

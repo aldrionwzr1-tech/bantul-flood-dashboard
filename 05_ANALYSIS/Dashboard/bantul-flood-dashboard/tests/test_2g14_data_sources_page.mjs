@@ -70,8 +70,36 @@ it('tiga bagian yang diminta tidak lagi dirender pada halaman Sumber Data', () =
 it('bagian Sumber Data yang wajib dipertahankan tetap ada', () => {
   assert.ok(source.includes('Status &amp; Kesegaran Sumber Data'));
   assert.ok(source.includes('Inventarisasi Sumber API'));
-  assert.ok(source.includes('Metadata, Periode, Satuan, dan Kelengkapan Data'));
   assert.ok(source.includes('dataSourceRows'));
+  assert.ok(source.includes('Alur Pemrosesan Data Aktual'));
+});
+
+it('bagian yang diminta dihapus tidak lagi ada', () => {
+  assert.ok(! source.includes('Metadata, Periode, Satuan, dan Kelengkapan Data'));
+  assert.ok(! source.includes('Pemisahan Dimensi Validasi &amp; Quality Gate'));
+});
+
+it('inventaris hanya memuat empat dataset utama', () => {
+  const inventory = source.slice(
+    source.indexOf('Inventarisasi Sumber API'),
+    source.indexOf('Status &amp; Kesegaran Sumber Data')
+  );
+
+  for (const label of [
+    'geonode:trisk_banjir',
+    'satu_data:curah_hujan_bulanan',
+    'stk_Luas_kwsn_permukiman',
+    'geonode:poshujan_pt_5k'
+  ]) {
+    assert.ok(inventory.includes(label), `Dataset hilang: ${label}`);
+  }
+  for (const removed of [
+    'dim_wilayah (Master Wilayah',
+    'Estimasi Spasial Curah Hujan IDW',
+    'integrated_risk_settlement_bridge'
+  ]) {
+    assert.ok(! inventory.includes(removed), `Dataset masih ada: ${removed}`);
+  }
 });
 
 it('grid dua kolom hanya tampil pada halaman Tentang', () => {

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageHero from '../components/PageHero.vue';
 import SourceMeta from '../components/SourceMeta.vue';
 import { MONTH_NAMES, formatNumber, normKey } from '../utils/formatters.js';
-import { extractPartialYearsFromRecords, extractPortalRainfallYears, extractRainfallYears, findAreaEstimate, formatPeriodRange, getAnnualYearStatusMap, getIdwYear, getIndicatorCount, getPeakAnnualRainfall, resolveIdwDisplayYear, resolveRainfallYearState, summarizePortalMonths, syncRainfallYearFromGlobal } from '../utils/periodMetadata.js';
+import { extractPartialYearsFromRecords, extractPortalRainfallYears, extractRainfallYears, formatPeriodRange, getAnnualYearStatusMap, getIndicatorCount, getPeakAnnualRainfall, resolveRainfallYearState, summarizePortalMonths, syncRainfallYearFromGlobal } from '../utils/periodMetadata.js';
 import { createBarLabelsPlugin, createLineLabelsPlugin } from '../utils/chartDataLabels.js';
 import { useDashboardData } from '../composables/useDashboardData.js';
 import { useDashboardFilters } from '../composables/useDashboardFilters.js';
@@ -108,16 +108,6 @@ function pickPeakYear(yearSums, yearCounts) {
   });
   return { peakY, peakMean, fromFullOnly: fullCandidates.length > 0 };
 }
-const idwYear = computed(() => getIdwYear(geospatial.value, sources.value, ''));
-const idwYearStatusLabel = computed(() => {
-  const status = String(geospatial.value?.layers?.rainfall?.yearStatus ?? '').toUpperCase();
-  return status === 'PARTIAL' ? 'PARTIAL' : (status === 'FULL' ? 'FULL' : '');
-});
-// Tahun IDW yang benar-benar ditampilkan: tahun lokal yang dipilih hanya dipakai jika
-// estimasinya tersedia; jika tidak, panel menampilkan empty-state (bukan tahun lain).
-const idwDisplayYear = computed(() =>
-  resolveIdwDisplayYear(geospatial.value, sources.value, selectedRainfallYear.value, idwYear.value)
-);
 const indicatorCount = computed(() => getIndicatorCount(meta.value, sources.value, 22));
 const portalRainfall = computed(() => sources.value.portalRainfall ?? null);
 const portalYears = computed(() => extractPortalRainfallYears(sources.value));
@@ -146,39 +136,6 @@ watch(selectedYear, (newVal) => {
   selectedRainfallYear.value = syncRainfallYearFromGlobal(newVal);
 });
 
-const idwEstimateInfo = computed(() => {
-  const estimates = sources.value.areaRainfallEstimates ?? [];
-  if (estimates.length === 0) return null;
-
-  if (rainfallFilterKalurahan.value !== 'all') {
-    const match = findAreaEstimate(estimates, {
-      tingkatWilayah: 'KALURAHAN',
-      wilayah: rainfallFilterKalurahan.value,
-      tahun: idwDisplayYear.value
-    });
-    if (match) {
-      return {
-        ...match,
-        scopeLabel: `Kalurahan ${match.wilayah}`,
-        tingkatLabel: 'Tingkat Kalurahan (75 Kalurahan)'
-      };
-    }
-  } else if (rainfallFilterKapanewon.value !== 'all') {
-    const match = findAreaEstimate(estimates, {
-      tingkatWilayah: 'KAPANEWON',
-      wilayah: rainfallFilterKapanewon.value,
-      tahun: idwDisplayYear.value
-    });
-    if (match) {
-      return {
-        ...match,
-        scopeLabel: `Kapanewon ${match.wilayah}`,
-        tingkatLabel: 'Tingkat Kapanewon (17 Kapanewon)'
-      };
-    }
-  }
-  return null;
-});
 
 function toggleCompareStation(stName) {
   const idx = comparedStations.value.indexOf(stName);
@@ -1010,59 +967,9 @@ onBeforeUnmount(() => {
     </div>
     <p style="margin: 6px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary);">
       Hubungan stasiun observasi fisik ke tingkat Kalurahan (<strong>{{ rainfallFilterKalurahan }}</strong>) belum tervalidasi secara resmi.
-      Tren pada grafik di bawah merupakan <strong>konteks observasi Kapanewon {{ rainfallAnalysisStats.parentKapanewon || rainfallFilterKapanewon }}</strong> dan <strong>bukan pengukuran langsung Kalurahan {{ rainfallFilterKalurahan }}</strong>, sementara estimasi spasial Kalurahan disajikan terpisah pada panel IDW {{ idwDisplayYear || 'terbaru' }}.
+      Tren pada grafik di bawah merupakan <strong>konteks observasi Kapanewon {{ rainfallAnalysisStats.parentKapanewon || rainfallFilterKapanewon }}</strong> dan <strong>bukan pengukuran langsung Kalurahan {{ rainfallFilterKalurahan }}</strong>.
     </p>
   </div>
-
-  <!-- Panel Terpisah: Estimasi Spasial IDW Power-2 (Tahun {{ idwDisplayYear || 'terbaru' }}) -->
-  <section
-    v-if="idwEstimateInfo"
-    class="card-container"
-    :aria-label="`Estimasi Spasial IDW Power-2 Tahun ${idwDisplayYear || 'terbaru'}`"
-    style="margin-bottom: 16px; padding: 16px 20px; border: 1px solid rgba(14, 165, 233, 0.35); background: rgba(14, 165, 233, 0.05);"
-  >
-    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px;">
-      <div>
-        <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: #0284C7;">
-          <CloudRain :size="17" />
-          <span>Estimasi Spasial IDW Power-2 &middot; {{ idwEstimateInfo.scopeLabel }} (Tahun {{ idwEstimateInfo.tahun }})</span>
-        </div>
-        <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline;">
-          <div>
-            <span style="font-size: 22px; font-weight: 800; color: var(--text-primary);">{{ formatNumber(idwEstimateInfo.curah_hujan_estimasi_mm, 2) }}</span>
-            <span style="font-size: 13px; font-weight: 600; color: var(--text-muted); margin-left: 4px;">mm/tahun</span>
-          </div>
-          <div style="font-size: 12px; color: var(--text-secondary);">
-            Jarak Stasiun Terdekat: <strong>{{ formatNumber(idwEstimateInfo.jarak_stasiun_terdekat_km, 2) }} km</strong>
-            &middot; Stasiun Pengamat: <strong>{{ idwEstimateInfo.jumlah_lokasi_stasiun }} Titik</strong>
-            &middot; Cakupan: <strong>{{ idwEstimateInfo.tingkatLabel }}</strong>
-          </div>
-        </div>
-      </div>
-      <span style="font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; background: rgba(245, 158, 11, 0.14); color: #B45309; border: 1px solid rgba(245, 158, 11, 0.35);">
-        ESTIMASI SPASIAL TAHUN {{ idwDisplayYear || 'TERBARU' }}
-      </span>
-    </div>
-    <p style="margin: 8px 0 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
-      <strong>Keterangan Metodologis:</strong> Nilai di atas adalah <em>Estimasi Spasial IDW Power-2</em> untuk tahun <strong>{{ idwDisplayYear || 'terbaru' }}</strong> (bukan tren historis {{ rainfallPeriodRange }}) dan <strong>bukan pengukuran langsung atau data observasi resmi pada setiap wilayah</strong>.
-      <br />
-      <strong>Kelayakan interpolasi IDW:</strong> {{ idwYearStatusLabel || 'tidak tersedia' }}. Status ini terpisah dari kelengkapan statistik tahunan (FULL/PARTIAL) pada filter tahun di atas.
-    </p>
-  </section>
-  <section
-    v-else-if="rainfallFilterKalurahan !== 'all' || rainfallFilterKapanewon !== 'all'"
-    class="card-container"
-    style="margin-bottom: 16px; padding: 16px 20px; border: 1px dashed rgba(100, 116, 139, 0.45); background: rgba(100, 116, 139, 0.05);"
-  >
-    <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--text-secondary);">
-      <CloudRain :size="17" />
-      <span>Estimasi Spasial IDW Belum Tersedia</span>
-    </div>
-    <p style="margin: 8px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.55;">
-      Tidak ada estimasi IDW untuk tahun <strong>{{ idwDisplayYear || idwYear || 'terbaru' }}</strong> pada wilayah terpilih.
-      Nilai dari tahun lain tidak ditampilkan sebagai pengganti.
-    </p>
-  </section>
 
   <!-- Panel pelengkap Portal HTML (selalu PARTIAL; bukan API resmi) -->
   <section
@@ -1077,7 +984,7 @@ onBeforeUnmount(() => {
           <span>Data Portal HTML {{ portalYear }}</span>
         </div>
         <p style="margin: 6px 0 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
-          Sumber: halaman statistik Satu Data Bantul. <strong>Bukan API resmi</strong>; tidak dipakai untuk statistik tahunan resmi maupun perhitungan IDW.
+          Sumber: halaman statistik Satu Data Bantul. <strong>Bukan API resmi</strong>; tidak dipakai untuk statistik tahunan resmi.
         </p>
       </div>
       <div style="display: flex; gap: 6px; flex-wrap: wrap;">

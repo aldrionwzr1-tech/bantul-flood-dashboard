@@ -6,7 +6,6 @@ use App\Jobs\UpdateDataJob;
 use App\Models\UpdateNews;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
-use App\Services\RainfallInterpolationService;
 use App\Services\WfsSyncService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -83,14 +82,8 @@ class UpdateDataJobNewsTest extends TestCase
         ]);
         $wfs->shouldReceive('releaseLock')->once();
 
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldReceive('generateInterpolation')->once()->andReturnUsing(function () use ($target) {
-            DB::table('fact_curah_hujan_interpolasi')->where('id', $target->id)->update(['curah_hujan_estimasi_mm' => 999.99]);
 
-            return ['success' => true, 'year' => 2025];
-        });
-
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $this->assertSame(1, UpdateNews::count());
         $news = UpdateNews::first();
@@ -99,9 +92,8 @@ class UpdateDataJobNewsTest extends TestCase
         $this->assertSame(3, $news->details['wfs']['total']);
         $this->assertArrayHasKey('permukiman_kalurahan', $news->details['wfs']['layers']);
         $this->assertArrayNotHasKey('trisk_banjir', $news->details['wfs']['layers']);
-        $this->assertTrue($news->idw_changed);
-        $this->assertSame(1, $news->details['idw']['baris_berubah']);
-        $this->assertSame(2025, $news->details['idw']['tahun']);
+        $this->assertFalse($news->idw_changed);
+        $this->assertArrayNotHasKey('idw', $news->details);
     }
 
     public function test_job_does_not_publish_without_verified_changes(): void
@@ -124,10 +116,8 @@ class UpdateDataJobNewsTest extends TestCase
         ]);
         $wfs->shouldReceive('releaseLock')->once();
 
-        $idw = Mockery::mock(RainfallInterpolationService::class);
-        $idw->shouldReceive('generateInterpolation')->once()->andReturn(['success' => true, 'year' => 2025]);
 
-        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $idw, $this->cycleService);
+        (new UpdateDataJob($cycleId, ['rainfall', 'wfs']))->handle($rainfall, $wfs, $this->cycleService);
 
         $this->assertSame(0, UpdateNews::count());
     }

@@ -233,8 +233,8 @@ const regionInsightData = computed(() => {
           ? `Rata-rata observasi stasiun TAHUNAN resmi, bukan interpolasi area.`
           : 'Data estimasi curah hujan tidak tersedia untuk tahun ini.',
         alasan: rainAvailable
-          ? `${rainRows.length} Kapanewon memiliki estimasi pada ${rainYear}.`
-          : `Tidak ada estimasi pada ${rainYear || 'tahun terpilih'}.`,
+          ? `${rainObs?.stations ?? 0} Kapanewon memiliki observasi stasiun (${rainObs?.count ?? 0} nilai) pada ${rainYear}.`
+          : `Tidak ada observasi stasiun pada ${rainYear || 'tahun terpilih'}.`,
         tahun: rainYear || 'Belum tersedia',
         sumber: 'Satu Data Bantul (REST API resmi) - observasi stasiun',
         satuan: 'mm/tahun',

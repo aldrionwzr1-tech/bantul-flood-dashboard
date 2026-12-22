@@ -864,8 +864,9 @@ onBeforeUnmount(() => {
 .exec-stat-note { font-size: 11px; color: var(--text-muted); }
 
 .exec-number-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 24px; padding: 0 7px; border-radius: 8px; background: rgba(37, 99, 235, .12); color: #1D4ED8; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
-.exec-focus-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.exec-focus-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border-subtle); background: var(--bg-card); box-shadow: 0 6px 18px rgba(15, 23, 42, .05); min-width: 0; }
+.exec-focus-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.exec-focus-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border-subtle); background: var(--bg-card); box-shadow: 0 6px 18px rgba(15, 23, 42, .05); width: 100%; min-width: 0; }
+.exec-focus-card > .module-link-btn { margin-top: auto; }
 .exec-focus-card--risk { border-top: 4px solid #E53935; }
 .exec-focus-card--rain { border-top: 4px solid #2563EB; }
 .exec-focus-card--settlement { border-top: 4px solid #8B5CF6; }

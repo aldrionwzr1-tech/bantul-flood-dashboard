@@ -20,6 +20,13 @@ const layerGeoJsonCache = {};
 // Map promise aktif untuk mencegah race-condition atau request duplikat in-flight
 const inFlightLayerPromises = {};
 
+// Cache untuk layer observasi curah hujan per Kalurahan (agregasi multi-tahun).
+// Dataset tunggal: tidak ada key tahun karena layer tidak memiliki filter tahun.
+let rainfallKalurahanCache = null;
+let inFlightRainfallKalurahan = null;
+let rainfallKalurahanMetaCache = null;
+let inFlightRainfallKalurahanMeta = null;
+
 /**
  * Mengambil payload data analitik agregat dari /api/dashboard.
  * Dilengkapi mekanisme retry dan linear backoff.
@@ -151,6 +158,77 @@ export function clearGeospatialCache(layerKey = null) {
  */
 export function getGeospatialCache(layerKey) {
   return layerGeoJsonCache[layerKey];
+}
+
+/**
+ * Mengambil GeoJSON peta curah hujan per Kalurahan (agregasi multi-tahun).
+ * Dataset tunggal tanpa parameter tahun; respons yang dibatalkan tidak disimpan.
+ *
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<Object>}
+ */
+export async function fetchRainfallKalurahan({ signal } = {}) {
+  if (rainfallKalurahanCache) {
+    return rainfallKalurahanCache;
+  }
+  if (inFlightRainfallKalurahan) {
+    return inFlightRainfallKalurahan;
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await fetch('/api/analytics/rainfall-kalurahan', { signal });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (!signal?.aborted) {
+        rainfallKalurahanCache = data;
+      }
+      return data;
+    } finally {
+      inFlightRainfallKalurahan = null;
+    }
+  })();
+
+  inFlightRainfallKalurahan = promise;
+  return promise;
+}
+
+/**
+ * Mengambil metadata layer curah hujan per Kalurahan (tahun, cakupan, stasiun).
+ */
+export async function fetchRainfallKalurahanMeta() {
+  if (rainfallKalurahanMetaCache) {
+    return rainfallKalurahanMetaCache;
+  }
+  if (inFlightRainfallKalurahanMeta) {
+    return inFlightRainfallKalurahanMeta;
+  }
+
+  inFlightRainfallKalurahanMeta = (async () => {
+    try {
+      const res = await fetch('/api/analytics/rainfall-kalurahan/meta');
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      rainfallKalurahanMetaCache = data;
+      return data;
+    } finally {
+      inFlightRainfallKalurahanMeta = null;
+    }
+  })();
+
+  return inFlightRainfallKalurahanMeta;
+}
+
+/**
+ * Membersihkan cache layer curah hujan per Kalurahan.
+ */
+export function clearRainfallKalurahanCache() {
+  rainfallKalurahanCache = null;
+  rainfallKalurahanMetaCache = null;
 }
 
 /**

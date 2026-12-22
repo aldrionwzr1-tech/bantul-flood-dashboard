@@ -76,16 +76,16 @@ it('label dan nilai TRISK tetap tampil', () => {
   assert.ok(source.includes('{{ regionInsightData.skorTriskVal }}'));
 });
 
-it('format ringkas: prefiks TRISK dan kelas hanya untuk nilai numerik', () => {
-  assert.ok(source.includes('<template v-if="isNumericTrisk">TRISK </template>'));
-  assert.ok(source.includes('const isNumericTrisk = computed('));
+it('format ringkas: nilai TRISK tanpa prefiks, label tetap ada', () => {
+  assert.ok(! source.includes('<template v-if="isNumericTrisk">TRISK </template>'));
+  assert.ok(! source.includes('const isNumericTrisk = computed('));
+  assert.ok(! source.includes('`TRISK ${triskVal}`'));
+  assert.ok(source.includes('<span class="kpi-box-label">Skor TRISK</span>'));
   assert.ok(source.includes('const hasNumericScore = computed('));
   assert.ok(source.includes('<span v-if="hasNumericScore" class="kpi-box-class">Kelas '));
 
-  const numeric = /^\d+([.,]\d+)?$/;
-  assert.ok(numeric.test('6'));
-  assert.ok(! numeric.test('Data tidak tersedia'));
-  assert.ok(! numeric.test('Agregasi'));
+  // Format rentang dipertahankan apa adanya.
+  assert.ok(source.includes('`${rawTriskNum} (rentang ${uniqueTrisk.join(\'–\')})`'));
 });
 
 it('layout KPI lama tidak dipakai lagi', () => {

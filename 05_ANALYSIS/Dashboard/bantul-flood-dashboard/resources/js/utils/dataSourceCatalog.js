@@ -11,6 +11,7 @@ export const SOURCE_SYSTEMS = {
 };
 
 export const MAP_LAYER_SOURCES = {
+  hujan_kalurahan: { system: SOURCE_SYSTEMS.SATU_DATA, dataset: 'Observasi curah hujan stasiun per Kalurahan' },
   risk: { system: SOURCE_SYSTEMS.WFS, dataset: 'geonode:trisk_banjir' },
   settlement: { system: SOURCE_SYSTEMS.WFS, dataset: 'Permukiman rawan per Kalurahan' },
   stations: { system: SOURCE_SYSTEMS.WFS, dataset: 'geonode:poshujan_pt_5k' }

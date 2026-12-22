@@ -4,6 +4,7 @@
  */
 
 export const LAYER_SOURCE_NAMES = {
+  hujan_kalurahan: ['Satu Data Bantul - Curah Hujan', 'WFS Geoportal - Stasiun Hujan Spasial'],
   risk: ['WFS Geoportal - Risiko Banjir'],
   settlement: ['WFS Geoportal - Permukiman Rawan'],
   stations: ['WFS Geoportal - Stasiun Hujan Spasial']

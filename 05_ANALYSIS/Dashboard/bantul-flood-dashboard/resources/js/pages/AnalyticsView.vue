@@ -805,7 +805,7 @@ const regionInsightData = computed(() => {
     indikatorRisiko: {
       title: 'Fokus Indikator Risiko Banjir',
       namaIndikator: 'TRISK (Total Risiko Banjir)',
-      nilaiAktual: hasRiskData ? `TRISK ${triskVal}` : '—',
+      nilaiAktual: hasRiskData ? triskVal : '—',
       skor: hasRiskData ? `Kelas ${skorTriskVal}` : '—',
       makna: hasRiskData
         ? `TRISK adalah indeks komposit risiko banjir berbasis penjumlahan faktor tata air dan kerentanan lingkungan (TRISK = ta_ban + iker_ban). Kategori ${kategoriRisiko} mengacu pada ambang batas skor yang ditetapkan BPBD.`
@@ -902,7 +902,6 @@ const regionInsightData = computed(() => {
   };
 });
 
-const isNumericTrisk = computed(() => /^\d+([.,]\d+)?$/.test(String(regionInsightData.value.triskVal ?? '')));
 const hasNumericScore = computed(() => /^\d+$/.test(String(regionInsightData.value.skorTriskVal ?? '')));
 
 const narrativeFacts = computed(() => splitNarrativeItems(regionInsightData.value.faktaData));
@@ -1265,7 +1264,7 @@ function onSelectIntegratedRow(item) {
       <div class="insight-kpi-box">
         <div class="kpi-box-row">
           <span class="kpi-box-label">Skor TRISK</span>
-          <span class="kpi-box-num"><template v-if="isNumericTrisk">TRISK </template>{{ regionInsightData.triskVal }}</span>
+          <span class="kpi-box-num">{{ regionInsightData.triskVal }}</span>
         </div>
         <div class="kpi-box-row">
           <span class="kpi-box-label">Kategori Risiko</span>

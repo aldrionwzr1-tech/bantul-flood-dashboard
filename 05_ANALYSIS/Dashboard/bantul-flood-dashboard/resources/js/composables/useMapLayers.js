@@ -6,9 +6,10 @@ import { summarizeLayerSources } from '../utils/layerSourceMetadata.js';
 
 // Module-scoped singleton state
 const activeLayers = ref({
-  risk: true,       // Layer 1: Risiko Banjir (WFS geonode:trisk_banjir)
-  settlement: false,// Layer 2: Permukiman Rawan Banjir (WFS statistik)
-  stations: true,   // Layer 3: Stasiun/Pos Hujan (WFS geonode:poshujan_pt_5k)
+  hujan_kalurahan: false, // Layer 1: Observasi curah hujan stasiun per Kalurahan (API analytics)
+  risk: true,       // Layer 2: Risiko Banjir (WFS geonode:trisk_banjir)
+  settlement: false,// Layer 3: Permukiman Rawan Banjir (WFS statistik)
+  stations: true,   // Layer 4: Stasiun/Pos Hujan (WFS geonode:poshujan_pt_5k)
 });
 
 const showLayerMetadataModal = ref(false);
@@ -21,6 +22,7 @@ export function useMapLayers() {
 
   function getEffectiveLayerVisibility() {
     return {
+      hujan_kalurahan: Boolean(activeLayers.value.hujan_kalurahan),
       risk: Boolean(activeLayers.value.risk || selectedAnalysisType.value === 'risk'),
       settlement: Boolean(activeLayers.value.settlement || selectedAnalysisType.value === 'settlement'),
       stations: Boolean(activeLayers.value.stations || selectedAnalysisType.value === 'stations')
@@ -46,6 +48,28 @@ export function useMapLayers() {
   const layerMetadataList = computed(() => {
     const geoLayers = geospatial.value?.layers || {};
     const defs = [
+      {
+        key: 'hujan_kalurahan',
+        number: 'Layer 1',
+        title: 'Curah Hujan per Kalurahan',
+        shortName: 'Curah Hujan Kalurahan',
+        fullName: 'Observasi Curah Hujan Stasiun per Kalurahan (75 Poligon)',
+        source: 'Satu Data Bantul + WFS Geoportal Bantul',
+        typeName: 'dim_kalurahan + fact_curah_hujan',
+        featureCount: 75,
+        status: 'API_PRIMARY',
+        statusLabel: 'Observasi Resmi',
+        dataCategory: 'Observasi Stasiun Curah Hujan',
+        period: '2021–2025 (multi-tahun)',
+        dataFormat: 'Vector (GeoJSON)',
+        crs: 'EPSG:4326',
+        geometryType: 'MultiPolygon',
+        unit: 'Milimeter (mm/tahun)',
+        method: 'Stasiun di dalam poligon Kalurahan (ST_Contains); tanpa interpolasi',
+        lastUpdated: null,
+        themeColor: '#2563EB',
+        description: 'Nilai curah hujan tahunan dari stasiun yang berada di dalam poligon Kalurahan; Kalurahan tanpa stasiun berstatus NO_DATA.',
+      },
       {
         key: 'risk',
         number: 'Layer 2',
@@ -189,7 +213,12 @@ export function useMapLayers() {
   function syncLayersWithMap(mainMap, layerGroups = {}) {
     if (!mainMap) return;
     const eff = getEffectiveLayerVisibility();
-    const { risk, settlement, stations } = layerGroups;
+    const { hujan_kalurahan, risk, settlement, stations } = layerGroups;
+
+    if (hujan_kalurahan) {
+      if (eff.hujan_kalurahan && !mainMap.hasLayer(hujan_kalurahan)) mainMap.addLayer(hujan_kalurahan);
+      else if (!eff.hujan_kalurahan && mainMap.hasLayer(hujan_kalurahan)) mainMap.removeLayer(hujan_kalurahan);
+    }
 
     if (risk) {
       if (eff.risk && !mainMap.hasLayer(risk)) mainMap.addLayer(risk);

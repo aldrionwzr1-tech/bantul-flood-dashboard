@@ -43,17 +43,18 @@ it('selector tahun global mengabaikan areaRainfallEstimates', () => {
   assert.ok(! years.includes('2099'), 'Tahun IDW tidak boleh masuk selector.');
 });
 
-it('katalog layer hanya memuat tiga layer resmi', () => {
-  assert.deepStrictEqual(Object.keys(MAP_LAYER_SOURCES).sort(), ['risk', 'settlement', 'stations']);
-  assert.deepStrictEqual(Object.keys(LAYER_SOURCE_NAMES).sort(), ['risk', 'settlement', 'stations']);
+it('katalog layer memuat layer resmi termasuk observasi curah hujan Kalurahan', () => {
+  assert.deepStrictEqual(Object.keys(MAP_LAYER_SOURCES).sort(), ['hujan_kalurahan', 'risk', 'settlement', 'stations']);
+  assert.deepStrictEqual(Object.keys(LAYER_SOURCE_NAMES).sort(), ['hujan_kalurahan', 'risk', 'settlement', 'stations']);
   assert.ok(MAP_LAYER_SOURCES.stations, 'Layer stasiun hujan harus dipertahankan.');
+  assert.ok(MAP_LAYER_SOURCES.hujan_kalurahan, 'Layer observasi curah hujan Kalurahan harus terdaftar.');
 });
 
-it('composable peta tidak lagi memuat layer hujan IDW', () => {
+it('composable peta tidak memuat layer hujan IDW', () => {
   const source = read('../resources/js/composables/useMapLayers.js');
   assert.deepStrictEqual(source.match(/\bidw|IDW/gi) ?? [], []);
-  assert.ok(! source.includes('rainfall'));
-  assert.strictEqual((source.match(/key: '[a-z]+'/g) ?? []).length, 3);
+  assert.ok(! /areaRainfallEstimates|getIdw|resolveIdwDisplayYear/.test(source));
+  assert.strictEqual((source.match(/key: '[a-z_]+'/g) ?? []).length, 4);
 });
 
 const productionFiles = [

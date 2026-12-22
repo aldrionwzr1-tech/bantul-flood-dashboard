@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet';
 import PageHero from '../components/PageHero.vue';
 import { MONTH_NAMES, normKey, formatNumber } from '../utils/formatters.js';
+import { fetchRainfallKalurahan, fetchRainfallKalurahanMeta } from '../services/dashboardApi.js';
 import { extractRainfallYears, extractSettlementYears, formatPeriodRange, getIndicatorCount, getLatestYear } from '../utils/periodMetadata.js';
 import { computeStackTotals, resolveStackedLabelMode } from '../utils/chartMath.js';
 import { createBarLabelsPlugin, createLineLabelsPlugin } from '../utils/chartDataLabels.js';
@@ -140,6 +141,18 @@ let mainMap = null;
 let riskLayerGroup = null;
 let settlementLayerGroup = null;
 let stationLayerGroup = null;
+let rainfallKalurahanLayerGroup = null;
+let rainfallKalurahanAbort = null;
+
+const RAINFALL_SCALE_MAX_MM = 3500;
+const RAINFALL_COLOR_LOW = [219, 234, 254];
+const RAINFALL_COLOR_HIGH = [30, 64, 175];
+const RAINFALL_NO_DATA_COLOR = '#CBD5E1';
+
+const rainfallKalurahanData = ref(null);
+const rainfallKalurahanMeta = ref(null);
+const rainfallKalurahanLoading = ref(false);
+const rainfallKalurahanError = ref(null);
 let mapResizeObserver = null;
 let unsubscribeFilter = null;
 
@@ -501,15 +514,18 @@ const top10KalurahanList = computed(() => {
 // LEAFLET MAP IMPLEMENTATION — 4 LAYER INDEPENDEN (BERANDA)
 // -----------------------------------------------------------------------------
 function toggleLayer(key) {
-  mapToggleLayer(key, () => syncLayersVisibility());
+  mapToggleLayer(key);
+  afterLayerStateChange();
 }
 
 function focusOnlyLayer(key) {
-  mapFocusOnlyLayer(key, () => syncLayersVisibility());
+  mapFocusOnlyLayer(key);
+  afterLayerStateChange();
 }
 
 function toggleAllLayers(state = true) {
-  mapToggleAllLayers(state, () => syncLayersVisibility());
+  mapToggleAllLayers(state);
+  afterLayerStateChange();
 }
 
 const homeLayerMetadataList = computed(() => layerMetadataList.value.filter(l => l.key !== 'rainfall'));
@@ -519,10 +535,145 @@ const layerSourceShort = (key) => MAP_LAYER_SOURCES[key]?.system ?? '';
 
 function syncLayersVisibility() {
   syncLayersWithMap(mainMap, {
+    hujan_kalurahan: rainfallKalurahanLayerGroup,
     risk: riskLayerGroup,
     settlement: settlementLayerGroup,
     stations: stationLayerGroup
   });
+}
+
+// -----------------------------------------------------------------------------
+// LAYER CURAH HUJAN PER KALURAHAN (observasi stasiun resmi, tanpa interpolasi)
+// -----------------------------------------------------------------------------
+function rainfallKalurahanColor(value) {
+  const ratio = Math.max(0, Math.min(Number(value) / RAINFALL_SCALE_MAX_MM, 1));
+  const rgb = RAINFALL_COLOR_LOW.map((channel, index) =>
+    Math.round(channel + (RAINFALL_COLOR_HIGH[index] - channel) * ratio)
+  );
+  return `rgb(${rgb.join(', ')})`;
+}
+
+function rainfallKalurahanStyle(properties = {}) {
+  const hasValue = properties.curah_hujan_mm !== null && properties.curah_hujan_mm !== undefined;
+  const isObserved = properties.status === 'OBSERVED';
+
+  return {
+    color: isObserved ? '#1D4ED8' : (hasValue ? '#3B82F6' : '#94A3B8'),
+    weight: isObserved ? 1.6 : 1.0,
+    opacity: 0.9,
+    fillColor: hasValue ? rainfallKalurahanColor(properties.curah_hujan_mm) : RAINFALL_NO_DATA_COLOR,
+    fillOpacity: hasValue ? (isObserved ? 0.65 : 0.45) : 0.35,
+    dashArray: isObserved ? null : (hasValue ? '5 3' : '3 3')
+  };
+}
+
+function rainfallStatusLabel(status) {
+  if (status === 'OBSERVED') return 'Observasi langsung';
+  if (status === 'KAPANEWON_CONTEXT') return 'Konteks Kapanewon';
+
+  return 'Tidak ada data';
+}
+
+function rainfallKalurahanPopupHtml(properties) {
+  const hasValue = properties.curah_hujan_mm !== null && properties.curah_hujan_mm !== undefined;
+  const nilai = hasValue ? `${formatNumber(properties.curah_hujan_mm, 1)} mm/tahun` : 'Tidak tersedia';
+  const stasiun = (properties.stasiun ?? []).join(', ') || '-';
+  const minMax = properties.curah_hujan_min_mm !== null && properties.curah_hujan_max_mm !== null
+    ? `${formatNumber(properties.curah_hujan_min_mm, 1)} – ${formatNumber(properties.curah_hujan_max_mm, 1)} mm`
+    : '-';
+  const catatan = properties.status === 'OBSERVED'
+    ? 'Observasi langsung dari stasiun di dalam poligon Kalurahan. Nilai tidak mewakili rata-rata seluruh wilayah Kalurahan.'
+    : properties.status === 'KAPANEWON_CONTEXT'
+      ? 'Nilai konteks Kapanewon induk berdasarkan rata-rata observasi stasiun yang tersedia. Nilai ini bukan pengukuran langsung Kalurahan.'
+      : 'Tidak ada observasi valid untuk Kalurahan ini pada periode tersedia.';
+
+  return `
+    <div class="custom-popup-content">
+      <div class="popup-title">${properties.nama_kalurahan}</div>
+      <div class="popup-row"><span>Kapanewon:</span> <strong>${properties.nama_kapanewon}</strong></div>
+      <div class="popup-row"><span>Curah hujan:</span> <strong>${nilai}</strong></div>
+      <div class="popup-row"><span>Status sumber nilai:</span> <strong>${rainfallStatusLabel(properties.status)}</strong></div>
+      <div class="popup-row"><span>Periode data:</span> <strong>${properties.periode || '-'}</strong></div>
+      <div class="popup-row"><span>Tahun valid:</span> <strong>${properties.jumlah_tahun_valid ?? 0}</strong></div>
+      <div class="popup-row"><span>Jumlah stasiun:</span> <strong>${properties.jumlah_stasiun ?? 0}</strong></div>
+      <div class="popup-row"><span>Stasiun:</span> <strong>${stasiun}</strong></div>
+      <div class="popup-row"><span>Rentang nilai:</span> <strong>${minMax}</strong></div>
+      <div class="popup-row"><span>Sumber:</span> <strong>${properties.sumber}</strong></div>
+      <div class="popup-note">${catatan}</div>
+    </div>
+  `;
+}
+
+function renderRainfallKalurahanLayer(data) {
+  if (!mainMap) return;
+
+  if (rainfallKalurahanLayerGroup) {
+    rainfallKalurahanLayerGroup.remove();
+    rainfallKalurahanLayerGroup = null;
+  }
+  if (!data?.features?.length) return;
+
+  rainfallKalurahanLayerGroup = L.geoJSON(data, {
+    pane: 'hujanPane',
+    style: (feature) => rainfallKalurahanStyle(feature.properties ?? {}),
+    onEachFeature: (feature, layer) => {
+      const properties = feature.properties ?? {};
+      const nilai = properties.curah_hujan_mm !== null && properties.curah_hujan_mm !== undefined
+        ? `${formatNumber(properties.curah_hujan_mm, 1)} mm/tahun`
+        : 'NO_DATA';
+      const suffix = properties.status === 'KAPANEWON_CONTEXT' ? ' (konteks Kapanewon)' : '';
+      layer.bindTooltip(`${properties.nama_kalurahan} — ${nilai}${suffix}`, { sticky: true });
+      layer.bindPopup(rainfallKalurahanPopupHtml(properties));
+    }
+  });
+
+  syncLayersVisibility();
+  // Tetap di bawah layer lain meskipun ditambahkan belakangan.
+  rainfallKalurahanLayerGroup.bringToBack();
+}
+
+async function loadRainfallKalurahanLayer() {
+  if (!effectiveLayers.value.hujan_kalurahan) return;
+
+  if (rainfallKalurahanLayerGroup && rainfallKalurahanData.value) {
+    syncLayersVisibility();
+    return;
+  }
+
+  rainfallKalurahanAbort?.abort();
+  const controller = new AbortController();
+  rainfallKalurahanAbort = controller;
+  rainfallKalurahanLoading.value = true;
+  rainfallKalurahanError.value = null;
+
+  try {
+    if (!rainfallKalurahanMeta.value) {
+      rainfallKalurahanMeta.value = await fetchRainfallKalurahanMeta();
+    }
+    const data = await fetchRainfallKalurahan({ signal: controller.signal });
+    if (controller.signal.aborted) return;
+    rainfallKalurahanData.value = data;
+    renderRainfallKalurahanLayer(data);
+  } catch (err) {
+    if (err?.name === 'AbortError' || controller.signal.aborted) return;
+    rainfallKalurahanError.value = `Gagal memuat curah hujan Kalurahan: ${err?.message || 'Error'}`;
+  } finally {
+    if (rainfallKalurahanAbort === controller) {
+      rainfallKalurahanAbort = null;
+      rainfallKalurahanLoading.value = false;
+    }
+  }
+}
+
+function afterLayerStateChange() {
+  if (effectiveLayers.value.hujan_kalurahan) {
+    loadRainfallKalurahanLayer();
+  } else {
+    rainfallKalurahanAbort?.abort();
+    rainfallKalurahanAbort = null;
+    rainfallKalurahanLoading.value = false;
+  }
+  syncLayersVisibility();
 }
 
 function destroyMainMap() {
@@ -530,6 +681,10 @@ function destroyMainMap() {
     mapResizeObserver.disconnect();
     mapResizeObserver = null;
   }
+  rainfallKalurahanAbort?.abort();
+  rainfallKalurahanAbort = null;
+  rainfallKalurahanLoading.value = false;
+  if (rainfallKalurahanLayerGroup) { rainfallKalurahanLayerGroup.remove(); rainfallKalurahanLayerGroup = null; }
   if (riskLayerGroup) { riskLayerGroup.remove(); riskLayerGroup = null; }
   if (settlementLayerGroup) { settlementLayerGroup.remove(); settlementLayerGroup = null; }
   if (stationLayerGroup) { stationLayerGroup.remove(); stationLayerGroup = null; }
@@ -554,6 +709,12 @@ async function renderMap() {
       scrollWheelZoom: false,
       zoomControl: false
     }).setView([-7.91, 110.36], 11);
+
+    // Pane khusus agar poligon curah hujan selalu di bawah layer lain.
+    if (!mainMap.getPane('hujanPane')) {
+      const hujanPane = mainMap.createPane('hujanPane');
+      hujanPane.style.zIndex = '390';
+    }
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 18,
@@ -695,6 +856,10 @@ async function renderMap() {
     syncLayersVisibility();
     updateRiskMapLayer();
     updateStationMapLayer();
+
+    if (effectiveLayers.value.hujan_kalurahan) {
+      loadRainfallKalurahanLayer();
+    }
 
     setTimeout(() => {
       mainMap?.invalidateSize();
@@ -2072,6 +2237,19 @@ onBeforeUnmount(() => {
             {{ layer.statusLabel }}
           </span>
         </div>
+        <div v-if="layer.key === 'hujan_kalurahan'" class="layer-status-row">
+          <span v-if="rainfallKalurahanLoading" class="layer-meta-badge">Memuat...</span>
+          <span v-else-if="rainfallKalurahanData" class="layer-meta-badge">
+            {{ rainfallKalurahanData.meta.kalurahan_observed }} langsung · {{ rainfallKalurahanData.meta.kalurahan_kapanewon_context }} konteks · {{ rainfallKalurahanData.meta.kalurahan_no_data }} NO_DATA
+          </span>
+          <span class="layer-meta-badge">Multi-tahun {{ rainfallKalurahanMeta?.periode_multi_tahun || '2021–2025' }}</span>
+          <button v-if="rainfallKalurahanError" type="button" class="btn-retry-sm" @click="loadRainfallKalurahanLayer()">
+            Coba lagi
+          </button>
+        </div>
+        <p v-if="layer.key === 'hujan_kalurahan' && rainfallKalurahanError" class="layer-status-error">
+          {{ rainfallKalurahanError }}
+        </p>
       </div>
     </div>
 
@@ -2103,6 +2281,18 @@ onBeforeUnmount(() => {
       <!-- Legenda Dinamis Mengikuti Layer yang Aktif -->
       <div class="map-floating-legend" v-if="hasActiveLayers">
         <span class="legend-title">Legenda Layer Aktif</span>
+
+        <!-- Legenda Layer 1: Curah Hujan per Kalurahan (multi-tahun) -->
+        <div v-if="effectiveLayers.hujan_kalurahan" class="legend-group">
+          <span class="legend-group-title">Curah Hujan per Kalurahan (mm/tahun)</span>
+          <div class="legend-items-row">
+            <span class="legend-item"><span class="legend-gradient" aria-hidden="true"></span> Nilai curah hujan</span>
+            <span class="legend-item"><span class="legend-line legend-line--observed" aria-hidden="true"></span> Observasi langsung</span>
+            <span class="legend-item"><span class="legend-line legend-line--context" aria-hidden="true"></span> Konteks Kapanewon</span>
+            <span class="legend-item"><span class="legend-dot" style="background: #CBD5E1"></span> Tidak ada data</span>
+          </div>
+          <span class="legend-note">Rata-rata multi-tahun 2021–2025. Nilai konteks Kapanewon bukan pengukuran langsung Kalurahan.</span>
+        </div>
 
         <!-- Legenda Layer 2: Risiko Banjir -->
         <div v-if="effectiveLayers.risk" class="legend-group">
@@ -2426,5 +2616,49 @@ onBeforeUnmount(() => {
   font-size: 11px;
   line-height: 1.45;
   color: var(--text-muted);
+}
+
+/* Layer curah hujan per Kalurahan */
+.layer-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.layer-status-error {
+  margin: 6px 0 0;
+  font-size: 10.5px;
+  color: #DC2626;
+  line-height: 1.4;
+}
+
+.legend-gradient {
+  display: inline-block;
+  width: 42px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(30, 64, 175, 0.25);
+  background: linear-gradient(90deg, rgb(219, 234, 254), rgb(30, 64, 175));
+}
+
+.legend-line {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  border-top: 2px solid #1D4ED8;
+}
+
+.legend-line--context {
+  border-top: 2px dashed #3B82F6;
+}
+
+.legend-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.4;
 }
 </style>

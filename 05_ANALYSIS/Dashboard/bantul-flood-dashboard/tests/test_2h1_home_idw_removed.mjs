@@ -64,9 +64,15 @@ it('nilai kosong ditampilkan tidak tersedia, bukan nol', () => {
   assert.ok(! /curah_hujan_mm[^\n]*\|\|\s*0/.test(home));
 });
 
-it('halaman lain masih mempertahankan kode IDW (tidak dihapus global)', () => {
-  const analytics = fs.readFileSync(new URL('../app/Services/RainfallInterpolationService.php', import.meta.url), 'utf8');
-  assert.ok(/idw/i.test(analytics));
+it('mesin dan jalur import IDW tetap tidak ada di kode produksi', () => {
+  assert.ok(
+    ! fs.existsSync(new URL('../app/Services/RainfallInterpolationService.php', import.meta.url)),
+    'RainfallInterpolationService tidak boleh kembali.'
+  );
+  assert.ok(
+    ! fs.existsSync(new URL('../app/Console/Commands/ImportIdwHistoryCommand.php', import.meta.url)),
+    'ImportIdwHistoryCommand tidak boleh kembali.'
+  );
 });
 
 console.log('\n══════════════════════════════════════════════════════════════════');

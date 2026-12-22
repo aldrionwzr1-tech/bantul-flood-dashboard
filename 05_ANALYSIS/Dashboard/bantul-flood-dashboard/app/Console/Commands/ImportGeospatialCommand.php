@@ -6,7 +6,6 @@ use App\Models\DimKalurahan;
 use App\Models\DimKapanewon;
 use App\Models\DimStasiun;
 use App\Models\FactCurahHujan;
-use App\Models\FactCurahHujanInterpolasi;
 use App\Models\FactPermukimanRawan;
 use App\Models\FactRisikoBanjir;
 use Illuminate\Console\Command;
@@ -21,7 +20,7 @@ class ImportGeospatialCommand extends Command
      * @var string
      */
     protected $signature = 'bantul:import-geospatial
-                            {--dataset=all : Dataset resmi (all, kapanewon, kalurahan, stasiun, risiko, permukiman); interpolasi = opt-in IDW legacy}
+                            {--dataset=all : Dataset resmi (all, kapanewon, kalurahan, stasiun, risiko, permukiman)}
                             {--database= : Koneksi database target (misal: pgsql atau default)}
                             {--batch-size=100 : Ukuran batch untuk proses upsert}
                             {--dry-run : Uji pembacaan dan validasi geometri tanpa menulis ke database}';
@@ -31,7 +30,7 @@ class ImportGeospatialCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Import dataset geospasial lokal resmi (Kapanewon, Kalurahan, Stasiun, Risiko Banjir, Permukiman Rawan) ke database PostgreSQL + PostGIS / SQLite; interpolasi IDW legacy hanya via opsi eksplisit';
+    protected $description = 'Import dataset geospasial lokal resmi (Kapanewon, Kalurahan, Stasiun, Risiko Banjir, Permukiman Rawan) ke database PostgreSQL + PostGIS / SQLite';
 
     /**
      * Pemetaan 17 Kapanewon Resmi Kabupaten Bantul ke Kode Wilayah BPS/Kemendagri.
@@ -140,13 +139,6 @@ class ImportGeospatialCommand extends Command
             $allSuccess = $allSuccess && $ok;
         }
 
-        // 6. FAKTA: Interpolasi Curah Hujan IDW (opt-in eksplisit; TIDAK termasuk 'all')
-        if ($dataset === 'interpolasi') {
-            $this->warn('Menjalankan import IDW legacy secara eksplisit (di luar dataset resmi).');
-            $ok = $this->importInterpolasi($geospatialDir, $targetConnection, $isDryRun, $batchSize);
-            $allSuccess = $allSuccess && $ok;
-        }
-
         $duration = round(microtime(true) - $startTime, 2);
         $this->newLine();
         if ($allSuccess) {
@@ -164,7 +156,7 @@ class ImportGeospatialCommand extends Command
     protected function importKapanewon(string $dir, string $connection, bool $isDryRun, int $batchSize): bool
     {
         $file = $dir.'/settlement_kapanewon_2023.geojson';
-        $this->info('--- [1/6] Memproses Batas Administrasi Kapanewon (dim_kapanewon) ---');
+        $this->info('--- [1/5] Memproses Batas Administrasi Kapanewon (dim_kapanewon) ---');
 
         if (! file_exists($file)) {
             $this->error("Berkas tidak ditemukan: {$file}");
@@ -237,7 +229,7 @@ class ImportGeospatialCommand extends Command
     protected function importKalurahan(string $dir, string $connection, bool $isDryRun, int $batchSize): bool
     {
         $file = $dir.'/settlement_kalurahan_2023.geojson';
-        $this->info('--- [2/6] Memproses Batas Administrasi Kalurahan (dim_kalurahan) ---');
+        $this->info('--- [2/5] Memproses Batas Administrasi Kalurahan (dim_kalurahan) ---');
 
         if (! file_exists($file)) {
             $this->error("Berkas tidak ditemukan: {$file}");
@@ -311,7 +303,7 @@ class ImportGeospatialCommand extends Command
     protected function importStasiun(string $dir, string $connection, bool $isDryRun, int $batchSize): bool
     {
         $file = $dir.'/rainfall_stations.geojson';
-        $this->info('--- [3/6] Memproses Titik Stasiun Hujan (dim_stasiun) ---');
+        $this->info('--- [3/5] Memproses Titik Stasiun Hujan (dim_stasiun) ---');
 
         if (! file_exists($file)) {
             $this->error("Berkas tidak ditemukan: {$file}");
@@ -387,7 +379,7 @@ class ImportGeospatialCommand extends Command
     protected function importRisikoBanjir(string $dir, string $connection, bool $isDryRun, int $batchSize): bool
     {
         $file = $dir.'/risk_flood_zones.geojson';
-        $this->info('--- [4/6] Memproses Zona Risiko Banjir (fact_risiko_banjir) ---');
+        $this->info('--- [4/5] Memproses Zona Risiko Banjir (fact_risiko_banjir) ---');
 
         if (! file_exists($file)) {
             $this->error("Berkas tidak ditemukan: {$file}");
@@ -502,7 +494,7 @@ class ImportGeospatialCommand extends Command
      */
     protected function importPermukimanRawan(string $dir, string $connection, bool $isDryRun, int $batchSize): bool
     {
-        $this->info('--- [5/6] Memproses Permukiman Rawan Banjir (fact_permukiman_rawan) ---');
+        $this->info('--- [5/5] Memproses Permukiman Rawan Banjir (fact_permukiman_rawan) ---');
         $years = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024];
         $records = [];
         $errors = [];
@@ -582,96 +574,6 @@ class ImportGeospatialCommand extends Command
             return true;
         } catch (Throwable $e) {
             $this->error("Gagal menulis ke fact_permukiman_rawan: ".$e->getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * 6. Impor Data Estimasi Curah Hujan Spasial IDW (92 Wilayah).
-     */
-    protected function importInterpolasi(string $dir, string $connection, bool $isDryRun, int $batchSize): bool
-    {
-        $file = $dir.'/rainfall_area_estimates.json';
-        $this->info('--- [6/6] Memproses Estimasi IDW Spasial (fact_curah_hujan_interpolasi) ---');
-
-        if (! file_exists($file)) {
-            $this->error("Berkas tidak ditemukan: {$file}");
-            return false;
-        }
-
-        $items = json_decode(file_get_contents($file), true);
-        if (! is_array($items)) {
-            $this->error("Format JSON pada {$file} tidak valid.");
-            return false;
-        }
-
-        $records = [];
-        $errors = [];
-        $now = now()->toDateTimeString();
-
-        foreach ($items as $idx => $item) {
-            if (! is_array($item)) {
-                continue;
-            }
-
-            $wilayah = trim((string) ($item['wilayah'] ?? ''));
-            $tingkat = strtoupper(trim((string) ($item['tingkat_wilayah'] ?? 'KALURAHAN')));
-            $tahun = (int) ($item['tahun'] ?? 2025);
-            $curahHujan = (float) ($item['curah_hujan_estimasi_mm'] ?? 0);
-            $jarak = isset($item['jarak_stasiun_terdekat_km']) && is_numeric($item['jarak_stasiun_terdekat_km'])
-                ? (float) $item['jarak_stasiun_terdekat_km']
-                : null;
-
-            if ($wilayah === '') {
-                $errors[] = "Item #{$idx}: Nama wilayah kosong.";
-                continue;
-            }
-
-            $records[] = [
-                'tingkat_wilayah'           => $tingkat,
-                'wilayah'                   => $wilayah,
-                'kecamatan'                 => ! empty($item['kecamatan']) ? trim($item['kecamatan']) : null,
-                'tahun'                     => $tahun,
-                'curah_hujan_estimasi_mm'   => $curahHujan,
-                'jarak_stasiun_terdekat_km' => $jarak,
-                'jumlah_stasiun_pengamat'   => (int) ($item['jumlah_lokasi_stasiun'] ?? 9),
-                'metode_estimasi'           => (string) ($item['metode_estimasi'] ?? 'IDW_POWER_2_TITIK_REPRESENTATIF'),
-                'status_estimasi'           => (string) ($item['status_estimasi'] ?? 'ESTIMASI_SPASIAL_TIDAK_RESMI'),
-                'generated_at'              => ! empty($item['generated_at']) ? date('Y-m-d H:i:s', strtotime($item['generated_at'])) : null,
-                'created_at'                => $now,
-                'updated_at'                => $now,
-            ];
-        }
-
-        $this->displayDatasetSummary('Interpolasi Curah Hujan IDW', count($items), count($records), $errors);
-
-        if ($isDryRun || empty($records)) {
-            return count($errors) === 0;
-        }
-
-        try {
-            DB::connection($connection)->transaction(function () use ($connection, $records, $batchSize) {
-                foreach (array_chunk($records, $batchSize) as $chunk) {
-                    FactCurahHujanInterpolasi::on($connection)->upsert(
-                        $chunk,
-                        ['wilayah', 'tingkat_wilayah', 'tahun'],
-                        [
-                            'kecamatan',
-                            'curah_hujan_estimasi_mm',
-                            'jarak_stasiun_terdekat_km',
-                            'jumlah_stasiun_pengamat',
-                            'metode_estimasi',
-                            'status_estimasi',
-                            'generated_at',
-                            'updated_at',
-                        ]
-                    );
-                }
-            });
-            $this->info("✓ Berhasil menulis ".count($records)." record ke fact_curah_hujan_interpolasi.");
-            return true;
-        } catch (Throwable $e) {
-            $this->error("Gagal menulis ke fact_curah_hujan_interpolasi: ".$e->getMessage());
             return false;
         }
     }

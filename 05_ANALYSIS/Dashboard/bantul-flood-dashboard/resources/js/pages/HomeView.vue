@@ -1825,6 +1825,9 @@ onBeforeUnmount(() => {
             <AlertTriangle :size="12" /> n = {{ riskBreakdown.total }} (Sampel Kecil)
           </span>
         </div>
+        <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px; line-height: 1.5;">
+          Komposisi kalurahan menurut kelas risiko banjir TRISK pada wilayah terpilih.
+        </p>
         <div v-if="riskBreakdown.total === 0" class="empty-data-alert" style="margin: 16px 0; padding: 20px 14px;">
           <div style="display: flex; align-items: center; gap: 6px; color: #D97706; font-size: 13px; font-weight: 700;">
             <AlertTriangle :size="16" />
@@ -1880,6 +1883,9 @@ onBeforeUnmount(() => {
             <ArrowRight :size="13" />
           </button>
         </div>
+        <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px; line-height: 1.5;">
+          Sepuluh kalurahan dengan jumlah record banjir terbanyak; kelas menunjukkan risiko TRISK.
+        </p>
         <div class="top10-table-wrap">
           <table class="top10-table">
             <thead>
@@ -2309,6 +2315,7 @@ onBeforeUnmount(() => {
       <div class="exec-summary-title-wrap">
         <Info :size="17" class="methodology-icon" />
         <h2 class="methodology-title">Informasi Sumber Data &amp; Keterbatasan Sistem</h2>
+        <p class="methodology-text" style="margin-top: 4px;">Ringkasan sumber resmi, arsip lokal, dan batas interpretasi dashboard.</p>
       </div>
       <div class="sources-lim-actions">
         <button type="button" class="module-link-btn" @click="$emit('navigate', 'analytics')">

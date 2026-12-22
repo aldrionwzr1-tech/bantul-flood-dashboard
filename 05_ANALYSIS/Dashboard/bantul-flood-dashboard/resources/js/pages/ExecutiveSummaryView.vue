@@ -540,6 +540,7 @@ onBeforeUnmount(() => {
               <ArrowRight :size="13" />
             </button>
           </div>
+          <p class="exec-card-desc">Peta ringkas 249 zona risiko statis; warna menunjukkan kelas risiko TRISK.</p>
           <div id="exec-risk-map" class="exec-mini-map" role="img" aria-label="Peta ringkas sebaran risiko banjir Kabupaten Bantul"></div>
           <SourceMeta system="Geoportal Bantul (GeoServer WFS)" dataset="geonode:trisk_banjir" period="Data statis" style="margin-top: 8px;" />
         </article>
@@ -552,6 +553,7 @@ onBeforeUnmount(() => {
               <ArrowRight :size="13" />
             </button>
           </div>
+          <p class="exec-card-desc">Perbandingan rata-rata observasi curah hujan tahunan stasiun pada periode yang ditampilkan.</p>
           <div class="exec-chart-box">
             <canvas id="exec-chart-rainfall" :aria-label="`Grafik rata-rata curah hujan tahunan periode ${rainfallPeriodRange}`"></canvas>
           </div>

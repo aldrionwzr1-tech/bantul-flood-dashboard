@@ -5,6 +5,7 @@
 
 import assert from 'node:assert';
 import fs from 'node:fs';
+import { compileTemplate, parse } from '@vue/compiler-sfc';
 import {
   combineSourceStatus,
   describeNewsSources,
@@ -122,13 +123,35 @@ it('komponen menampilkan berita & status sumber tanpa emoji', () => {
     'utf8'
   );
 
-  assert.ok(source.includes('Berita Terkini Bantul Flood'));
+  assert.ok(source.includes('Pembaruan Data Terbaru'));
+  assert.ok(source.includes('Ringkasan pembaruan dan sinkronisasi dari seluruh sumber data dashboard. Waktu sinkronisasi dan periode data ditampilkan secara terpisah.'));
   assert.ok(source.includes('meta.value?.dataSources'));
   assert.ok(source.includes('groupDataSourceStatus('));
   assert.ok(source.includes('Sinkronisasi:'));
   assert.ok(source.includes('Periode data:'));
   assert.ok(source.includes('source-status-grid'));
   assert.ok(! /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(source), 'Emoji ditemukan.');
+});
+
+it('judul dan subtitle baru masuk ke render function (DOM)', () => {
+  const source = fs.readFileSync(
+    new URL('../resources/js/components/UpdateNewsFeed.vue', import.meta.url),
+    'utf8'
+  );
+  const { descriptor } = parse(source, { filename: 'UpdateNewsFeed.vue' });
+  const { code, errors } = compileTemplate({
+    source: descriptor.template.content,
+    filename: 'UpdateNewsFeed.vue',
+    id: 'update-news-test'
+  });
+
+  assert.deepStrictEqual(errors, []);
+  assert.ok(code.includes('Pembaruan Data Terbaru'));
+  assert.ok(
+    code.includes(
+      'Ringkasan pembaruan dan sinkronisasi dari seluruh sumber data dashboard. Waktu sinkronisasi dan periode data ditampilkan secara terpisah.'
+    )
+  );
 });
 
 console.log('\n══════════════════════════════════════════════════════════════════');

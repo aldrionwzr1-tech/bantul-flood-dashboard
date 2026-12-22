@@ -844,17 +844,14 @@ onBeforeUnmount(() => {
 
 <section class="insights-section">
         <h2 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Permukiman Rawan</span></h2>
+        <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 12px; line-height: 1.5;">
+          Ringkasan perubahan luas permukiman rawan dan sebarannya antarwilayah.
+        </p>
         <div class="insights-grid">
           <article class="insight-card">
             <div class="insight-card-top">
               <span class="insight-icon-pill"><ArrowDownRight :size="15" /></span>
               <span class="insight-card-title">Penurunan Total 2020–2023</span>
-            </div>
-            <div class="insight-metric-highlight">
-              <template v-if="settlementFindings.changeHa !== null">
-                {{ Number(settlementFindings.changeHa) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.changeHa, 2) }} ha · {{ Number(settlementFindings.changePct) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.changePct, 2) }}%
-              </template>
-              <template v-else>Data tidak tersedia</template>
             </div>
             <p class="insight-desc-sentence">
               <template v-if="settlementFindings.changeHa !== null">
@@ -862,6 +859,12 @@ onBeforeUnmount(() => {
               </template>
               <template v-else>Data luas tidak tersedia untuk {{ settlementFindings.scopeName }} pada tahun pembanding.</template>
             </p>
+            <div class="insight-metric-highlight">
+              <template v-if="settlementFindings.changeHa !== null">
+                {{ Number(settlementFindings.changeHa) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.changeHa, 2) }} ha · {{ Number(settlementFindings.changePct) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.changePct, 2) }}%
+              </template>
+              <template v-else>Data tidak tersedia</template>
+            </div>
             <span class="insight-source-tag">Sumber: Rekapitulasi Tahunan Settlement · {{ settlementFindings.scopeName }}</span>
           </article>
 
@@ -870,18 +873,18 @@ onBeforeUnmount(() => {
               <span class="insight-icon-pill"><AlertTriangle :size="15" /></span>
               <span class="insight-card-title">Anomali Nilai 2020 vs 2021</span>
             </div>
-            <div class="insight-metric-highlight">
-              <template v-if="settlementFindings.anomalyHa !== null">
-                Perubahan {{ formatNumber(settlementFindings.anomalyPct, 2) }}% ({{ Number(settlementFindings.anomalyHa) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.anomalyHa, 2) }} ha)
-              </template>
-              <template v-else>Data tidak tersedia</template>
-            </div>
             <p class="insight-desc-sentence">
               <template v-if="settlementFindings.anomalyHa !== null">
                 Selisih nilai tahun {{ settlementFindings.firstYear }} ({{ formatNumber(settlementFindings.firstVal, 2) }} ha) dan {{ settlementFindings.secondYear }} ({{ formatNumber(settlementFindings.secondVal, 2) }} ha) pada {{ settlementFindings.scopeName }}.
               </template>
               <template v-else>Data kedua tahun pembanding tidak tersedia untuk {{ settlementFindings.scopeName }}.</template>
             </p>
+            <div class="insight-metric-highlight">
+              <template v-if="settlementFindings.anomalyHa !== null">
+                Perubahan {{ formatNumber(settlementFindings.anomalyPct, 2) }}% ({{ Number(settlementFindings.anomalyHa) > 0 ? '+' : '' }}{{ formatNumber(settlementFindings.anomalyHa, 2) }} ha)
+              </template>
+              <template v-else>Data tidak tersedia</template>
+            </div>
             <span class="insight-source-tag">Sumber: Audit Data Tabular Stage 2 · {{ settlementFindings.scopeName }}</span>
           </article>
 
@@ -890,10 +893,10 @@ onBeforeUnmount(() => {
               <span class="insight-icon-pill"><CheckCircle2 :size="15" /></span>
               <span class="insight-card-title">Integritas Geometri</span>
             </div>
-            <div class="insight-metric-highlight">75 dari 75 Kalurahan Valid</div>
             <p class="insight-desc-sentence">
               100% Kalurahan memiliki batas poligon valid tervalidasi langsung melalui API GeoServer WFS Geoportal Bantul tanpa batas terpotong.
             </p>
+            <div class="insight-metric-highlight">75 dari 75 Kalurahan Valid</div>
             <span class="insight-source-tag">Sumber: Live GeoServer WFS API Geoportal</span>
           </article>
 
@@ -902,12 +905,12 @@ onBeforeUnmount(() => {
               <span class="insight-icon-pill"><Clock :size="15" /></span>
               <span class="insight-card-title">Status Data {{ settlementTargetSummary.tahun }}</span>
             </div>
-            <div class="insight-metric-highlight" style="font-size: 14px; color: #D97706;">
-              {{ settlementTargetSummary.validCount }} / {{ settlementTargetSummary.totalCount }} Kapanewon ({{ formatNumber(settlementTargetSummary.coverage, 1) }}%)
-            </div>
             <p class="insight-desc-sentence">
               Data tahun {{ settlementTargetSummary.tahun }} berstatus {{ settlementStatusLabel(settlementTargetSummary.status).toLowerCase() }} (terdata {{ settlementTargetSummary.validCount }} Kapanewon: {{ formatNumber(settlementTargetSummary.sumHa, 2) }} ha). <template v-if="settlementTargetPending.length > 0">{{ settlementTargetPending.length }} Kapanewon belum tersedia.</template>
             </p>
+            <div class="insight-metric-highlight" style="font-size: 14px; color: #D97706;">
+              {{ settlementTargetSummary.validCount }} / {{ settlementTargetSummary.totalCount }} Kapanewon ({{ formatNumber(settlementTargetSummary.coverage, 1) }}%)
+            </div>
             <span class="insight-source-tag">Status: {{ settlementStatusLabel(settlementTargetSummary.status) }} ({{ settlementTargetSummary.validCount }}/{{ settlementTargetSummary.totalCount }} Kapanewon) · {{ settlementTargetSummary.tahun }}</span>
           </article>
         </div>
@@ -916,10 +919,15 @@ onBeforeUnmount(() => {
       <!-- Status Verifikasi & Pengawalan Satu Data 2024 -->
       <article class="card-container governance-card" style="margin-bottom: 20px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
-          <span class="panel-title" style="margin-bottom: 0;">
-            <Database :size="16" />
-            <span>Status Verifikasi &amp; Pengawalan Satu Data Permukiman {{ settlementTableSummary.latestYear }}</span>
-          </span>
+          <div>
+            <span class="panel-title" style="margin-bottom: 0;">
+              <Database :size="16" />
+              <span>Status Verifikasi &amp; Pengawalan Satu Data Permukiman {{ settlementTableSummary.latestYear }}</span>
+            </span>
+            <p style="font-size: 11.5px; color: var(--text-muted); margin: 4px 0 0; line-height: 1.5;">
+              Kelengkapan dan status verifikasi data luas permukiman rawan pada tahun terbaru.
+            </p>
+          </div>
           <span class="badge-risk badge-risk-medium" style="font-size: 11px;">
             {{ settlementLatestStatusLabel }} ({{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} Terdata)
           </span>
@@ -932,15 +940,15 @@ onBeforeUnmount(() => {
               <Clock :size="14" style="color: #D97706;" />
               <span>Progres Kelengkapan Wilayah</span>
             </div>
+            <p class="like-metric-sub" style="margin-top: 0;">
+              {{ settlementTableSummary.latestCount }} Kapanewon terekonsiliasi spasial &amp; tabular pada API WFS GeoServer Geoportal Bantul.
+            </p>
             <div class="like-metric-highlight" style="color: #D97706;">
               {{ settlementTableSummary.latestCount }} dari {{ settlementTableSummary.totalCount }} Kapanewon ({{ settlementTableSummary.totalCount > 0 ? ((settlementTableSummary.latestCount / settlementTableSummary.totalCount) * 100).toFixed(1) : '0.0' }}%)
             </div>
             <div class="geo-progress-bar-bg" style="height: 6px; margin: 8px 0;">
               <div class="geo-progress-bar-fill" :style="{ width: (settlementTableSummary.totalCount > 0 ? (settlementTableSummary.latestCount / settlementTableSummary.totalCount) * 100 : 0) + '%', background: '#D97706' }"></div>
             </div>
-            <p class="like-metric-sub">
-              {{ settlementTableSummary.latestCount }} Kapanewon terekonsiliasi spasial &amp; tabular pada API WFS GeoServer Geoportal Bantul.
-            </p>
           </div>
 
           <!-- Kolom 2: Kapanewon Pending -->
@@ -950,13 +958,16 @@ onBeforeUnmount(() => {
               <span v-if="settlementPendingKapanewon.length > 0">{{ settlementPendingKapanewon.length }} Kapanewon Pending Pemutakhiran ({{ settlementPendingKapanewon.join(', ') }})</span>
               <span v-else>Tidak Ada Kapanewon Pending</span>
             </div>
+            <p class="like-metric-sub" style="margin-top: 0;">
+              Data tahun {{ settlementTableSummary.latestYear }} belum tersedia atau belum berhasil direkonsiliasi pada hasil pemutakhiran sumber yang diperiksa; masih memerlukan pemeriksaan dan pelengkapan dari sumber resmi.
+            </p>
             <div class="pending-chips-wrap">
               <span
                 v-for="kap in settlementPendingKapanewon"
                 :key="kap"
                 class="badge-risk badge-risk-medium"
                 style="padding: 4px 8px;"
-                :title="`Status ${settlementTableSummary.latestYear}: Menunggu Survei Lapangan`"
+                :title="`Status ${settlementTableSummary.latestYear}: belum tersedia atau belum terekonsiliasi`"
               >
                 {{ kap }} (Pending)
               </span>
@@ -972,14 +983,14 @@ onBeforeUnmount(() => {
               <Layers :size="14" style="color: var(--blue-600);" />
               <span>Luas &amp; Cakupan Terdata per Tahun</span>
             </div>
-            <div class="like-metric-highlight" style="color: var(--blue-600);">
-              {{ settlementTableSummary.latestSum }} ha · {{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} Kapanewon ({{ settlementTableSummary.latestYear }})
-            </div>
-            <p class="like-metric-sub">
+            <p class="like-metric-sub" style="margin-top: 0;">
               <template v-for="(col, idx) in settlementTableSummary.perYear" :key="`gov-${col.tahun}`">
                 {{ col.tahun }}: {{ col.sum.toFixed(2) }} ha ({{ col.count }}/{{ settlementTableSummary.totalCount }}){{ idx < settlementTableSummary.perYear.length - 1 ? ' · ' : '' }}
               </template>
             </p>
+            <div class="like-metric-highlight" style="color: var(--blue-600);">
+              {{ settlementTableSummary.latestSum }} ha · {{ settlementTableSummary.latestCount }}/{{ settlementTableSummary.totalCount }} Kapanewon ({{ settlementTableSummary.latestYear }})
+            </div>
           </div>
         </div>
       </article>
@@ -987,6 +998,9 @@ onBeforeUnmount(() => {
       <div class="two-col-grid">
         <article class="card-container">
           <span class="panel-title"><Building2 :size="15" /><span>Dinamika Luas Permukiman Rawan per Tahun</span></span>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">
+            Perubahan total luas permukiman rawan banjir setiap tahun berdasarkan data arsip permukiman.
+          </p>
           <div class="chart-canvas-wrap" style="height: 250px">
             <canvas id="settlement-combo-chart" aria-label="Grafik Luas Permukiman Rawan per Tahun"></canvas>
           </div>
@@ -1023,6 +1037,9 @@ onBeforeUnmount(() => {
         <!-- Visual Progress Bar Integritas Geometri -->
         <article class="card-container">
           <span class="panel-title"><CheckCircle2 :size="15" /><span>Status Validitas Geometri Spasial</span></span>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">
+            Persentase poligon kalurahan yang lolos pemeriksaan geometri valid.
+          </p>
           <div class="geo-progress-wrap" style="margin-top: 10px">
             <div class="geo-progress-item">
               <div class="geo-progress-header">
@@ -1069,6 +1086,9 @@ onBeforeUnmount(() => {
               <Building2 :size="15" />
               <span>Rincian Luas Permukiman Rawan per Kapanewon ({{ settlementTrendPeriodRange }})</span>
             </span>
+            <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 2px; line-height: 1.5;">
+              Luas permukiman rawan banjir tiap Kapanewon pada periode yang dipilih.
+            </p>
             <span style="font-size: 11.5px; color: var(--text-muted);">
               Klik nama Kapanewon untuk memfilter wilayah secara instan pada seluruh modul dashboard.
             </span>
@@ -1271,6 +1291,9 @@ onBeforeUnmount(() => {
       <div class="two-col-grid station-detail-grid">
         <article class="card-container">
           <span class="panel-title"><MapPinned :size="15" /><span>Peta Sebaran 9 Titik Stasiun Pemantau</span></span>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">
+            Sebaran spasial stasiun pemantau yang memiliki koordinat resmi dari Geoportal Bantul.
+          </p>
           <div class="station-coverage-badge-alert">
             <Info :size="14" style="color: var(--blue-600); flex-shrink: 0; margin-top: 2px;" />
             <span>Menampilkan <strong>9 Stasiun</strong> dengan Koordinat Spasial Geoportal. <strong>13 Pos Pantau Tambahan</strong> disajikan secara Tabular Observasi demi menjaga akurasi spasial tanpa koordinat spekulatif.</span>

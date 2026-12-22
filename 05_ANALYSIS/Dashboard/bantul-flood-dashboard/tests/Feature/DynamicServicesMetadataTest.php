@@ -5,12 +5,12 @@ namespace Tests\Feature;
 use App\Models\DimKalurahan;
 use App\Models\DimStasiun;
 use App\Models\FactCurahHujan;
-use App\Models\FactCurahHujanInterpolasi;
 use App\Models\FactPermukimanRawan;
 use App\Models\FactRisikoBanjir;
 use App\Services\RainfallDataService;
 use App\Services\VulnerableSettlementService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class DynamicServicesMetadataTest extends TestCase
@@ -121,7 +121,7 @@ class DynamicServicesMetadataTest extends TestCase
             'luas_permukiman_rawan_ha' => 25.5000,
         ]);
 
-        FactCurahHujanInterpolasi::create([
+        DB::table('fact_curah_hujan_interpolasi')->insert([
             'tingkat_wilayah'           => 'KALURAHAN',
             'wilayah'                   => 'Bantul',
             'kecamatan'                 => 'Bantul',
@@ -132,6 +132,8 @@ class DynamicServicesMetadataTest extends TestCase
             'metode_estimasi'           => 'IDW_POWER_2',
             'status_estimasi'           => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
             'generated_at'              => now(),
+            'created_at'                => now(),
+            'updated_at'                => now(),
         ]);
 
         config(['bantul.rainfall_indicators' => [
@@ -172,7 +174,7 @@ class DynamicServicesMetadataTest extends TestCase
 
     public function test_layers_metadata_handles_empty_database_safely(): void
     {
-        FactCurahHujanInterpolasi::query()->delete();
+        DB::table('fact_curah_hujan_interpolasi')->delete();
         FactPermukimanRawan::query()->delete();
         FactRisikoBanjir::query()->delete();
         DimStasiun::query()->delete();

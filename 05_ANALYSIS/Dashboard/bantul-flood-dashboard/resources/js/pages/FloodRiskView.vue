@@ -525,6 +525,9 @@ onBeforeUnmount(() => {
          =================================================================== -->
     <section class="insights-section" aria-label="Temuan Utama Risiko Banjir">
       <h2 class="section-lead-title"><Info :size="15" /><span>Jawaban Analitik Risiko Berbasis Data Aktual</span></h2>
+      <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 12px; line-height: 1.5;">
+        Ringkasan hasil analisis jumlah record zona risiko dan agregasi skor TRISK berdasarkan data yang tersedia.
+      </p>
       <div class="insights-grid">
         <!-- Temuan 1: Kapanewon Record Terbanyak (Q1) -->
         <article class="insight-card">
@@ -675,6 +678,7 @@ onBeforeUnmount(() => {
       <div class="risk-transparency-grid">
         <div class="risk-meta-box">
           <h3 class="risk-sub-heading">Status Dataset</h3>
+        <p style="font-size: 11px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">Ringkasan asal, layer, dan status data risiko yang sedang ditampilkan.</p>
           <ul class="risk-meta-list">
             <li><strong>Sumber:</strong> Geoportal Pemkab Bantul / BPBD</li>
             <li><strong>Layer WFS:</strong> <code>geonode:trisk_banjir</code></li>
@@ -686,6 +690,7 @@ onBeforeUnmount(() => {
 
         <div class="risk-meta-box">
           <h3 class="risk-sub-heading">Distribusi Klasifikasi Aktual (249 Poligon)</h3>
+        <p style="font-size: 11px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">Jumlah poligon per kelas risiko berdasarkan atribut TRISK yang tersedia.</p>
           <table class="risk-mini-table">
             <thead>
               <tr>
@@ -721,6 +726,7 @@ onBeforeUnmount(() => {
 
         <div class="risk-meta-box risk-meta-box-wide">
           <h3 class="risk-sub-heading">Catatan Keterbatasan Skor &amp; Penggunaan</h3>
+        <p style="font-size: 11px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">Hal yang perlu dipertimbangkan sebelum memakai skor risiko untuk keputusan.</p>
           <ul class="risk-meta-list">
             <li>Data merupakan zonasi risiko banjir dari dataset geospasial yang tersedia pada Geoportal Bantul.</li>
             <li>Formula dan bobot penyusun skor TRISK dari sumber hulu belum terdokumentasi pada API yang diperiksa; oleh karena itu, dashboard menyajikan klasifikasi berdasarkan atribut dan aturan pengelompokan yang tersedia.</li>
@@ -741,6 +747,9 @@ onBeforeUnmount(() => {
             <ShieldAlert :size="15" />
             <span>Daftar 75 Kalurahan & Status Risiko Bencana</span>
           </span>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 0; line-height: 1.5;">
+            Daftar seluruh kalurahan beserta kelas risiko banjir TRISK dari dataset WFS Geoportal Bantul.
+          </p>
           <span style="display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px;">
             Menampilkan {{ filteredRiskTableList.length }} dari {{ riskKalurahanList.length }} Kalurahan unik di Kabupaten Bantul
           </span>

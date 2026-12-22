@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\FactCurahHujanInterpolasi;
 use App\Services\RainfallDataService;
 use Tests\TestCase;
 

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\FactCurahHujanInterpolasi;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -97,55 +96,6 @@ class DashboardTablesArchiveTest extends TestCase
         $payload = json_decode(DB::table('legacy_dashboard_table_rows')->orderBy('id')->first()->payload, true);
         $this->assertSame('A', $payload['Area']);
         $this->assertSame('Terbatas', $payload['Status']);
-    }
-
-    public function test_idw_history_command_reads_archive_and_preserves_2025(): void
-    {
-        FactCurahHujanInterpolasi::query()->delete();
-        FactCurahHujanInterpolasi::create([
-            'tingkat_wilayah' => 'KALURAHAN',
-            'wilayah' => 'Bantul',
-            'kecamatan' => 'Bantul',
-            'tahun' => 2025,
-            'curah_hujan_estimasi_mm' => 1111.0,
-            'jumlah_stasiun_pengamat' => 8,
-            'metode_estimasi' => 'IDW_POWER_2_TITIK_REPRESENTATIF',
-            'status_estimasi' => 'ESTIMASI_SPASIAL_TIDAK_RESMI',
-        ]);
-        $this->writeIdwCsv();
-
-        $this->artisan('bantul:import-dashboard-tables', ['--dir' => $this->tempDir, '--include-idw' => true])->assertExitCode(0);
-        $this->artisan('bantul:import-idw-history', ['--from-year' => 2021, '--to-year' => 2024])->assertExitCode(0);
-
-        $this->assertSame(1, FactCurahHujanInterpolasi::where('tahun', 2025)->count());
-        $this->assertEqualsWithDelta(1111.0, (float) FactCurahHujanInterpolasi::where('tahun', 2025)->first()->curah_hujan_estimasi_mm, 0.001);
-        $this->assertEqualsWithDelta(2100.5, (float) FactCurahHujanInterpolasi::where('tahun', 2021)->first()->curah_hujan_estimasi_mm, 0.001);
-        $this->assertEqualsWithDelta(2400.0, (float) FactCurahHujanInterpolasi::where('tahun', 2024)->first()->curah_hujan_estimasi_mm, 0.001);
-        $this->assertSame(0, FactCurahHujanInterpolasi::where('tahun', 2025)->where('curah_hujan_estimasi_mm', 9999)->count());
-
-        // Idempoten: eksekusi ulang tidak menambah baris.
-        $this->artisan('bantul:import-idw-history', ['--from-year' => 2021, '--to-year' => 2024])->assertExitCode(0);
-        $this->assertSame(3, FactCurahHujanInterpolasi::count());
-    }
-
-    public function test_idw_history_command_legacy_file_option_still_works(): void
-    {
-        FactCurahHujanInterpolasi::query()->delete();
-        $path = $this->writeIdwCsv();
-
-        $this->artisan('bantul:import-idw-history', [
-            '--file' => $path,
-            '--from-year' => 2021,
-            '--to-year' => 2024,
-        ])->assertExitCode(0);
-
-        $this->assertSame(2, FactCurahHujanInterpolasi::count());
-    }
-
-    public function test_idw_history_command_without_archive_fails_clearly(): void
-    {
-        $this->artisan('bantul:import-idw-history', ['--from-year' => 2021, '--to-year' => 2024])
-            ->assertExitCode(1);
     }
 
     public function test_idw_csv_is_skipped_by_default(): void

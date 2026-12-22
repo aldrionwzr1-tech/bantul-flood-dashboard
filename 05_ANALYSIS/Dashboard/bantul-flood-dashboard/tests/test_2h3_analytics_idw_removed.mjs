@@ -68,12 +68,15 @@ it('tabel integrasi menampilkan observasi atau belum tersedia', () => {
   assert.ok(analytics.includes('observedRainfallFor(kapName, rainYearForTable)'));
 });
 
-it('halaman lain masih memiliki kode IDW (tidak dihapus global)', () => {
-  const exec = fs.readFileSync(
-    new URL('../app/Services/RainfallInterpolationService.php', import.meta.url),
+it('jalur import histori IDW sudah dihapus dari command', () => {
+  const cmdPath = new URL('../app/Console/Commands/ImportIdwHistoryCommand.php', import.meta.url);
+  assert.ok(! fs.existsSync(cmdPath), 'Command import histori IDW tidak boleh terdaftar kembali.');
+
+  const geospatial = fs.readFileSync(
+    new URL('../app/Console/Commands/ImportGeospatialCommand.php', import.meta.url),
     'utf8'
   );
-  assert.ok(/idw/i.test(exec));
+  assert.ok(! /interpolasi/i.test(geospatial), 'Opsi dataset interpolasi IDW harus dihapus.');
 });
 
 console.log('\n══════════════════════════════════════════════════════════════════');

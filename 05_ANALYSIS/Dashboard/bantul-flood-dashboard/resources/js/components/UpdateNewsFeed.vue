@@ -101,10 +101,10 @@ watch(dataRevision, (value) => {
       <div>
         <h2 id="exec-news-heading" class="exec-h2">
           <Bell :size="18" class="exec-icon-blue" />
-          <span>Berita Terkini Bantul Flood</span>
+          <span>Pembaruan Data Terbaru</span>
         </h2>
         <p class="exec-section-sub">
-          Rangkuman pembaruan dari seluruh sumber data dashboard. Waktu sinkronisasi dan periode data ditampilkan terpisah.
+          Ringkasan pembaruan dan sinkronisasi dari seluruh sumber data dashboard. Waktu sinkronisasi dan periode data ditampilkan secara terpisah.
         </p>
       </div>
     </div>

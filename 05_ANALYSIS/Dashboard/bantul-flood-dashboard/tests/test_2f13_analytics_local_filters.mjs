@@ -132,8 +132,8 @@ it('AnalyticsView memakai filter lokal dan mempertahankan pendingSettlementYear'
   assert.ok(source.includes('resetAnalyticsLocalFilters'));
   assert.ok(source.includes('resolvePendingSettlementYear('));
   assert.ok(source.includes('String(r.tahun) === String(pendingSettlementYear)'));
-  // Tahun curah hujan (IDW) dan permukiman tetap terpisah.
-  assert.ok(source.includes('idwYear'));
+  // Tahun curah hujan observasi dan permukiman tetap terpisah.
+  assert.ok(source.includes('rainYearForRegion'));
   assert.ok(source.includes('targetSetYear'));
 });
 

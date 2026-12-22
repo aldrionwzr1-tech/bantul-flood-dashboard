@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\DimKalurahan;
 use App\Models\DimKapanewon;
 use App\Models\DimStasiun;
-use App\Models\FactCurahHujanInterpolasi;
 use App\Models\FactPermukimanRawan;
 use App\Models\FactRisikoBanjir;
 use Illuminate\Support\Facades\Schema;
@@ -23,7 +22,6 @@ class ImportGeospatialCommandTest extends TestCase
         }
 
         // Isolasi tes: bersihkan data sebelum tiap metode pengujian
-        FactCurahHujanInterpolasi::query()->delete();
         FactPermukimanRawan::query()->delete();
         FactRisikoBanjir::query()->delete();
         DimStasiun::query()->delete();
@@ -32,7 +30,7 @@ class ImportGeospatialCommandTest extends TestCase
     }
 
     /**
-     * Skenario 1: Dry-run memvalidasi geometri seluruh 6 dataset tanpa menulis ke database.
+     * Skenario 1: Dry-run memvalidasi geometri seluruh 5 dataset tanpa menulis ke database.
      */
     public function test_dry_run_memvalidasi_seluruh_dataset_tanpa_menulis_ke_database(): void
     {
@@ -50,7 +48,6 @@ class ImportGeospatialCommandTest extends TestCase
         $this->assertSame(0, DimStasiun::count());
         $this->assertSame(0, FactRisikoBanjir::count());
         $this->assertSame(0, FactPermukimanRawan::count());
-        $this->assertSame(0, FactCurahHujanInterpolasi::count());
     }
 
     /**
@@ -66,7 +63,6 @@ class ImportGeospatialCommandTest extends TestCase
         $this->assertSame(9, DimStasiun::count(), 'dim_stasiun harus 9');
         $this->assertSame(249, FactRisikoBanjir::count(), 'fact_risiko_banjir harus 249');
         $this->assertSame(828, FactPermukimanRawan::count(), 'fact_permukiman_rawan harus 828');
-        $this->assertSame(0, FactCurahHujanInterpolasi::count(), 'Default tidak boleh mengimpor IDW');
 
         // Verifikasi rincian risiko banjir
         $this->assertSame(127, FactRisikoBanjir::where('kategori_risiko', 'Rendah')->count());
@@ -91,7 +87,6 @@ class ImportGeospatialCommandTest extends TestCase
         $stasiunCount1 = DimStasiun::count();
         $risikoCount1 = FactRisikoBanjir::count();
         $permukimanCount1 = FactPermukimanRawan::count();
-        $interpolasiCount1 = FactCurahHujanInterpolasi::count();
 
         // Run ke-2
         $this->artisan('bantul:import-geospatial')->assertSuccessful();
@@ -101,7 +96,6 @@ class ImportGeospatialCommandTest extends TestCase
         $this->assertSame($stasiunCount1, DimStasiun::count());
         $this->assertSame($risikoCount1, FactRisikoBanjir::count());
         $this->assertSame($permukimanCount1, FactPermukimanRawan::count());
-        $this->assertSame($interpolasiCount1, FactCurahHujanInterpolasi::count());
     }
 
     /**
@@ -140,15 +134,6 @@ class ImportGeospatialCommandTest extends TestCase
         $this->assertSame(0, DimStasiun::count());
         $this->assertSame(0, FactRisikoBanjir::count());
         $this->assertSame(0, FactPermukimanRawan::count());
-        $this->assertSame(0, FactCurahHujanInterpolasi::count());
-    }
-
-    public function test_import_idw_hanya_dengan_opsi_eksplisit(): void
-    {
-        $this->artisan('bantul:import-geospatial --dataset=interpolasi')->assertSuccessful();
-
-        $this->assertGreaterThan(0, FactCurahHujanInterpolasi::count());
-        $this->assertSame(0, DimKapanewon::count(), 'Opt-in IDW tidak boleh mengimpor dataset resmi.');
     }
 }
 

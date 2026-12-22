@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\DimKalurahan;
 use App\Models\DimKapanewon;
 use App\Models\FactCurahHujan;
-use App\Models\FactCurahHujanInterpolasi;
 use App\Services\AppCycleSyncService;
 use App\Services\RainfallDataService;
 use Illuminate\Support\Facades\Cache;
@@ -141,7 +140,7 @@ class DataSourceCoverageStatusTest extends TestCase
         $names = array_column($payload['meta']['dataSources'] ?? [], 'source_name');
 
         $this->assertNotContains('Interpolasi IDW (turunan)', $names);
-        $this->assertGreaterThan(0, \App\Models\FactCurahHujanInterpolasi::count(), 'Data IDW tidak boleh dihapus.');
+        $this->assertGreaterThan(0, DB::table('fact_curah_hujan_interpolasi')->count(), 'Data IDW tidak boleh dihapus.');
 
         // Metode metadata IDW sudah dihapus; tabel/histori tetap ada.
         $service = app(\App\Services\DataSourceMetadataService::class);

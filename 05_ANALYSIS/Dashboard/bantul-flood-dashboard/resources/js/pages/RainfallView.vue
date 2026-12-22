@@ -1172,13 +1172,13 @@ onBeforeUnmount(() => {
           <span class="kpi-icon-badge blue"><CloudRain :size="15" /></span>
           <span class="kpi-card-label">Rata-rata Curah Hujan</span>
         </div>
+        <div class="kpi-card-sub">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Rata-rata akumulasi tahunan antarindikator (NULL diabaikan, 0 valid)' : 'Rata-rata observasi bulanan antarindikator (NULL diabaikan, 0 valid)' }}</div>
         <div class="kpi-card-val">
           <template v-if="rainfallAnalysisStats.overallMean !== null">
             {{ formatNumber(rainfallAnalysisStats.overallMean, 1) }} <span class="unit">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'mm/thn' : 'mm/bln' }}</span>
           </template>
           <span v-else class="text-muted" style="font-size: 16px;">Data tidak tersedia</span>
         </div>
-        <div class="kpi-card-sub">{{ selectedRainfallPeriodType === 'TAHUNAN' ? 'Rata-rata akumulasi tahunan antarindikator (NULL diabaikan, 0 valid)' : 'Rata-rata observasi bulanan antarindikator (NULL diabaikan, 0 valid)' }}</div>
       </article>
 
       <article class="rainfall-kpi-card">
@@ -1186,13 +1186,18 @@ onBeforeUnmount(() => {
           <span class="kpi-icon-badge red"><ArrowUpRight :size="15" /></span>
           <span class="kpi-card-label">Maksimum Observasi</span>
         </div>
+        <div class="kpi-card-sub">
+          {{ selectedRainfallPeriodType === 'TAHUNAN'
+            ? 'Akumulasi curah hujan tahunan tertinggi dari seluruh stasiun pengamatan berdasarkan data valid yang tersedia.'
+            : 'Akumulasi curah hujan bulanan tertinggi dari seluruh stasiun pengamatan berdasarkan data valid yang tersedia.' }}
+          <template v-if="rainfallAnalysisStats.maxVal !== null"> ({{ rainfallAnalysisStats.maxStation }} · {{ rainfallAnalysisStats.maxPeriodInfo }})</template>
+        </div>
         <div class="kpi-card-val highlight-red">
           <template v-if="rainfallAnalysisStats.maxVal !== null">
             {{ formatNumber(rainfallAnalysisStats.maxVal, 1) }} <span class="unit">mm</span>
           </template>
           <span v-else class="text-muted" style="font-size: 16px;">Data tidak tersedia</span>
         </div>
-        <div class="kpi-card-sub">{{ rainfallAnalysisStats.maxStation }} · {{ rainfallAnalysisStats.maxPeriodInfo }}</div>
       </article>
 
       <article class="rainfall-kpi-card">
@@ -1200,13 +1205,18 @@ onBeforeUnmount(() => {
           <span class="kpi-icon-badge amber"><ArrowDownRight :size="15" /></span>
           <span class="kpi-card-label">Minimum Observasi</span>
         </div>
+        <div class="kpi-card-sub">
+          {{ selectedRainfallPeriodType === 'TAHUNAN'
+            ? 'Akumulasi curah hujan tahunan terendah dari seluruh stasiun pengamatan berdasarkan data valid yang tersedia.'
+            : 'Akumulasi curah hujan bulanan terendah dari seluruh stasiun pengamatan berdasarkan data valid yang tersedia.' }}
+          <template v-if="rainfallAnalysisStats.minVal !== null"> ({{ rainfallAnalysisStats.minStation }}{{ rainfallAnalysisStats.minVal === 0 ? ' · Kemarau / Nihil Hujan' : '' }})</template>
+        </div>
         <div class="kpi-card-val">
           <template v-if="rainfallAnalysisStats.minVal !== null">
             {{ formatNumber(rainfallAnalysisStats.minVal, 1) }} <span class="unit">mm</span>
           </template>
           <span v-else class="text-muted" style="font-size: 16px;">Data tidak tersedia</span>
         </div>
-        <div class="kpi-card-sub">{{ rainfallAnalysisStats.minStation }} · {{ rainfallAnalysisStats.minVal === 0 ? 'Kemarau / Nihil Hujan' : 'Observasi Terendah Valid' }}</div>
       </article>
 
       <article class="rainfall-kpi-card">
@@ -1214,20 +1224,21 @@ onBeforeUnmount(() => {
           <span class="kpi-icon-badge purple"><Compass :size="15" /></span>
           <span class="kpi-card-label">Cakupan Indikator</span>
         </div>
-        <div class="kpi-card-val">{{ rainfallAnalysisStats.activeStationCount }} <span class="unit">Indikator</span></div>
         <div class="kpi-card-sub">
-          {{ rainfallAnalysisStats.useSpatial9Scope
-            ? '9 stasiun berkoordinat spasial WFS (dari 22 indikator)'
-            : (rainfallFilterKapanewon !== 'all'
-                ? `Indikator tervalidasi di Kapanewon ${rainfallAnalysisStats.parentKapanewon || rainfallFilterKapanewon}`
-                : '13 Stasiun Pemantau DPUPKP + 9 Pos Hujan BPP (22 total)') }}
+          Jumlah indikator yang memiliki stasiun pengamatan dengan koordinat spasial valid pada data WFS, dari total 22 indikator.
+          <template v-if="rainfallFilterKapanewon !== 'all'"> Cakupan wilayah: Kapanewon {{ rainfallAnalysisStats.parentKapanewon || rainfallFilterKapanewon }}.</template>
+          <template v-else-if="!rainfallAnalysisStats.useSpatial9Scope"> 13 Stasiun Pemantau DPUPKP + 9 Pos Hujan BPP.</template>
         </div>
+        <div class="kpi-card-val">{{ rainfallAnalysisStats.activeStationCount }} <span class="unit">Indikator</span></div>
       </article>
     </section>
 
     <!-- Insight Otomatis (Automatic Insights) -->
     <section class="insights-section">
       <h2 class="section-lead-title"><Info :size="15" /><span>Temuan Utama Rainfall Intelligence</span></h2>
+      <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 12px; line-height: 1.5;">
+        Ringkasan temuan utama dari observasi curah hujan stasiun pada periode terpilih.
+      </p>
       <div class="insights-grid">
         <article class="insight-card">
           <div class="insight-card-top">
@@ -1271,6 +1282,9 @@ onBeforeUnmount(() => {
           <TrendingUp :size="15" />
           <span>Tren Curah Hujan Berdasarkan Periode ({{ rainfallPeriodRange }})</span>
         </span>
+        <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">
+          Perbandingan akumulasi rata-rata observasi curah hujan stasiun pada periode yang ditampilkan.
+        </p>
         <div class="chart-canvas-wrap" style="height: 280px">
           <canvas id="rainfall-trend-chart" aria-label="Grafik Tren Curah Hujan"></canvas>
         </div>
@@ -1300,6 +1314,9 @@ onBeforeUnmount(() => {
           <BarChart2 :size="15" />
           <span>Perbandingan Curah Hujan Antarstasiun</span>
         </span>
+        <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">
+          Rata-rata observasi tiap stasiun pemantau pada periode terpilih, diurutkan dari nilai tertinggi.
+        </p>
         <div class="chart-canvas-wrap" style="height: 280px">
           <canvas id="rainfall-station-comparison-chart" aria-label="Perbandingan Stasiun"></canvas>
         </div>
@@ -1322,6 +1339,9 @@ onBeforeUnmount(() => {
         <Calendar :size="15" />
         <span>Distribusi Pola Musiman Curah Hujan Bulanan (Januari s.d. Desember)</span>
       </span>
+      <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px; line-height: 1.5;">
+        Pola rata-rata curah hujan per bulan kalender dari observasi stasiun yang tersedia.
+      </p>
       <div class="chart-canvas-wrap" style="height: 240px">
         <canvas id="rainfall-monthly-distribution-chart" aria-label="Grafik Distribusi Bulanan"></canvas>
       </div>
@@ -1481,5 +1501,13 @@ onBeforeUnmount(() => {
 /* 4 kartu KPI mengisi lebar penuh setelah kartu kelengkapan dihapus. */
 .rainfall-kpi-summary-grid {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+/* Subtitle KPI: hierarki judul → subtitle → nilai, konsisten dengan subtitle lain. */
+.kpi-card-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin: 2px 0 6px;
 }
 </style>

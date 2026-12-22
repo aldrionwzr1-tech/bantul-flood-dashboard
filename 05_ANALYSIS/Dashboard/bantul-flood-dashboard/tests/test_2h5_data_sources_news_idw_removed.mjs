@@ -73,12 +73,12 @@ it('sumber hujan dan WFS tetap memiliki badge', () => {
   );
 });
 
-it('metadata IDW backend tidak dihapus', () => {
+it('metadata IDW backend tidak diekspos kembali', () => {
   const service = fs.readFileSync(
     new URL('../app/Services/DataSourceMetadataService.php', import.meta.url),
     'utf8'
   );
-  assert.ok(service.includes('Interpolasi IDW'));
+  assert.ok(! service.includes('Interpolasi IDW'));
 });
 
 console.log('\n══════════════════════════════════════════════════════════════════');

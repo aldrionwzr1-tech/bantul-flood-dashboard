@@ -27,7 +27,7 @@ const estimatesPhp = `
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
-$rows = App\\Models\\FactCurahHujanInterpolasi::query()->orderBy('tahun')->orderBy('tingkat_wilayah')->orderBy('wilayah')->get();
+$rows = Illuminate\\Support\\Facades\\DB::table('fact_curah_hujan_interpolasi')->orderBy('tahun')->orderBy('tingkat_wilayah')->orderBy('wilayah')->get();
 echo json_encode($rows->map(fn ($r) => [
   'tingkat_wilayah' => $r->tingkat_wilayah,
   'wilayah' => $r->wilayah,

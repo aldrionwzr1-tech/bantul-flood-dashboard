@@ -376,6 +376,9 @@ const heroMetricsAbout = computed(() => [
     <!-- Stack Teknologi & Kredit -->
     <article class="card-container">
       <span class="panel-title"><Info :size="15" /><span>Spesifikasi Arsitektur, Kolaborasi OPD &amp; Atribusi Media</span></span>
+      <p style="font-size: 11.5px; color: var(--text-muted); margin: 2px 0 10px; line-height: 1.5;">
+        Rincian teknologi yang dipakai, peran OPD dalam penyediaan data, dan atribusi media.
+      </p>
       <div class="about-spec-grid">
         <div class="about-spec-item">
           <span class="about-spec-label">Arsitektur &amp; Tumpukan Teknologi</span>

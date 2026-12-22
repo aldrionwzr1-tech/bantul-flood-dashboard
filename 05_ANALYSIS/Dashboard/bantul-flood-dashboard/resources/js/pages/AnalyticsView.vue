@@ -1309,6 +1309,9 @@ function onSelectIntegratedRow(item) {
             <span class="narrative-card-index">01</span>
             <h3 id="narr-facts" class="narrative-card-title">Fakta Data Wilayah</h3>
           </header>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 10px 14px 0; line-height: 1.5;">
+            Ringkasan angka dan konteks wilayah yang menjadi dasar pembacaan analitik.
+          </p>
           <div class="narrative-card-body">
             <div v-for="(fact, idx) in narrativeFacts" :key="`fact-${idx}`" class="narrative-subcard">
               {{ fact }}
@@ -1340,6 +1343,9 @@ function onSelectIntegratedRow(item) {
             <span class="narrative-card-index">02</span>
             <h3 id="narr-interp" class="narrative-card-title">Interpretasi Penilaian Baku</h3>
           </header>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 10px 14px 0; line-height: 1.5;">
+            Arti skor dan kelas penilaian TRISK untuk wilayah yang dipilih.
+          </p>
           <div class="narrative-card-body">
             <div v-for="(item, idx) in narrativeInterpretation" :key="`interp-${idx}`" class="narrative-numbered-box">
               <span class="narrative-number">{{ String(idx + 1).padStart(2, '0') }}</span>
@@ -1354,6 +1360,9 @@ function onSelectIntegratedRow(item) {
             <span class="narrative-card-index">03</span>
             <h3 id="narr-rec" class="narrative-card-title">Rekomendasi Tindakan</h3>
           </header>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 10px 14px 0; line-height: 1.5;">
+            Langkah yang disarankan berdasarkan hasil analisis dan tingkat risiko.
+          </p>
           <div class="narrative-card-body">
             <div class="narrative-general-box">
               <span class="narrative-context-label">Rekomendasi umum</span>
@@ -1375,6 +1384,9 @@ function onSelectIntegratedRow(item) {
             <span class="narrative-card-index">04</span>
             <h3 id="narr-limits" class="narrative-card-title">Batasan Data</h3>
           </header>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 10px 14px 0; line-height: 1.5;">
+            Hal yang membatasi ketepatan angka dan kesimpulan pada halaman ini.
+          </p>
           <div class="narrative-card-body">
             <div v-for="(item, idx) in narrativeLimitations" :key="`limit-${idx}`" class="narrative-numbered-box">
               <span class="narrative-number">{{ String(idx + 1).padStart(2, '0') }}</span>
